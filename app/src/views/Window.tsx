@@ -547,6 +547,7 @@ export function Window({ shell, sheet }: Props) {
             onKeys={setInRouter}
             onPeek={(id) => void bridge.openBox(id, { focus: true })}
             routerOnly={routerOnly}
+            onChatWith={() => chatWithKeyRef.current()}
           />
         </div>
       )}

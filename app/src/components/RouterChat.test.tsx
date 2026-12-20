@@ -340,7 +340,7 @@ test('an answered ask shows its answer; Answer… posts the typed text and a fai
   await act(async () => (root.unmount(), el.remove()))
 })
 
-test('a blocked fanout is an amber card: the runs it waits on, three decisions, then the outcome', async () => {
+test('a blocked fanout card (R3 5): the runs it waits on, three decisions, then the outcome', async () => {
   const card = {
     id: 'f1', role: 'router', text: 'Wire the share endpoint is blocked: a need failed.', tasks: [], created_at: 5, kind: 'status', run: 'r_abc123', state: 'fanout', task_id: 'k1',
     waits: [
@@ -356,7 +356,7 @@ test('a blocked fanout is an amber card: the runs it waits on, three decisions, 
   const { el, done } = await mount(bridge)
   const c = el.querySelector('.router-fanout')!
   expect(c.querySelector('.router-card-head')!.textContent).toContain('blocked on 2 runs')
-  expect([...c.querySelectorAll('.router-wait')].map((w) => w.textContent)).toEqual(['1/2def456Add the tableFailed', '2/2def457Add the routeDone'])
+  expect([...c.querySelectorAll('.router-wait')].map((w) => w.textContent)).toEqual(['1/2Add the tableFailed', '2/2Add the routeDone'])
   expect([...c.querySelectorAll('.router-actions button')].map((b) => b.textContent)).toEqual(['Retry the slice', 'Continue without it', 'Cancel the run'])
   await act(async () => c.querySelectorAll('.router-actions button')[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
   expect(calls).toEqual([['POST', '/v1/workspaces/2/router/fanouts/f1', { decision: 'retry' }]])
@@ -431,6 +431,15 @@ test('a blocked delegation row says its stage and how long (#720)', async () => 
   expect(stateWords({ ...(line as object), tasks: [] } as never, 5 * 60_000)).toBe('Blocked · 5m')
 })
 
+test('a row waiting on runs says After one run by its tag, or Needs and their numbers (R2, R3 1)', async () => {
+  const { stateWords } = await import('./RouterChat.tsx')
+  const tags = (run: string) => ({ r_73: 'LIN-73', r_74: 'LIN-74', r_75: 'LIN-75' })[run] ?? run
+  const line = (needs: string[]) => ({ id: 't', role: 'router', text: 'x', tasks: [], created_at: 0, kind: 'task', state: 'ready', needs }) as never
+  expect(stateWords(line(['r_73']), 0, tags)).toBe('After LIN-73')
+  expect(stateWords(line(['r_74', 'r_75']), 0, tags)).toBe('Needs 74, 75')
+  expect(stateWords(line([]), 0, tags)).toBe('Queued')
+})
+
 /** A bridge that serves `messages` for the chat, `talking` for the board and fans stream events out to every subscriber. */
 function serve(messages: unknown[], extra: (m: string, path: string, body?: unknown) => unknown = () => undefined, talking: unknown[] = []) {
   const subs = new Set<Listener>()
@@ -483,8 +492,11 @@ test('the header says router only, and Talking to who from ttyld’s live talks,
   const root = createRoot(el)
   await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, name: 'ttyl', routerOnly: true, mates: [] } as never)))
   await tick()
-  expect(el.querySelector('.router-sub')!.textContent).toBe('ttyl · captain only')
+  expect(el.querySelector('.router-sub')!.textContent).toBe('ttyl · Captain only')
   expect(el.querySelector('.router-roster')).toBeNull()
+  expect(el.querySelector('.router-talking')).toBeNull()
+  // A mate asking a mate is not the Captain talking (R1: "Watching 9 runs" while the crew talks).
+  await act(async () => emit({ type: 'talking', talk: { id: 'lt0', kind: 'consult', workspace: 2, from_id: 'c_eng', from_label: '#1 eng', to_id: 'c_rev', to_label: '#3 review', summary: '', started_at: 5 } }))
   expect(el.querySelector('.router-talking')).toBeNull()
   const talk = { id: 'lt1', kind: 'consult', workspace: 2, from_id: 'router', from_label: 'router', to_id: 'c_rev', to_label: '#3 review', summary: '', started_at: 10 }
   await act(async () => emit({ type: 'talking', talk }))
@@ -509,9 +521,10 @@ test('an answer: asked and answered chips, whose box it came from, and two ways 
   const root = createRoot(el)
   await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, mates: [review], onPeek: (id: string) => opened.push(id) } as never)))
   await tick()
-  const chips = [...el.querySelectorAll('.router-chip')].map((c) => c.textContent)
-  expect(chips.length).toBe(2)
-  expect(chips[0]).toMatch(/^→?asked \d\d:\d\d$/)
+  const chips = [...el.querySelectorAll('.router-answer .talk-chip')]
+  expect(chips.map((c) => c.textContent)).toEqual([expect.stringMatching(/^→asked \d\d:\d\d$/), expect.stringMatching(/^←\d\d:\d\d$/)])
+  // R1: the question goes out as a consult, the reply comes back as an answer.
+  expect(chips.map((c) => c.querySelector('.talk-icon')!.getAttribute('aria-label'))).toEqual(['Consult · done', 'Answered · done'])
   expect(el.querySelector('.router-answer .router-card-head')!.textContent).toContain('review answered · from its box on #613')
   expect(el.querySelector('.router-per')!.textContent).toBe('Per #3 review:')
   await click(buttonNamed(el, "Open review's box"))
@@ -549,7 +562,7 @@ test('a bounce acted on is an amber note with the run to open; a fanout says Blo
   const head = el.querySelector('.router-fanout .router-card-head')!
   expect(head.textContent).toContain('Blocked fanout')
   expect(head.textContent).toContain('LIN-60')
-  expect(el.querySelector('.router-wait')!.textContent).toBe('1/1LIN-61Wake handlerFailed')
+  expect(el.querySelector('.router-wait')!.textContent).toBe('1/1Wake handlerFailed')
   await done()
 })
 
@@ -561,7 +574,7 @@ test('a proposal: pick an agent, Start, Send to another mate…, or Not now, eac
   const c = el.querySelector('.router-alert.proposal')!
   expect(c.querySelector('.router-card-head')!.textContent).toContain('review stage')
   expect(c.querySelector('.router-card-head')!.textContent).toContain('2 runs waiting 14 min')
-  expect(c.querySelector('.router-chip')!.textContent).toBe('Profile · default ⌄')
+  expect(c.querySelector('.router-sel')!.textContent).toBe('Profile · default ⌄')
   // No Codex or ACP agent installed here: only Claude can be picked.
   expect([...c.querySelectorAll('[role=radio]')].map((r) => [r.textContent, (r as HTMLButtonElement).disabled])).toEqual([['Claude', false], ['Codex', true], ['ACP', true]])
   const posts = () => calls.filter((x) => x[0] === 'POST')
@@ -779,4 +792,28 @@ test('with no other mate in the stage there is no Give pill, and ⌥2 does nothi
   await key('1')
   expect(calls).toContainEqual(['SHOW', 'crew', 'r_57'])
   await done()
+})
+
+test("the header's More menu switches Chat with, in both modes, as Mod+Shift+0 does (R6)", async () => {
+  const bridge = { api: () => Promise.resolve({ workspace: 2, messages: [] }), onEvent: () => () => {}, toggleRouterExpand() {}, hideRouter() {} } as unknown as Shell
+  const { RouterPanel } = await import('./RouterChat.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  let switched = 0
+  const items = () => [...el.querySelectorAll('[role="menuitem"]')].map((b) => b.textContent?.replace(/\s+/g, ' ').trim())
+  const open = () => act(async () => (el.querySelector('.router-tools [aria-haspopup]') as HTMLElement).click())
+  for (const routerOnly of [false, true]) {
+    await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, name: 'ttyl', routerOnly, onChatWith: () => switched++ } as never)))
+    await tick()
+    await open()
+    const first = items()[0]!
+    expect(first.startsWith(routerOnly ? 'Mates and Captain' : 'Captain only')).toBe(true)
+    // Captain only has no boxes to expand over or hide behind: the switch is its only item.
+    expect(items().length).toBe(routerOnly ? 1 : 3)
+    await act(async () => (el.querySelector('[role="menuitem"]') as HTMLElement).click())
+    expect(items()).toEqual([])
+  }
+  expect(switched).toBe(2)
+  await act(async () => (root.unmount(), el.remove()))
 })

@@ -136,3 +136,14 @@ test('the panel draws live chips and a note, in theme tokens', () => {
   expect(note).toMatch(/^<button type="button" class="msg talk-note openable"/)
   expect(renderToStaticMarkup(<TalkNote bridge={bridge} talk={talk({ kind: 'recall', to_id: undefined })} mateId="eng" text="Recall x" time="14:51" />)).toMatch(/^<div class="msg talk-note"/)
 })
+
+test('the Captain is named Captain on a talk, whatever ttyld stored for it, and its chip shows its mark (R4)', () => {
+  const fromCaptain = talk({ from_id: 'router', from_label: 'Router', to_id: 'eng', to_label: '#2 eng' })
+  expect(talkSide(fromCaptain, 'eng').party).toBe('Captain')
+  expect(noteText(fromCaptain, 'eng')).toContain('Captain asked')
+  const rows = talkRows([], [{ id: 'c1', kind: 'consult', workspace: 1, from_id: 'router', from_label: 'Router', to_id: 'eng', to_label: '#2 eng', summary: 'Friday?', started_at: NOW }], 'eng')
+  expect(rows[0]).toMatchObject({ party: 'Captain', captain: true, other: undefined })
+  const html = renderToStaticMarkup(<TalkHeader bridge={{} as Bridge} rows={rows} mates={new Map()} />)
+  expect(html).toContain('router-mark')
+  expect(html).not.toContain('Router')
+})

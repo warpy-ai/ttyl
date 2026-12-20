@@ -8,7 +8,7 @@
 // - answers that say whose they are ("Per review").
 // Mod+0 opens it and puts the caret in its field; again closes it.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { ENDED, askPath, consultCancelPath, fanoutPath, giveTo, holdPath, reassignPath, routerRows, runTagOf, useRouterChat, watching, withMerges, type BounceStage, type RouterChatAttachment, type RouterChatLine } from '../lib/routerChat.ts'
 import { shortLabel, talkingNow, useLiveTalks } from '../lib/talks.ts'
@@ -21,7 +21,7 @@ import { label } from '../lib/store.ts'
 import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 import { MergeCard } from './MergeCard.tsx'
-import { RouterMark, TalkIcon, type TalkState } from './TalkIcon.tsx'
+import { RouterMark, TalkChip, TalkIcon, type TalkState } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
 import { InlineComposer, PanelCorner } from '../views/InlineComposer.tsx'
 import { RouterSide, type SideTab } from './RouterSide.tsx'
@@ -60,8 +60,8 @@ export function talkState(state?: string): TalkState {
   }
 }
 
-/** The words after a delegation row's dot. */
-export function stateWords(line: RouterChatLine, now: number): string {
+/** The words after a delegation row's dot; `tagOf` reads a needed run as people do (R2, R3: "After LIN-73", "Needs 74, 75"). */
+export function stateWords(line: RouterChatLine, now: number, tagOf: (run: string) => string = (r) => runTagOf(r)): string {
   const since = line.since ?? line.created_at
   switch (line.state) {
     case 'running':
@@ -79,15 +79,22 @@ export function stateWords(line: RouterChatLine, now: number): string {
     case 'canceled':
       return t('Canceled')
     default:
-      return line.needs?.length ? t('Needs {runs}', { runs: line.needs.map((r) => runTagOf(r)).join(', ') }) : t('Queued')
+      if (line.needs?.length === 1) return t('After {run}', { run: tagOf(line.needs[0]!) })
+      return line.needs?.length ? t('Needs {runs}', { runs: line.needs.map((r) => tagOf(r).replace(/^\D+-/, '')).join(', ') }) : t('Queued')
   }
 }
 
 /** What a card draws under itself when the owner peeks into a mate from it. */
 type PeekFor = (at: string, mate: MateView | undefined, task?: string, words?: string, tag?: string) => ReactNode
 
-function Delegation({ lines, mates, now, peekAt, peekFor, onHover }: { lines: RouterChatLine[]; mates: Map<string, MateView>; now: number; peekAt(at: string, mate: string | null): void; peekFor: PeekFor; onHover(row: { at: string; mate: string } | null): void }) {
+function Delegation({ lines, mates, now, tags, peekAt, peekFor, onHover }: { lines: RouterChatLine[]; mates: Map<string, MateView>; now: number; tags: (run: string) => string; peekAt(at: string, mate: string | null): void; peekFor: PeekFor; onHover(row: { at: string; mate: string } | null): void }) {
+  // A peek opens under the card, not inside it (R3 7).
+  const peeks = lines.flatMap((l) => {
+    const peek = peekFor(l.id, l.mate_id ? mates.get(l.mate_id) : undefined, l.text, stateWords(l, now, tags), tagOf(l))
+    return peek ? [<Fragment key={l.id}>{peek}</Fragment>] : []
+  })
   return (
+    <>
     <li className="router-card router-delegation">
       {lines.map((l) => {
         const mate = l.mate_id ? mates.get(l.mate_id) : undefined
@@ -114,14 +121,15 @@ function Delegation({ lines, mates, now, peekAt, peekFor, onHover }: { lines: Ro
               )}
               <span className={`router-state ${st}`}>
                 <i className="router-dot" aria-hidden />
-                {stateWords(l, now)}
+                {stateWords(l, now, tags)}
               </span>
             </div>
-            {peekFor(l.id, mate, l.text, stateWords(l, now), tagOf(l))}
           </div>
         )
       })}
     </li>
+    {peeks.length > 0 && <li className="router-peek-at">{peeks}</li>}
+    </>
   )
 }
 
@@ -167,16 +175,16 @@ function Alert({ bridge, line, holder, onPeek }: { bridge: Bridge; line: RouterC
       {body && <p className="router-text">{body}</p>}
       <div className="router-actions">
         {holder && onPeek && (
-          <button type="button" className="btn" onClick={() => onPeek(holder.id)}>
+          <button type="button" className="router-pill" onClick={() => onPeek(holder.id)}>
             {t('Peek')}
           </button>
         )}
         {line.run && (
           <>
-            <button type="button" className="btn" disabled={busy} onClick={() => void act('nudge')}>
+            <button type="button" className="router-pill" disabled={busy} onClick={() => void act('nudge')}>
               {holder ? t('Nudge {who}', { who: holder.name ?? `#${holder.number}` }) : t('Nudge')}
             </button>
-            <button type="button" className="btn" disabled={busy} onClick={() => void act('release')}>
+            <button type="button" className="router-pill" disabled={busy} onClick={() => void act('release')}>
               {t('Release to the queue')}
             </button>
           </>
@@ -201,7 +209,7 @@ function Note({ line }: { line: RouterChatLine }) {
       ? t('You stopped asking {mate}', { mate: shortLabel(line.to_label ?? '') })
       : line.text
   return (
-    <li className={`router-note${failed ? ' failed' : ''}`}>
+    <li className={`router-note${failed ? ' failed' : ended && !handoff && !stopped ? ' done' : ''}`}>
       <TalkIcon kind={stopped ? 'consult' : handoff || !ended ? 'handoff' : 'done'} state={failed ? 'failed' : 'done'} size={14} />
       <span className="router-note-text">
         {!handoff && line.run && <span className="router-run mono">{tagOf(line)} </span>}
@@ -327,19 +335,27 @@ function Answer({ line, mates, talks, onOpen, peekAt, peekFor }: { line: RouterC
     <li className="router-answer">
       <div className="router-chips">
         {asked !== undefined && (
-          <span className="router-chip" title={new Date(asked).toLocaleString()}>
-            <TalkIcon kind="consult" state="done" size={12} />
-            <span aria-hidden>→</span>
-            {mate && <Tile mate={mate} emoji={false} />}
-            {t('asked {time}', { time: hm(asked) })}
-          </span>
+          <TalkChip
+            kind="consult"
+            dir="out"
+            party={
+              <>
+                {mate && <Tile mate={mate} emoji={false} />}
+                {t('asked {time}', { time: hm(asked) })}
+              </>
+            }
+          />
         )}
-        <span className="router-chip" title={new Date(line.created_at).toLocaleString()}>
-          <TalkIcon kind="consult" state="done" size={12} />
-          <span aria-hidden>←</span>
-          {mate && <Tile mate={mate} emoji={false} />}
-          {hm(line.created_at)}
-        </span>
+        <TalkChip
+          kind="answer"
+          dir="in"
+          party={
+            <>
+              {mate && <Tile mate={mate} emoji={false} />}
+              {hm(line.created_at)}
+            </>
+          }
+        />
       </div>
       <p className="router-per">{t('Per {mate}:', { mate: from })}</p>
       <div className="router-card">
@@ -407,13 +423,9 @@ function Ask({ bridge, workspace, line, mate }: { bridge: Bridge; workspace: num
       <div className="router-card-head">
         <TalkIcon kind="ask" state={answered ? 'done' : 'waiting'} size={14} />
         {mate && <Tile mate={mate} emoji={false} />}
-        <span>
+        <span title={new Date(line.created_at).toLocaleString()}>
           <b>{from}</b> {t('asks')}
-        </span>
-        {line.run && <span className="router-run mono dim">· {tagOf(line)}</span>}
-        <span className="dim">· {t('nobody in the crew knew')}</span>
-        <span className="router-time mono dim" title={new Date(line.created_at).toLocaleString()}>
-          {hm(line.created_at)}
+          {line.run && ` · ${tagOf(line)}`} · {t('nobody in the crew knew')}
         </span>
       </div>
       <p className="router-text">{line.text}</p>
@@ -438,11 +450,11 @@ function Ask({ bridge, workspace, line, mate }: { bridge: Bridge; workspace: num
       ) : (
         <div className="router-actions">
           {(line.options ?? []).slice(0, 3).map((o, i) => (
-            <button key={o} type="button" className={`btn${i === 0 ? ' primary' : ''}`} disabled={busy} onClick={() => void send(o)}>
+            <button key={o} type="button" className={`router-pill${i === 0 ? ' primary' : ''}`} disabled={busy} onClick={() => void send(o)}>
               {o}
             </button>
           ))}
-          <button type="button" className="btn" disabled={busy} onClick={() => setTyping(true)}>
+          <button type="button" className="router-pill" disabled={busy} onClick={() => setTyping(true)}>
             {t('Answer…')}
           </button>
         </div>
@@ -487,12 +499,10 @@ function Fanout({ bridge, workspace, line, mates }: { bridge: Bridge; workspace:
   return (
     <li className="router-card router-alert router-fanout">
       <div className="router-card-head">
-        <TalkIcon kind="fanout" state={closed ? 'done' : 'waiting'} size={14} />
-        <b>{t('Blocked fanout')}</b>
-        {line.run && <span className="router-run mono">· {tagOf(line)}</span>}
-        <span className="dim">{tn(waits.length, 'blocked on {n} run', 'blocked on {n} runs')}</span>
-        <span className="router-time mono dim" title={new Date(line.created_at).toLocaleString()}>
-          {hm(line.created_at)}
+        <TalkIcon kind="fanout" state={closed ? 'done' : 'failed'} size={14} />
+        <span title={new Date(line.created_at).toLocaleString()}>
+          <b>{t('Blocked fanout')}</b>
+          {line.run && ` · ${tagOf(line)}`} · {tn(waits.length, 'blocked on {n} run', 'blocked on {n} runs')}
         </span>
       </div>
       <p className="router-text">{line.text}</p>
@@ -502,8 +512,7 @@ function Fanout({ bridge, workspace, line, mates }: { bridge: Bridge; workspace:
             <li key={w.task_id} className={`router-wait ${w.state}`} title={w.task}>
               <TalkIcon kind="delegate" state={w.state === 'failed' || w.state === 'canceled' ? 'failed' : w.state === 'completed' ? 'done' : 'waiting'} size={14} />
               <span className="router-run mono dim">{i + 1}/{waits.length}</span>
-              <span className="router-run mono dim">{runTagOf(w.run, w.run_tag)}</span>
-              <span className="router-task">{w.task}</span>
+              <span className="router-task" title={runTagOf(w.run, w.run_tag)}>{w.task}</span>
               {w.mate_id && mates.get(w.mate_id) && <Tile mate={mates.get(w.mate_id)!} emoji={false} />}
               <span className="router-wait-state">{waitState(w.state)}</span>
             </li>
@@ -516,8 +525,8 @@ function Fanout({ bridge, workspace, line, mates }: { bridge: Bridge; workspace:
         </p>
       ) : (
         <div className="router-actions">
-          {DECISIONS.map((d, i) => (
-            <button key={d} type="button" className={`btn${i === 0 ? ' primary' : ''}`} disabled={busy} onClick={() => void decide(d)}>
+          {DECISIONS.map((d) => (
+            <button key={d} type="button" className="router-pill" disabled={busy} onClick={() => void decide(d)}>
               {decisionAction(d)}
             </button>
           ))}
@@ -709,6 +718,7 @@ export function RouterPanel({
   sideTab,
   onSideTab,
   onKeys,
+  onChatWith,
 }: {
   bridge: Bridge
   workspace: number
@@ -739,6 +749,8 @@ export function RouterPanel({
   onSideTab?(tab: SideTab): void
   /** Whether the panel has the keyboard, so the window rings it and not a box. */
   onKeys?(keys: boolean): void
+  /** Switches Chat with the other way for this workspace, as Mod+Shift+0 does (R6). */
+  onChatWith?(): void
 }) {
   const { lines, error, busy, say } = useRouterChat(bridge, workspace)
   const end = useRef<HTMLLIElement>(null)
@@ -754,12 +766,15 @@ export function RouterPanel({
   const byId = new Map(mates.map((m) => [m.id, m]))
   // Who the router is talking to this second: ttyld's own state (#874), not a guess (R2).
   const live = useLiveTalks(bridge, workspace)
-  const talking = talkingNow(live, workspace)
-  // Only the router's own consults: a mate asking a mate is not the router waiting.
-  const asking = talking.filter((x) => x.kind === 'consult' && x.from_id === 'router')
+  // The Captain's own talks (R1, R2): a mate asking a mate is not the Captain talking or waiting.
+  const talking = talkingNow(live, workspace).filter((x) => x.from_id === 'router')
+  const asking = talking.filter((x) => x.kind === 'consult')
   // Stop (K2): ttyld ends the call, the talk and says so in the chat; a second stop is nothing.
   const stopAsking = (talk: LiveTalk) => void bridge.api('POST', consultCancelPath(workspace, talk.id)).catch(() => {})
   const now = useNow(runs > 0, lines ? lines.map((l) => `${l.id}:${l.state ?? ''}`).join() : '')
+  // A run's tag as the chat names it (`LIN-73`), for the runs a row waits on.
+  const tagged = useMemo(() => new Map((lines ?? []).filter((l) => l.run && l.run_tag).map((l) => [l.run!, l.run_tag!])), [lines])
+  const tags = (run: string) => tagged.get(run) ?? runTagOf(run)
   // The mate peeked into from a card, and the row the mouse is over (Space peeks it).
   const [peek, setPeek] = useState<{ at: string; mate: string } | null>(null)
   const hover = useRef<{ at: string; mate: string } | null>(null)
@@ -855,7 +870,7 @@ export function RouterPanel({
       </svg>
     </button>
   )
-  const moreMenu = !routerOnly && (
+  const moreMenu = (!routerOnly || onChatWith) && (
     <HeaderMenu
       open={moreOpen}
       setOpen={setMoreOpen}
@@ -869,12 +884,21 @@ export function RouterPanel({
         </svg>
       }
     >
-      <button role="menuitem" onClick={() => (setMoreOpen(false), bridge.toggleRouterExpand())}>
-        {expandLabel} <kbd className="key">{keyLabel('Mod+Shift+E')}</kbd>
-      </button>
-      <button role="menuitem" onClick={() => (setMoreOpen(false), bridge.hideRouter())}>
-        {t('Hide the Captain')} <kbd className="key">{keyLabel('Mod+0')}</kbd>
-      </button>
+      {onChatWith && (
+        <button role="menuitem" onClick={() => (setMoreOpen(false), onChatWith())}>
+          {routerOnly ? t('Mates and Captain') : t('Captain only')} <kbd className="key">{keyLabel('Mod+Shift+0')}</kbd>
+        </button>
+      )}
+      {!routerOnly && (
+        <button role="menuitem" onClick={() => (setMoreOpen(false), bridge.toggleRouterExpand())}>
+          {expandLabel} <kbd className="key">{keyLabel('Mod+Shift+E')}</kbd>
+        </button>
+      )}
+      {!routerOnly && (
+        <button role="menuitem" onClick={() => (setMoreOpen(false), bridge.hideRouter())}>
+          {t('Hide the Captain')} <kbd className="key">{keyLabel('Mod+0')}</kbd>
+        </button>
+      )}
     </HeaderMenu>
   )
   const sideBtn = onSide && state && (
@@ -938,9 +962,9 @@ export function RouterPanel({
           if (!routerOnly && e.detail === 2 && !(e.target as HTMLElement).closest('button, input')) bridge.toggleRouterExpand()
         }}
       >
-        <RouterMark size={20} />
-        <b>{t('captain')}</b>
-        <span className="router-sub dim">{name ? (routerOnly ? t('{name} · captain only', { name }) : t('{name} · runs the crew', { name })) : routerOnly ? t('captain only') : t('runs the crew')}</span>
+        <RouterMark size={18} />
+        <b>{t('Captain')}</b>
+        <span className="router-sub dim">{name ? (routerOnly ? t('{name} · Captain only', { name }) : t('{name} · runs the crew', { name })) : routerOnly ? t('Captain only') : t('runs the crew')}</span>
         {talking.length > 0 ? (
           <span className="router-watch router-talking" aria-live="polite">
             {t('Talking to {who}', { who: [...new Set(talking.map((x) => shortLabel(x.to_label)))].join(', ') })}
@@ -948,10 +972,13 @@ export function RouterPanel({
         ) : (
           <span className="router-watch dim">{runs > 0 ? tn(runs, 'Watching {n} run', 'Watching {n} runs') : ''}</span>
         )}
-        <kbd className="dim">{keyLabel('Mod+0')}</kbd>
-        {sideBtn}
-        {expandBtn}
-        {moreMenu}
+        <kbd className="router-key">{keyLabel('Mod+0')}</kbd>
+        {/* R1 and R2 draw a bare header: its buttons show on hover, on focus, or while a menu is open. */}
+        <span className="router-tools">
+          {sideBtn}
+          {expandBtn}
+          {moreMenu}
+        </span>
       </header>
       {lines === null ? (
         <p className="dim router-empty">{error ? t("Can't reach ttyld.") : ''}</p>
@@ -967,7 +994,7 @@ export function RouterPanel({
                 <MergeCard bridge={bridge} merge={r.merge} name={mateName(byId, r.merge.mate_id)} slim />
               </li>
             ) : r.kind === 'delegation' ? (
-              <Delegation key={r.id} lines={r.lines} mates={byId} now={now} peekAt={peekAt} peekFor={peekFor} onHover={(row) => (hover.current = row)} />
+              <Delegation key={r.id} lines={r.lines} mates={byId} now={now} tags={tags} peekAt={peekAt} peekFor={peekFor} onHover={(row) => (hover.current = row)} />
             ) : r.kind === 'note' && r.line.kind === 'status' && r.line.state === 'proposal' ? (
               <ProposalCard key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} mates={mates} onTime={hm} />
             ) : r.kind === 'note' && r.line.kind === 'status' && r.line.state === 'stuck' ? (

@@ -1793,6 +1793,7 @@ input, textarea, [contenteditable] { caret-color: var(--cursor); }
 }
 .new-ws input:focus, .new-ws textarea:focus { box-shadow: inset 0 0 0 1px var(--edge); }
 .new-ws footer { display: flex; justify-content: flex-end; gap: 6px; }
+.new-ws footer > .btn { flex: none; white-space: nowrap; }
 .new-ws .team-check { flex-direction: row; align-items: center; gap: 7px; margin-right: auto; cursor: default; min-width: 0; }
 .new-ws .team-check input { width: 14px; height: 14px; padding: 0; margin: 0; flex: none; accent-color: var(--text); box-shadow: none; }
 .new-ws .team-check > span { display: flex; flex-direction: column; font-size: 12px; color: var(--text); line-height: 15px; }
@@ -3757,51 +3758,66 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-details-state { flex: none; font-size: 12px; color: var(--text-dim); }
 .router-details-state.running { color: var(--text); }
 .router-details-state.error, .router-details-state.unreachable { color: var(--ask); }
-.router-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 14px; font-size: 13px; }
+.router-head { flex: none; display: flex; align-items: center; gap: 9px; height: 40px; box-sizing: border-box; padding: 0 12px 0 16px; font-size: 13px; }
 .router-head b { color: var(--text); font-weight: 600; }
+.router-tools { display: contents; }
+.router-tools > * { opacity: 0; transition: opacity 120ms ease; }
+.router-head:hover .router-tools > *,
+.router-head:focus-within .router-tools > *,
+.router-tools > :has([aria-expanded='true']),
+.router-tools > [aria-expanded='true'],
+.router-tools > [aria-pressed='true'] { opacity: 1; }
+@media (hover: none) { .router-tools > * { opacity: 1; } }
 .router-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .router-watch { margin-left: auto; white-space: nowrap; font-size: 12px; }
-.router-head kbd { font: 11px var(--mono); }
 .router-empty { margin: 0; padding: 8px 14px; font-size: 13px; }
 .router-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.router-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+/* R1, R2: a short chat sits at the foot, by the line, and grows up. */
+.router-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+/* Room above the first line, so it clears the fade when scrolled to the top. */
+.router-scroll > :first-child { margin-top: auto; padding-top: 32px; }
 /* R1: what scrolls up under the header fades out instead of being cut. */
-.router-scroll::before { content: ''; position: sticky; top: 0; display: block; height: 18px; margin-bottom: -18px; background: linear-gradient(var(--p-card), transparent); z-index: 1; pointer-events: none; }
-.router-lines { list-style: none; margin: 0; padding: 4px 14px; display: flex; flex-direction: column; gap: 12px; }
+.router-scroll::before { content: ''; position: sticky; top: 0; display: block; height: 56px; margin-bottom: -56px; flex: none; background: linear-gradient(var(--p-card), transparent); z-index: 1; pointer-events: none; }
+.router-lines { flex: none; list-style: none; margin: 0; padding: 0 22px 20px; display: flex; flex-direction: column; gap: 12px; line-height: 22px; }
 .router-line { display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .router-line.owner .router-text { color: var(--text); font-size: 17px; font-weight: 600; line-height: 1.4; }
 .router-line.pending { opacity: 0.7; }
 .router-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.router-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--p-raised); }
-.router-card-head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); }
+.router-card { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 12px; background: var(--p-raised); }
+.router-card > .router-text { color: var(--text); }
+.router-card-head { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px; color: var(--text-dim); }
+.router-card-head b { color: var(--text); font-weight: 600; }
+.router-card-head .mate-tile, .router-roster .mate-tile, .router-row .mate-tile { --size: 16px; }
 .router-card-head .router-time { margin-left: auto; }
-.router-delegation { gap: 2px; padding: 6px 10px; }
-.router-row { display: flex; align-items: center; gap: 7px; min-width: 0; height: 26px; font-size: 13px; }
+.router-delegation { gap: 2px; padding: 4px; }
+.router-row { display: flex; align-items: center; gap: 8px; min-width: 0; height: 30px; padding: 0 8px; border-radius: 8px; font-size: 13px; }
 .router-row .mate-tile { flex: none; }
 .router-who-name { flex: none; color: var(--text); font-weight: 600; }
 .router-run { flex: none; font-size: 12px; }
 .router-task { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--body); }
-.router-state { flex: none; display: inline-flex; flex-direction: row; align-items: center; gap: 5px; font-size: 12px; color: var(--text-dim); white-space: nowrap; }
-.router-state.live { color: var(--working); }
-.router-state.waiting { color: var(--ask); }
+.router-state { flex: none; margin-left: auto; display: inline-flex; flex-direction: row; align-items: center; gap: 6px; font-size: 12px; color: var(--body); white-space: nowrap; }
+.router-state.live { --dot: var(--working); }
+.router-state.waiting { --dot: var(--ask); color: var(--text-dim); }
 .router-state.failed { color: var(--error); }
-.router-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.router-state.waiting .router-dot { background: none; box-shadow: inset 0 0 0 1.2px currentColor; }
+.router-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--dot, currentColor); }
+.router-state.waiting .router-dot { background: none; box-shadow: inset 0 0 0 1.5px var(--dot); }
 .router-state.done .router-dot { display: none; }
-.router-note { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
-.router-note .talk-icon { margin-top: 3px; }
+.router-note { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.router-note.done .talk-icon { color: var(--done); }
 .router-note.failed .router-note-text { color: var(--text); }
 .router-note-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .router-note .router-run { color: var(--text); }
 .router-time { flex: none; font-size: 11px; }
-.router-alert.proposal, .router-alert.router-ask, .router-alert.router-fanout { background: color-mix(in srgb, var(--ask) 12%, var(--p-card)); }
-.router-alert .router-card-head { color: var(--text); font-weight: 500; }
-.router-alert .router-card-head .talk-icon { color: var(--ask); }
 .router-alert .router-run { color: var(--text); }
-.router-waits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
-.router-wait { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* R1, R3 3 and 8: what needs you is amber at 8%; a blocked fanout and a stuck run are plain cards (R3 5, 9). */
+.router-alert.proposal, .router-alert.router-ask { background: color-mix(in srgb, var(--ask) 8%, var(--p-card)); }
+.router-alert .router-actions { gap: 6px; padding-top: 2px; }
+.router-waits { list-style: none; margin: 0; padding: 2px 0; display: flex; flex-direction: column; }
+.router-wait { display: flex; align-items: center; gap: 8px; min-width: 0; height: 26px; font-size: 13px; }
+.router-wait .mate-tile { --size: 14px; }
+.router-wait.failed .router-task { color: var(--text); }
 .router-wait .router-task { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.router-wait-state { flex: none; color: var(--text-dim); }
+.router-wait-state { flex: none; margin-left: auto; font-size: 12px; color: var(--text-dim); }
 .router-wait.failed .router-wait-state, .router-wait.canceled .router-wait-state { color: var(--error); }
 .router-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .router-ask-field { flex: 1; min-width: 120px; padding: 4px 8px; border: 0; border-radius: 6px; background: var(--fill-soft); box-shadow: inset 0 0 0 1px var(--edge); color: var(--text); font: inherit; font-size: 13px; outline: none; }
@@ -3811,7 +3827,10 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-per { margin: 0; }
 .router-end { height: 0; }
 /* Router only (R2): the chat is the whole panel, so its column stays a readable width, centred. */
-.router-panel.only .router-lines, .router-panel.only .router-error, .router-panel.expanded .router-lines, .router-panel.expanded .router-error { box-sizing: border-box; width: 100%; max-width: 742px; margin-inline: auto; }
+.router-panel.only .router-lines, .router-panel.only .router-error, .router-panel.expanded .router-lines, .router-panel.expanded .router-error, .router-panel:is(.only, .expanded) .router-roster { box-sizing: border-box; width: 100%; max-width: 742px; margin-inline: auto; }
+/* R1, R2: the line starts where the chat's lines do, in their column. */
+.router-panel .inline-composer { padding-inline: 22px; }
+.router-panel:is(.only, .expanded) .inline-col { width: min(100%, 698px); }
 .router-panel.only .turn-rail { left: max(18px, calc(50% - 415px)); }
 .router-panel.expanded .turn-rail { left: max(18px, calc((100% - 380px) / 2 - 415px)); }
 .router-panel.expanded:not(.with-side) .turn-rail { left: max(18px, calc(50% - 415px)); }
@@ -3824,33 +3843,41 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-asking > * { flex: none; }
 .router-asking .router-asking-why { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .router-asking-who { display: inline-flex; align-items: center; gap: 5px; vertical-align: -3px; }
-.router-roster { list-style: none; margin: 0; padding: 12px 14px 6px; display: flex; flex-direction: column; gap: 1px; }
-.router-roster-row { width: 100%; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 0; border: 0; border-radius: 6px; background: none; color: var(--body); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.router-roster { flex: none; display: flex; flex-direction: column; gap: 12px; padding: 0 22px 12px; }
+.router-roster-ask { margin: 0; color: var(--text); font-size: 17px; font-weight: 600; line-height: 1.4; }
+.router-roster ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.router-roster-row { width: 100%; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0; line-height: 22px; border: 0; border-radius: 6px; background: none; color: var(--body); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .router-roster-row:hover { color: var(--text); }
 .router-roster-row b { flex: none; color: var(--text); font-weight: 600; }
 .router-roster-state { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
 .router-roster-state.ask { color: var(--ask); }
 .router-roster-state.error { color: var(--error); }
-.router-peek-btn { flex: none; padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; opacity: 0; }
-.router-row:hover .router-peek-btn, .router-peek-btn:focus-visible { opacity: 1; }
+/* Peek shows on the row under the cursor (R3 7) and takes no room otherwise; Space peeks from the keyboard. */
+.router-peek-btn { flex: none; display: none; padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; }
+.router-row:hover .router-peek-btn { display: inline-flex; }
 .router-peek-btn:hover { color: var(--text); background: var(--fill-soft); }
-.router-peek { margin: 6px 0 4px; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--p-card); box-shadow: inset 0 0 0 1px var(--edge); }
-.router-peek-head { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; }
+/* R3 7: the peek is its own raised card under the row, ringed as a focused panel. */
+.router-peek-at { display: flex; flex-direction: column; gap: 12px; }
+.router-peek { display: flex; flex-direction: column; gap: 10px; padding: 0 0 14px; border-radius: 12px; background: var(--p-raised); box-shadow: inset 0 0 0 1px var(--p-ring); overflow: hidden; }
+.router-peek > :not(.router-peek-head) { margin-inline: 14px; }
+.router-peek-head + * { margin-top: -6px; }
+.router-peek-head { display: flex; align-items: center; gap: 8px; min-width: 0; height: 38px; padding: 0 8px 0 12px; font-size: 13px; }
+.router-peek-head .mate-tile { --size: 16px; }
 .router-peek-head b { flex: none; color: var(--text); font-weight: 600; }
 .router-peek-state { flex: none; margin-left: auto; font-size: 12px; color: var(--working); white-space: nowrap; }
 .router-peek-close { flex: none; width: 20px; height: 20px; font-size: 16px; line-height: 1; }
 .router-peek-body { display: flex; flex-direction: column; gap: 6px; max-height: 180px; overflow-y: auto; font-size: 13px; }
 .router-peek-body p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .router-peek-body .router-peek-steps { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.router-peek-foot { display: flex; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid var(--edge); }
+.router-peek-foot { display: flex; align-items: center; gap: 6px; padding-top: 14px; box-shadow: inset 0 1px 0 var(--p-active); }
 .router-peek-field { flex: 1; min-width: 0; padding: 4px 0; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 14px; }
 .router-peek-field::placeholder { color: var(--text-dim); }
-.router-peek-foot kbd { font: 11px var(--mono); }
+.router-key { flex: none; padding: 2px 6px; border-radius: 6px; background: var(--p-raised); color: var(--text-dim); font: 11px var(--mono); }
 .router-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .router-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; background: var(--fill-soft); color: var(--text-dim); font-size: 12px; white-space: nowrap; }
-.router-chip .mate-tile { --tile: 14px; }
-.router-links { display: flex; flex-wrap: wrap; gap: 14px; }
-.router-link { padding: 0; border: 0; background: none; color: var(--text-dim); font: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.router-chip .mate-tile { --size: 14px; }
+.router-links { display: flex; flex-wrap: wrap; gap: 14px; padding-top: 2px; }
+.router-link { padding: 0; border: 0; background: none; color: var(--text-dim); font: inherit; font-size: 12px; text-decoration: underline; text-decoration-color: var(--edge-strong); text-underline-offset: 3px; cursor: pointer; }
 .router-link:hover { color: var(--text); }
 .router-note.bounce .router-note-text { color: var(--text); }
 .router-note.bounce .talk-icon { color: var(--ask); }
@@ -3865,10 +3892,14 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--p-active); color: var(--text); font: 500 12px / 16px var(--font); white-space: nowrap; cursor: pointer; }
 .router-pill:hover { background: color-mix(in srgb, var(--text) 14%, var(--p-raised)); }
 .router-pill:disabled { opacity: 0.5; cursor: default; }
+.router-pill.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.router-pill.primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--text)); }
 .router-pill .key { font: var(--t-key) var(--mono); color: var(--text-dim); }
-.router-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--fill-soft); }
-.router-seg-opt { padding: 2px 10px; border: 0; border-radius: 6px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; }
-.router-seg-opt.on { background: var(--p-raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--edge); }
+/* R3 8: the agent picker is a pill row, the profile a quiet select. */
+.router-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--p-raised); }
+.router-seg-opt { height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: none; color: var(--text-dim); font: 500 12px / 26px var(--font); white-space: nowrap; cursor: pointer; }
+.router-seg-opt.on { background: var(--p-active); color: var(--text); }
+.router-sel { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 8px; background: var(--p-raised); color: var(--body); font: 500 12px / 26px var(--font); white-space: nowrap; }
 .router-seg-opt:disabled { opacity: 0.45; cursor: default; }
 .router-hint { margin: 0; font-size: 12px; }
 .router-alert .router-chip { background: color-mix(in srgb, var(--text) 8%, transparent); }
@@ -3876,10 +3907,11 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 
 /* Chat with (components/ChatWith.tsx, brief #644 R6/R6b): two cards in
    Settings › Workspaces, two rows in the New workspace form. */
+/* R6, R6b: two raised cards (Settings) or two rows (New workspace); the chosen one ringed in the accent. */
 .chat-with { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.chat-with.compact { grid-template-columns: 1fr; gap: 6px; }
-.chat-with .chat-with-opt { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 10px; background: var(--fill-soft); box-shadow: inset 0 0 0 1px var(--edge); cursor: pointer; }
-.chat-with.compact .chat-with-opt { flex-direction: row; align-items: center; gap: 12px; padding: 8px 10px; }
+.chat-with.compact { grid-template-columns: 1fr; gap: 8px; }
+.chat-with .chat-with-opt { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; background: var(--p-raised); box-shadow: inset 0 0 0 1px var(--edge); cursor: pointer; }
+.chat-with.compact .chat-with-opt { flex-direction: row; align-items: center; gap: 14px; padding: 10px; }
 .chat-with .chat-with-opt.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .chat-with .chat-with-opt:focus-within { box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 3px var(--accent-ring); }
 .chat-with .chat-with-opt input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
@@ -3894,40 +3926,47 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .chat-with-drawing .mate.m1 { fill: var(--tint-5); }
 .chat-with-drawing .mate.m2 { fill: var(--tint-8); }
 .chat-with-drawing .mate.m3 { fill: var(--tint-4); }
-.chat-with .chat-with-words { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.chat-with .chat-with-words { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.chat-with.compact .chat-with-words { gap: 2px; }
 .chat-with .chat-with-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .chat-with .chat-with-words b { font-size: 13px; font-weight: 600; color: var(--text); }
-.chat-with .chat-with-words .dim { font-size: 12px; line-height: 1.45; color: var(--text-dim); }
-.chat-with .chat-with-radio { flex: none; width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--text-dim); }
+.chat-with .chat-with-words .dim { font-size: 12px; line-height: 18px; color: var(--text-dim); }
+.chat-with .chat-with-radio { flex: none; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--text-dim); }
 .chat-with.compact .chat-with-title { display: block; }
 .chat-with.compact .chat-with-words { padding-right: 30px; }
-.chat-with.compact .chat-with-radio { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); }
-.chat-with .chat-with-opt.on .chat-with-radio { box-shadow: inset 0 0 0 4px var(--accent); background: var(--on-accent); }
+.chat-with.compact .chat-with-radio { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); }
+.chat-with .chat-with-opt.on .chat-with-radio { border: 5px solid var(--accent); background: var(--on-accent); }
 .new-ws .field small { font-size: 11px; }
 
 /* The Router only rail (components/CrewRail.tsx, brief #644 R2): Talking
    now, the mates, the stage counts. Signals only on the dots. */
-.crew-rail { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 12px 8px; border-radius: inherit; background: var(--p-card); color: var(--body); font-size: 13px; overflow: hidden auto; }
-.crew-rail-head { display: flex; align-items: baseline; gap: 8px; padding: 0 8px; }
-.crew-rail-head b { color: var(--text); font-weight: 600; font-size: 14px; }
+.crew-rail { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 14px 8px 12px; border-radius: inherit; background: var(--p-card); color: var(--body); font-size: 13px; overflow: hidden auto; }
+.crew-rail-head { display: flex; align-items: baseline; gap: 8px; padding: 0 10px; }
+.crew-rail-head b { color: var(--text); font-weight: 600; font-size: 13px; }
 .crew-rail-head .dim { font-size: 12px; }
 .crew-rail-full { margin-left: auto; align-self: center; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 6px; background: none; color: var(--text-dim); cursor: pointer; }
 .crew-rail-full:hover { background: var(--fill-soft); color: var(--text); }
-.crew-rail-sec h3 { margin: 0 8px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+.crew-rail-sec h3 { margin: 0 10px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
 .crew-rail-sec ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .crew-rail-quiet { margin: 0 8px; font-size: 12px; }
-.crew-rail-talk li { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px; background: var(--fill-soft); }
-.crew-rail-talk .mate-tile { --tile: 16px; }
-.crew-rail-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+/* R2: a talk is a 30px row: the Captain's mark, the kind, an arrow, the mate it talks to. */
+.crew-rail-talk li { display: flex; align-items: center; gap: 7px; height: 30px; box-sizing: border-box; padding: 0 10px; border-radius: 8px; background: var(--p-raised); }
+.crew-rail-talk .mate-tile { --size: 16px; }
+.crew-rail-talk .talk-arrow { flex: none; }
+.crew-rail-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--body); }
 .crew-rail-talk .mono { font-size: 11px; }
-.crew-rail-mate { width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.crew-rail-mate { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .crew-rail-mate:hover { background: var(--fill-soft); }
 .crew-rail-mate.on { background: var(--p-active, var(--fill)); }
 .crew-rail-mate:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px var(--accent); }
 .crew-rail-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .crew-rail-name, .crew-rail-state { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crew-rail-name b { color: var(--text); font-weight: 600; }
-.crew-rail-name .dim, .crew-rail-state { font-size: 12px; }
+.crew-rail-mate .mate-tile { --size: 24px; }
+.crew-rail-who { line-height: 17px; }
+.crew-rail-mates ul { gap: 2px; }
+.crew-rail-name .dim { font-size: 11px; }
+.crew-rail-state { font-size: 12px; color: var(--body); }
 .crew-rail-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
 .crew-rail-dot.working { background: var(--working); }
 .crew-rail-dot.ask { box-shadow: inset 0 0 0 1.5px var(--ask); }
