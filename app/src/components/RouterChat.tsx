@@ -23,7 +23,7 @@ import { t, tn } from '../lib/i18n/index.ts'
 import { MergeCard } from './MergeCard.tsx'
 import { RouterMark, TalkIcon, type TalkState } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
-import { InlineComposer, ModelCorner } from '../views/InlineComposer.tsx'
+import { InlineComposer, PanelCorner } from '../views/InlineComposer.tsx'
 import { RouterSide, type SideTab } from './RouterSide.tsx'
 import { InlinePeek, ProposalCard, Roster } from './RouterCards.tsx'
 import { TurnRail, type RailTurn } from '../views/TurnRail.tsx'
@@ -854,7 +854,7 @@ export function RouterPanel({
       <InlineComposer bridge={bridge} captain={{ workspace, busy, say }} history={said} focused={keys} />
       {/* The bottom-right corner, as a box's: the Captain's model. */}
       <div className="box-meta">
-        <ModelCorner bridge={bridge} mate={null} returnFocus={() => field()?.focus()} />
+        <PanelCorner bridge={bridge} mate={null} returnFocus={() => field()?.focus()} />
       </div>
       </div>
       {side && state && <RouterSide bridge={bridge} state={state} workspace={workspace} name={name} runs={runs} tab={sideTab} onTab={onSideTab} />}

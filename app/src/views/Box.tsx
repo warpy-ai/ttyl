@@ -60,7 +60,7 @@ import { editInPanel, queueAction, takeBack } from '../lib/queue.ts'
 import { renameMate } from '../lib/names.ts'
 import { hostTag, moveMate, moveTargets, multiHost, offlineLine, useHosts } from '../lib/hosts.ts'
 import { promptHistory } from '../lib/history.ts'
-import { addToDraft, InlineComposer, ModelCorner, sendToMate, stopMate } from './InlineComposer.tsx'
+import { addToDraft, InlineComposer, PanelCorner, sendToMate, stopMate } from './InlineComposer.tsx'
 import { TalkHeader, TalkNote, useTalkRows } from '../components/TalkPanel.tsx'
 import { useLiveTalks, useTalks, withTalks } from '../lib/talks.ts'
 
@@ -2012,7 +2012,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
             <span className="dot" />#{pr.number}
           </button>
         ))}
-        <ModelCorner bridge={bridge} mate={mate} returnFocus={() => composerField()?.focus()} />
+        <PanelCorner bridge={bridge} mate={mate} mic={!approval} returnFocus={() => composerField()?.focus()} />
       </div>
       </div>
       {subActive && (

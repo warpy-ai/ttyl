@@ -238,7 +238,9 @@ test("one panel input: the Captain's line is a mate's line, with its picker in t
   expect(captain.querySelector('.inline-keys')!.textContent).toBe(line.querySelector('.inline-keys')!.textContent)
   // The picker sits in the corner a box keeps for its mate's model, outside the line.
   expect(captain.querySelector('.model-corner')).toBeNull()
-  expect(el.querySelector('.router-main > .box-meta > .model-corner .mp-chip')!.textContent).toContain('Fast model · Auto')
+  expect(el.querySelector('.router-main > .box-meta > .panel-corner > .model-corner .mp-chip')!.textContent).toContain('Fast model · Auto')
+  // The mic sits just left of the picker, in both corners.
+  expect([...el.querySelector('.panel-corner')!.children].map((c) => c.className)).toEqual(['panel-mic off', 'model-corner'])
   await act(async () => root.unmount())
   box.remove()
   await done()
@@ -285,3 +287,109 @@ test('a click anywhere on the panel focuses it, as a click on a box does; a cont
   await done()
 })
 
+/** A bridge whose voice the test drives: its mode, the push-to-talk calls, and the events. */
+function voiced(mode: 'off' | 'push_to_talk', extra: Record<string, unknown> = {}) {
+  const ptt: boolean[] = []
+  let emit: (ev: unknown) => void = () => {}
+  const made = make({
+    voiceState: async () => ({ mode, live: false }),
+    onVoice: (cb: (ev: unknown) => void) => ((emit = cb), () => {}),
+    voicePtt: async (down: boolean) => void ptt.push(down),
+    ...extra,
+  })
+  return { ...made, ptt, emit: (ev: unknown) => act(async () => emit(ev)) }
+}
+const mic = (el: Element) => el.querySelector<HTMLButtonElement>('.panel-mic')!
+const press = (b: HTMLButtonElement) => act(async () => void propsOf(b).onPointerDown!({ button: 0, pointerId: 1, currentTarget: b }))
+const lift = (b: HTMLButtonElement) => act(async () => void propsOf(b).onPointerUp!({}))
+
+test("the mic: a click listens, the next stops, and the words land in the Captain's own line and send", async () => {
+  ;(await import('../lib/panelVoice.ts')).forgetPanelVoice()
+  const v = voiced('push_to_talk')
+  const { el, done } = await mount(v.bridge)
+  await tick()
+  const b = mic(el)
+  expect(b.className).toBe('panel-mic')
+  await press(b)
+  await lift(b)
+  // A click: still listening, the orb and what it hears in the line.
+  expect(v.ptt).toEqual([true])
+  expect(b.getAttribute('aria-pressed')).toBe('true')
+  expect(el.querySelector('.inline-line.hearing .listening .partial')!.textContent).toBe('Listening…')
+  await v.emit({ kind: 'partial', text: 'what is' })
+  expect(el.querySelector('.inline-line .listening .partial')!.textContent).toBe('what is')
+  await press(b)
+  expect(v.ptt).toEqual([true, false])
+  expect(el.querySelector('.inline-line .listening .partial')!.textContent).toBe('Transcribing on this Mac…')
+  await v.emit({ kind: 'final', text: 'what is blocked?', mode: 'push_to_talk' })
+  expect(el.querySelector('textarea')!.value).toBe('what is blocked?')
+  expect(el.querySelector('.inline-line .sendbar')).not.toBeNull()
+  // After the bar's send window it says it to the Captain.
+  await act(async () => void (await new Promise((r) => setTimeout(r, 700))))
+  expect(v.calls.filter((c) => c[0] === 'POST')).toEqual([['POST', '/v1/workspaces/2/router/chat', { text: 'what is blocked?' }]])
+  await done()
+})
+
+test('the mic: Esc while it listens lands nothing; Esc in the send window takes the words back out', async () => {
+  ;(await import('../lib/panelVoice.ts')).forgetPanelVoice()
+  const v = voiced('push_to_talk')
+  const { el, done } = await mount(v.bridge)
+  await tick()
+  const ta = () => el.querySelector('textarea')!
+  const esc = () => act(async () => void ta().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })))
+  await press(mic(el))
+  await esc()
+  expect(v.ptt).toEqual([true, false])
+  expect(el.querySelector('.listening')).toBeNull()
+  await v.emit({ kind: 'final', text: 'never mind', mode: 'push_to_talk' })
+  expect(ta().value).toBe('')
+  // Typed first, then spoken: Esc in the send window leaves what you typed.
+  await act(async () => void propsOf(ta()).onChange!({ target: { value: 'and' } }))
+  await act(async () => void (await new Promise((r) => setTimeout(r, 600))))
+  await press(mic(el))
+  await press(mic(el))
+  await v.emit({ kind: 'final', text: 'the dock fix', mode: 'push_to_talk' })
+  expect(ta().value).toBe('and the dock fix')
+  await esc()
+  expect(ta().value).toBe('and')
+  await act(async () => void (await new Promise((r) => setTimeout(r, 700))))
+  expect(v.calls.filter((c) => c[0] === 'POST')).toEqual([])
+  await done()
+})
+
+test('the mic with voice off: dimmed, says where to turn it on, and records nothing', async () => {
+  ;(await import('../lib/panelVoice.ts')).forgetPanelVoice()
+  const v = voiced('off')
+  const { el, done } = await mount(v.bridge)
+  await tick()
+  const b = mic(el)
+  expect(b.className).toBe('panel-mic off')
+  expect(b.getAttribute('aria-disabled')).toBe('true')
+  expect(b.title).toBe('Voice is off. Turn it on in Mates › Voice')
+  await press(b)
+  expect([v.ptt, el.querySelector('.listening')]).toEqual([[], null])
+  await done()
+})
+
+test("a mate box's mic speaks to its own mate, the same way", async () => {
+  ;(await import('../lib/panelVoice.ts')).forgetPanelVoice()
+  const v = voiced('push_to_talk', { onQuote: () => () => {}, setWorkspace: () => {} })
+  const { InlineComposer, PanelCorner } = await import('../views/InlineComposer.tsx')
+  const box = document.createElement('div')
+  document.body.appendChild(box)
+  const root = createRoot(box)
+  const mate = { id: 'c_eng', number: 1, name: 'eng', status: 'waiting', slot: 1, unread: 0 }
+  await act(async () => root.render(createElement('div', { className: 'box' }, createElement(InlineComposer, { bridge: v.bridge, mate, working: false } as never), createElement(PanelCorner, { bridge: v.bridge, mate, returnFocus: () => {} } as never))))
+  await tick()
+  const b = mic(box)
+  await press(b)
+  // Held past a click: letting go ends it.
+  await act(async () => void (await new Promise((r) => setTimeout(r, 320))))
+  await lift(b)
+  expect(v.ptt).toEqual([true, false])
+  await v.emit({ kind: 'final', text: 'run the linter', mode: 'push_to_talk' })
+  await act(async () => void (await new Promise((r) => setTimeout(r, 700))))
+  expect(v.calls.filter((c) => c[0] === 'POST')).toEqual([['POST', '/v1/messages', { targets: { ids: ['c_eng'] }, text: 'run the linter', via: 'box' }]])
+  await act(async () => root.unmount())
+  box.remove()
+})

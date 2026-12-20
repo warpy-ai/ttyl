@@ -20,6 +20,9 @@ import { claimQuotes } from '../lib/quote-claims.ts'
 import { addAll, type Pending } from '../lib/attach.ts'
 import { t } from '../lib/i18n/index.ts'
 import { EDIT_EVENT, type EditDetail } from '../lib/queue.ts'
+import { micCancel, micDown, micUp, usePanelVoice } from '../lib/panelVoice.ts'
+import { SEND_WINDOW_MS } from '../lib/voice.ts'
+import { VoiceOrb } from '../components/VoiceOrb.tsx'
 import './inline.css'
 
 /** A message from a box to its own mate, as a click on a suggested answer or Retry sends it. */
@@ -59,8 +62,10 @@ export function addToDraft(id: string, text: string, attached: Pending[]) {
   const d = drafts.get(id)
   drafts.set(id, { ...d, text: d?.text.trim() ? `${text}\n${d.text}` : text, attached: addAll(d?.attached ?? [], attached) })
 }
+/** The last transcript a line took, so a remount doesn't take it again. */
+let tookHeard = 0
 /** For tests: the next line starts empty. */
-export const forgetDrafts = () => drafts.clear()
+export const forgetDrafts = () => (drafts.clear(), (tookHeard = 0))
 
 export const stopMate = (bridge: Pick<Bridge, 'api'>, id: string) => bridge.api('POST', `/v1/mates/${id}/stop`)
 
@@ -176,6 +181,30 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
     () => field.current?.focus(),
   )
 
+  // The mic in the panel's corner (PanelMic): while it listens the line shows the orb and what
+  // it hears; the transcript lands here and sends itself after the bar's send window, unless you act.
+  const voice = usePanelVoice(bridge)
+  const hearing = voice.hearing?.owner === aim ? voice.hearing : null
+  const micError = voice.error?.owner === aim ? voice.error.message : null
+  const [pending, setPending] = useState<{ n: number; before: string } | null>(null)
+  const typed = useRef(text)
+  typed.current = text
+  useEffect(() => {
+    const h = voice.heard
+    if (!h || h.owner !== aim || h.n <= tookHeard) return
+    tookHeard = h.n
+    const before = typed.current
+    toEnd.current = true
+    setText(before.trim() ? `${before.trimEnd()} ${h.text}` : h.text)
+    setPending({ n: h.n, before })
+  }, [voice.heard, aim])
+  const sendRef = useRef<() => Promise<void>>(async () => {})
+  useEffect(() => {
+    if (!pending) return
+    const timer = setTimeout(() => (setPending(null), void sendRef.current()), SEND_WINDOW_MS)
+    return () => clearTimeout(timer)
+  }, [pending])
+
   const running = mate?.status === 'running'
   const name = mate ? (mate.name ?? label(mate)) : ''
   const placeholder = !mate ? t('Ask the Captain') : running ? t("Add to {name}'s turn", { name }) : t('Ask {name} a follow-up', { name })
@@ -204,6 +233,7 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
     if (captain) return void captain.say(body, paths).then((ok) => ok || back())
     sendToMate(bridge, aim, compose(body, sent, []), paths).catch((e) => (back(), setError(String((e as Error).message ?? e))))
   }
+  sendRef.current = send
 
   return (
     <div
@@ -239,7 +269,14 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
         )}
         {attach.chips}
         <div className="slash-anchor">{slash.menu}</div>
-        <div className="inline-line">
+        <div className={`inline-line${hearing && !text ? ' hearing' : ''}`}>
+          {hearing && (
+            <div className="listening" aria-live="polite">
+              {hearing.phase === 'listening' ? <VoiceOrb state="listening" level={hearing.level} size={24} /> : <VoiceOrb state="thinking" size={24} />}
+              <span className="partial">{hearing.phase === 'listening' ? hearing.partial || t('Listening…') : t('Transcribing on this Mac…')}</span>
+            </div>
+          )}
+          {pending && <div key={pending.n} className="sendbar" style={{ animationDuration: `${SEND_WINDOW_MS}ms` }} />}
           <textarea
             ref={field}
             rows={1}
@@ -252,6 +289,13 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
             onKeyDown={(e) => {
               // A key inside an IME composition (Japanese, Chinese, …) belongs to it: Enter picks the word, it doesn't send.
               if (e.nativeEvent.isComposing || e.keyCode === 229) return
+              // Esc stops the mic, and nothing it heard lands.
+              if (e.key === 'Escape' && micCancel(bridge, aim)) return (e.preventDefault(), e.stopPropagation())
+              if (pending) {
+                // As in the bar: Esc takes the spoken words back out, any other key edits them instead.
+                setPending(null)
+                if (e.key === 'Escape') return (e.preventDefault(), e.stopPropagation(), setText(pending.before))
+              }
               if (slash.onKeyDown(e)) return
               // @ on an empty line re-aims it: the workspace bar takes it with its @ menu (views/Bar.tsx, `ttyl:aim`).
               if (e.key === '@' && !text) return (e.preventDefault(), void window.dispatchEvent(new CustomEvent('ttyl:aim', { detail: '@' })))
@@ -284,7 +328,7 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
             <span className="key-chip">{keyLabel('Mod+K')}</span> {t('workspace')}
           </p>
         )}
-        {error && <span className="inline-error" role="alert">{error}</span>}
+        {(error ?? micError) && <span className="inline-error" role="alert">{error ?? micError}</span>}
         {slash.note && <span className="dim inline-note">{slash.note}</span>}
       </div>
       {attach.input}
@@ -292,10 +336,60 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
   )
 }
 
-/** A panel's bottom-right corner: its mate's model, effort and mode, or the Captain's model. */
-export function ModelCorner({ bridge, mate, returnFocus }: { bridge: Bridge; mate: MateView | null; returnFocus(): void }) {
-  if (!mate) return <CaptainModel bridge={bridge} returnFocus={returnFocus} />
-  return <MateModel bridge={bridge} mate={mate} returnFocus={returnFocus} />
+/**
+ * A panel's bottom-right corner: the mic, then its mate's model, effort and mode, or the Captain's
+ * model. No mic while the panel has no line (an approval card answers instead).
+ */
+export function PanelCorner({ bridge, mate, returnFocus, mic = true }: { bridge: Bridge; mate: MateView | null; returnFocus(): void; mic?: boolean }) {
+  return (
+    <span className="panel-corner">
+      {mic && <PanelMic bridge={bridge} id={mate ? mate.id : CAPTAIN} />}
+      {mate ? <MateModel bridge={bridge} mate={mate} returnFocus={returnFocus} /> : <CaptainModel bridge={bridge} returnFocus={returnFocus} />}
+    </span>
+  )
+}
+
+/**
+ * The mic for a panel's line (`id`, as its data-composer): hold to talk, or
+ * click to start and click again to stop, as the bar's push to talk. With
+ * voice off (Mates › Voice) it stays, dimmed, and records nothing.
+ */
+export function PanelMic({ bridge, id }: { bridge: Bridge; id: string }) {
+  const v = usePanelVoice(bridge)
+  const on = v.hearing?.owner === id
+  const off = v.mode === 'off'
+  const line = () => [...document.querySelectorAll<HTMLElement>('[data-composer]')].find((el) => el.dataset.composer === id)?.querySelector('textarea')
+  const press = () => {
+    if (off) return
+    line()?.focus()
+    micDown(bridge, id)
+  }
+  const title = off ? t('Voice is off. Turn it on in Mates › Voice') : t('Hold to talk, or click to start and stop')
+  return (
+    <button
+      type="button"
+      className={`panel-mic${on ? ' on' : ''}${off ? ' off' : ''}`}
+      aria-label={t('Microphone')}
+      aria-pressed={on}
+      aria-disabled={off || undefined}
+      title={title}
+      // The line keeps the caret, so Esc there cancels.
+      onMouseDown={(e) => e.preventDefault()}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        e.currentTarget.setPointerCapture?.(e.pointerId)
+        press()
+      }}
+      onPointerUp={() => micUp(bridge, id)}
+      // Space or Enter on the button: a click, on then off.
+      onClick={(e) => e.detail === 0 && press()}
+    >
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <rect x="9" y="3" width="6" height="11" rx="3" />
+        <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
+      </svg>
+    </button>
+  )
 }
 
 function MateModel({ bridge, mate, returnFocus }: { bridge: Bridge; mate: MateView; returnFocus(): void }) {
