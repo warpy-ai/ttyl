@@ -6,7 +6,8 @@
 // names. "New routine…" from a mate's or a workspace's menu lands here with
 // `schedule`, on the routine form. A saved workspace has three tabs (C8),
 // heading the card they switch (R6): General, the form; Crew map, with the
-// Crew on switch and the way to the map; and Routines. The Crew tab's
+// Crew on switch, the way to the map, the coding team, the project's memory
+// and the cleanup; and Routines. The Crew tab's
 // "Crew map" link opens the second.
 
 import { useEffect, useState } from 'react'
@@ -300,7 +301,16 @@ export function WorkspaceSettings({
           {current && !composing && shown === 'routines' ? (
             <WorkspaceRoutines bridge={bridge} mates={mates} workspaces={list} workspace={workspace} />
           ) : current && !composing && shown === 'crew' ? (
-            <CrewSection bridge={bridge} workspace={current} error={crewError} />
+            <>
+              <CrewSection bridge={bridge} workspace={current} error={crewError} />
+              <div className="set-ws-team">
+                <WorkspaceTeam bridge={bridge} workspace={workspace} saved hasRepo={(current.resolved ?? []).length > 0 || dirsOf(current).length > 0} />
+              </div>
+              <Card>
+                <ProjectMemory bridge={bridge} workspace={workspace} />
+                <Cleanup bridge={bridge} workspace={workspace} />
+              </Card>
+            </>
           ) : composing && current ? (
             <RoutineForm card bridge={bridge} mates={mates} workspaces={list} workspace={workspace} routine={null} from={composing} onDone={() => setComposing(null)} />
           ) : (
@@ -430,17 +440,6 @@ export function WorkspaceSettings({
                 </button>
               </div>
             </div>
-          )}
-          {!composing && shown === 'general' && (
-            <div className="set-ws-team">
-              <WorkspaceTeam bridge={bridge} workspace={workspace} saved={!!current} hasRepo={!!current && ((current.resolved ?? []).length > 0 || dirsOf(current).length > 0)} />
-            </div>
-          )}
-          {!composing && current && shown === 'general' && (
-            <Card>
-              <ProjectMemory bridge={bridge} workspace={workspace} />
-              <Cleanup bridge={bridge} workspace={workspace} />
-            </Card>
           )}
         </div>
       </div>
