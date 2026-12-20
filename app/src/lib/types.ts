@@ -752,6 +752,8 @@ export interface ActivityView {
   repos: { repo: string; merged: number }[]
   /** Each mate's handoffs sent plus pull requests merged over the last 7 days, most first; `router` is the router. Older ttyld builds leave it out. */
   mates?: { mate_id: string; count: number }[]
+  /** Each mate's handoffs and merges per day over the same days as `days`, for the by-mate graphs; days without any are left out. Older ttyld builds leave it out. */
+  mate_days?: { mate_id: string; date: string; count: number }[]
 }
 
 /** A workspace's coding team. */

@@ -1625,8 +1625,9 @@ button { font: inherit; color: inherit; }
 /* The Project home's Activity tab (components/HomeActivity.tsx, H1): the same
    graph on the page itself, under its own headline, then the last 7 days by mate. */
 .home-activity { text-align: left; width: 100%; max-width: 900px; box-sizing: border-box; margin: 0 auto; padding: 12px 24px 24px; overflow: auto; }
-.home-activity-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.home-activity-head { display: flex; align-items: center; gap: 12px; }
 .home-activity-head p { margin: 0; }
+.home-activity-head .home-activity-total { margin-right: auto; }
 .home-activity-total { font: var(--t-ui) var(--font); color: var(--text); }
 .home-activity-total b { font: var(--t-display) var(--font); letter-spacing: -0.01em; }
 .home-activity-busiest { font: var(--t-small) var(--font); white-space: nowrap; }
@@ -1647,6 +1648,21 @@ button { font: inherit; color: inherit; }
 .home-activity-count { font: var(--t-ui) var(--font); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; color: var(--text); }
 .home-activity-empty { margin: 0; padding: 24px 0; }
 .home-activity-error { margin: 8px 0 0; font: var(--t-small) var(--font); color: var(--error); }
+.home-activity-seg { flex: none; }
+.home-activity-seg button { font: var(--t-small) var(--font); }
+/* By mate (H2): name, its year in its own colour, its count. */
+.home-activity-years { list-style: none; margin: 12px 0 0; padding: 0; }
+.home-activity-years li { box-shadow: inset 0 -1px 0 var(--edge); }
+.home-activity-year { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 170px minmax(0, 1fr) auto; align-items: center; gap: 18px; width: 100%; padding: 10px 0; cursor: pointer; }
+.home-activity-year:hover .home-activity-name { text-decoration: underline; text-decoration-color: var(--edge-strong); }
+.home-activity-year:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 2px; border-radius: 6px; }
+.home-activity-year .mate-tile { --size: 22px; }
+.home-activity-year .home-activity-grid { min-width: 0; padding: 0; border-radius: 0; }
+.home-activity-whois { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.home-activity-model { font: var(--t-small) var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-activity-year .home-activity-who { gap: 0; }
+.home-activity-year .home-activity-count { display: flex; flex-direction: column; align-items: flex-end; }
+.home-activity-noun { font: var(--t-small) var(--font); font-weight: 400; white-space: nowrap; }
 
 /* ---- tiling -------------------------------------------------------- */
 

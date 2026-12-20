@@ -2218,6 +2218,20 @@ pub struct ActivityView {
     /// 7 days, most first. Older ttyld builds leave it out.
     #[serde(default)]
     pub mates: Vec<MateActivity>,
+    /// Each mate's handoffs sent plus pull requests merged per day, over
+    /// the same days as `days`, for the by-mate graphs. Days without any
+    /// are left out. Older ttyld builds leave it out.
+    #[serde(default)]
+    pub mate_days: Vec<MateDay>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MateDay {
+    /// A mate's id, or `router` for the router.
+    pub mate_id: String,
+    /// `YYYY-MM-DD`, local time.
+    pub date: String,
+    pub count: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -4,7 +4,7 @@ import { searchLabel, siteLetter, toSources } from './Search.tsx'
 
 test('activity fills every day from a Sunday to today', () => {
   const today = new Date(2026, 10, 25) // a Wednesday
-  const days = toContributions({ days: [{ date: '2026-11-24', count: 3 }], repos: [] }, today, 2)
+  const days = toContributions([{ date: '2026-11-24', count: 3 }], today, 2)
   expect(new Date(`${days[0]!.date}T00:00:00`).getDay()).toBe(0)
   expect(days.at(-1)!.date).toBe('2026-11-25')
   expect(days).toHaveLength(7 + 4)

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { activitySummary } from './team-activity.ts'
+import { activitySummary, mateYears } from './team-activity.ts'
 
 // The Activity tab's numbers (H1): the graph's year in total, its busiest
 // day, and each mate's bar against the top one.
@@ -34,4 +34,18 @@ test('each mate’s bar is its count over the top count, in ttyld’s order', ()
 
 test('an older ttyld sends no mates, so there are no rows', () => {
   expect(activitySummary({ days: [day('2026-12-01', 3)], repos: [] }, today).mates).toEqual([])
+})
+
+test('each mate’s year sums its days in the graph, busiest first, a tie by id', () => {
+  const md = (mate_id: string, date: string, count: number) => ({ mate_id, date, count })
+  const view = { days: [], repos: [], mate_days: [md('eng', '2025-12-20', 50), md('eng', '2026-02-01', 3), md('review', '2026-03-01', 4), md('router', '2026-04-01', 3), md('eng', '2026-05-01', 1)] }
+  expect(mateYears(view, today).map((y) => [y.mate_id, y.total, y.days.length])).toEqual([
+    ['eng', 4, 2],
+    ['review', 4, 1],
+    ['router', 3, 1],
+  ])
+})
+
+test('an older ttyld without mate days gives no years', () => {
+  expect(mateYears({ days: [], repos: [] }, today)).toEqual([])
 })
