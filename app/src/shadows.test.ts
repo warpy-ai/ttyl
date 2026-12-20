@@ -9,7 +9,7 @@ const CARDS: Record<string, string[]> = {
   'styles.css': [
     '.pill', '.bar', '.bar.expanded', '.ask-strip', '.box.focused', '.huddle', '.tile.tile-drop > .box.pane',
     '.queue-strip', '.route-strip', '.attach-strip', '.bar.drop-over', '.hosts-fleet', '.call-stage',
-    '.window.focus-mode .window-bar .bar', ':root.light .window.focus-mode .window-bar .bar',
+    '.window.focus-mode .window-bar .bar',
     '.window-bar .bar', ':root.light .window-bar .bar',
   ],
   'views/inline.css': [

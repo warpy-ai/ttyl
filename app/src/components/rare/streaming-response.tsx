@@ -704,7 +704,7 @@ function IconButton({
             title={label}
             aria-pressed={pressed}
             className={cn(
-                'relative flex size-8 cursor-pointer items-center justify-center rounded-full outline-none transition-colors hover:bg-black/[0.05] hover:text-black focus-visible:ring-2 focus-visible:ring-black/20 dark:hover:bg-white/[0.08] dark:hover:text-white dark:focus-visible:ring-white/30',
+                'relative flex size-8 cursor-pointer items-center justify-center rounded-full outline-none transition-colors hover:bg-(--fill-soft) hover:text-(--text) focus-visible:ring-2 focus-visible:ring-(--edge-strong)',
                 className,
             )}
             {...props}
@@ -916,7 +916,7 @@ function StreamingResponse({
                         initial={reduced ? false : 'hidden'}
                         animate="show"
                         exit="hidden"
-                        className="-ml-2 mt-2 flex items-center text-black/45 dark:text-white/45"
+                        className="-ml-2 mt-2 flex items-center text-(--text-dim)"
                     >
                         <motion.span variants={itemVariants}>
                             <IconButton label={copied ? t('Copied') : t('Copy')} onClick={copy}>
@@ -932,7 +932,7 @@ function StreamingResponse({
                                         label={value === 'up' ? t('Good response') : t('Bad response')}
                                         pressed={active}
                                         onClick={() => vote(value)}
-                                        className={active ? 'text-black dark:text-white' : undefined}
+                                        className={active ? 'text-(--text)' : undefined}
                                         style={active && ink ? { color: ink } : undefined}
                                     >
                                         <motion.span

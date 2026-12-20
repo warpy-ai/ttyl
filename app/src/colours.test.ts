@@ -33,6 +33,7 @@ const DRAWN_FILES: Record<string, string> = {
   'lib/theme-files.ts': 'reads and writes theme files',
   'lib/app-icons.ts': 'each app’s own logo',
   'lib/agent-icons.ts': 'each agent’s own logo',
+  'lib/glyphs.tsx': 'the mate tints, written out to match --tint-1..9 and the site',
   'components/Mark.tsx': 'ttyl’s own mark',
   'lib/demo-browser.ts': 'the demo’s web page, a picture of someone else’s site',
   'lib/demo.ts': 'demo fixtures: a drawn artifact, and run tags like #613',
@@ -63,7 +64,7 @@ const SHADE = /(\d+%,\s*)?(#000|black)\)|rgba?\(\s*0,\s*0,\s*0,\s*[\d.]+\s*\)|rg
 function fixedColour(decl: string): boolean {
   if (/^(-webkit-)?mask/.test(decl)) return false
   decl = decl.replace(SHADE, ')')
-  return /#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?)\(\s*[\d.]|:\s*white\b|\swhite\s*[,;)]?$/.test(decl)
+  return /#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch|oklab|lab|lch|hwb)\(\s*[\d.]|:\s*white\b|\swhite\s*[,;)]?$/.test(decl)
 }
 
 /** A block that only sets variables on the page or a Look & feel tile. */
@@ -116,7 +117,7 @@ const code = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[
 
 /** A colour written in code: a quoted hex, an rgb() or hsl() call, or a Tailwind white or black. */
 const CODE_COLOUR =
-  /['"`(\[:=]\s*#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?)\(\s*[\d$]|\b(bg|text|border|ring|fill|stroke|from|to|via|shadow|outline|decoration)-(white|black)\b|\b(color|fill|stroke|stopColor)=["']white\b/
+  /['"`(\[:=]\s*#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch|oklab|lab|lch|hwb)\(\s*[\d$]|\b(bg|text|border|ring|fill|stroke|from|to|via|shadow|outline|decoration)-(white|black)\b|\b(color|fill|stroke|stopColor)=["']white\b/
 
 test('components and code take colours from theme tokens too', () => {
   const leaks = files(import.meta.dir, /\.tsx?$/).flatMap((file) => {
