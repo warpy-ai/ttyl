@@ -1,9 +1,9 @@
 ---
 title: Introdução
-description: O ttyl coloca uma turma de agentes de código no seu Mac (Claude Code, Codex, Gemini CLI, Cursor, OpenCode e outros), cada um um "parça" com quem você fala por uma barra só, digitando ou por voz.
+description: O ttyl coloca uma turma de agentes de código no seu desktop (Claude Code, Codex, Gemini CLI, Cursor, OpenCode e outros), cada um um "parça" com quem você fala por uma barra só, digitando ou por voz.
 ---
 
-ttyl (*talk to you later*, "falo com você depois") é um app de desktop para macOS: uma janela só, tipo um multiplexador de terminal onde cada sessão é um parça. Cada conversa é um **parça**: uma sessão de verdade de um agente de código rodando na sua máquina, com a própria sessão na janela, o próprio status e o próprio número. Você fala com um parça, com vários ou com todos pela barra de entrada na parte de baixo da janela, e eles seguem trabalhando enquanto você faz outra coisa.
+ttyl (*talk to you later*, "falo com você depois") é um app de desktop para macOS, Windows e Linux: uma janela só, tipo um multiplexador de terminal onde cada sessão é um parça. Cada conversa é um **parça**: uma sessão de verdade de um agente de código rodando na sua máquina, com a própria sessão na janela, o próprio status e o próprio número. Você fala com um parça, com vários ou com todos pela barra de entrada na parte de baixo da janela, e eles seguem trabalhando enquanto você faz outra coisa.
 
 Um parça pode rodar em qualquer agente de código que você já assina, e a mesma turma pode misturar vários:
 

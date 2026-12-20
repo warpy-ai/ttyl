@@ -1,13 +1,13 @@
 ---
 title: Instalação
-description: Baixe o app pro Mac, instale os agentes de código que você usa, e deixe a configuração inicial conferir o resto.
+description: Baixe o app de desktop pra macOS, Windows ou Linux, instale os agentes de código que você usa, e deixe a configuração inicial conferir o resto.
 ---
 
 ## Requisitos {#requirements}
 
 | O quê | Por quê |
 | --- | --- |
-| macOS em Apple Silicon ou Intel | O ttyl é um app nativo de Mac (Tauri). |
+| macOS 13 ou mais novo (Apple Silicon ou Intel), Windows 10 ou 11 (x64) ou Windows 11 (arm64), ou Linux (x86_64 ou aarch64) | O ttyl é um app nativo de desktop (Tauri). |
 | Pelo menos um agente de código | Cada parça usa uma CLI de agente que você instalou e logou. O [Claude Code](https://code.claude.com) é o padrão e o que a configuração confere; Codex, Gemini CLI, Cursor, OpenCode, GitHub Copilot, Goose, Qwen Code e Kimi Code também funcionam. |
 | Os planos dos seus agentes | Os parças usam os limites da assinatura de cada agente. Parças Claude também podem cobrar por token numa chave de API do Console. |
 
@@ -28,24 +28,28 @@ Opcional: [Tailscale](https://tailscale.com) pra [acessar pelo celular](/docs/ph
 | Qwen Code | `qwen`, depois escolha um login |
 | Kimi Code | `kimi`, depois `/login` |
 
-O menu de modelos lista os que ele encontra no seu Mac. Veja [outros agentes](/docs/models-and-agents/#other-agents).
+O menu de modelos lista os que ele encontra no seu computador. Veja [outros agentes](/docs/models-and-agents/#other-agents).
 
 ## Download {#download}
 
-Os builds ficam anexados a cada [release no GitHub](https://github.com/warpy-ai/ttyl/releases). Escolha o arquivo do seu Mac:
+Os builds ficam anexados a cada [release no GitHub](https://github.com/warpy-ai/ttyl/releases). Escolha o arquivo do seu sistema:
 
 | Arquivo | Pra quê |
 | --- | --- |
-| `ttyl_<version>_aarch64.dmg` | Apple Silicon (M1 em diante) |
-| `ttyl_<version>_x64.dmg` | Intel |
-| `ttyl_<version>_<arch>.app.zip` | O mesmo app, zipado |
-| `ttyl-cli_<version>_<target>.tar.gz` | Só as ferramentas de linha de comando `ttyl` e `ttyld` |
+| `ttyl_<version>_aarch64.dmg` | macOS, Apple Silicon (M1 em diante) |
+| `ttyl_<version>_x64.dmg` | macOS, Intel |
+| `ttyl_<version>_<arch>.app.zip` | macOS, o mesmo app zipado |
+| `ttyl_<version>_x64-setup.exe`, `ttyl_<version>_arm64-setup.exe` | Windows 10 ou 11 (x64), Windows 11 (arm64) |
+| `ttyl_<version>_amd64.deb`, `ttyl_<version>_arm64.deb` | Debian e Ubuntu (x86_64, arm64) |
+| `ttyl_<version>_x86_64.AppImage`, `ttyl_<version>_aarch64.AppImage` | Outras distribuições Linux |
+| `ttyl-bin-<version>-1-x86_64.pkg.tar.zst` | Arch Linux (x86_64), instale com `pacman -U` |
+| `ttyl-cli_<version>_<target>.tar.gz` (`.zip` no Windows) | Só as ferramentas de linha de comando `ttyl` e `ttyld` |
 | `SHA256SUMS.txt` | Checksums de tudo acima |
 
-Abra o `.dmg` e arraste o **ttyl** pra Aplicativos.
+No macOS, abra o `.dmg` e arraste o **ttyl** pra Aplicativos. No Windows, rode o instalador: ele instala só pro seu usuário e não pede administrador. No Linux, instale o `.deb` pelo gerenciador de pacotes, ou deixe o AppImage executável e rode.
 
 > [!WARNING]
-> Os builds beta ainda não são notarizados. Na primeira vez, clique com o botão direito no **ttyl** em Aplicativos e escolha **Abrir**, ou rode `xattr -dr com.apple.quarantine /Applications/ttyl.app`.
+> **Windows:** o instalador ainda não é assinado, então o SmartScreen avisa na primeira vez. Escolha **Mais informações** e depois **Executar assim mesmo**.
 
 Se quiser, confira o download:
 
