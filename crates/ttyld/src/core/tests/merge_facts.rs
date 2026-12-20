@@ -177,8 +177,7 @@ async fn a_merge_card_carries_the_newest_grade_of_its_run_or_pull_request() {
     assert_eq!(f.core.merges().unwrap()[0].score, Some(0.6));
 }
 
-/// A pretend api.github.com with one pull request, o/r#7: approved, with
-/// its checks green. Anything else is a 404.
+/// A pretend api.github.com with an approved PR and a merged PR.
 async fn fake_github() -> String {
     use axum::routing::get;
     use axum::{Json, Router};
@@ -214,29 +213,38 @@ async fn fake_github() -> String {
                     { "name": "ci", "status": "completed", "conclusion": "success" }
                 ] }))
             }),
+        )
+        .route(
+            "/repos/o/web/pulls/2",
+            get(|| async { Json(json!({ "state": "closed", "merged": true })) }),
         );
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     base
 }
 
-#[tokio::test]
-async fn a_merge_card_shows_at_once_and_fills_in_once_github_answers() {
-    let f = fixture();
-    let dir = tempfile::tempdir().unwrap();
+async fn mock_github(f: &Fixture) -> Arc<Github> {
     let api = fake_github().await;
-    f.core.set_github(Github::new(
+    let github = Github::new(
         GithubConfig {
             client_id: None,
             app_slug: None,
             web: api.clone(),
             api,
-            clone_base: dir.path().join("remote").display().to_string(),
-            clone_root: dir.path().join("repos"),
-            checkouts_root: dir.path().join("checkouts"),
+            clone_base: f._dir.path().join("remote").display().to_string(),
+            clone_root: f._dir.path().join("repos"),
+            checkouts_root: f._dir.path().join("checkouts"),
         },
         Arc::new(crate::secrets::MemoryStore::default()),
         f.core.event_sender(),
-    ));
+    );
+    f.core.set_github(github.clone());
+    github
+}
+
+#[tokio::test]
+async fn a_merge_card_shows_at_once_and_fills_in_once_github_answers() {
+    let f = fixture();
+    mock_github(&f).await;
     let mut rx = f.core.event_sender().subscribe();
     // o/r#9 isn't on GitHub: its card stays as the mate filed it.
     let (_review, _run, _conns) = asked(&f, &["o/r#9", "o/r#7"]);
@@ -336,6 +344,78 @@ async fn a_late_failure_does_not_reopen_a_card_the_poller_settled() {
     let m = f.core.merges().unwrap().remove(0);
     assert_eq!(m.state, MergeState::Merged);
     assert_eq!(m.note.as_deref(), Some("57ab0bb4"));
+    assert!(shown(&mut rx).is_empty());
+}
+
+#[tokio::test]
+async fn a_set_card_stuck_merging_is_settled_from_github() {
+    let f = fixture();
+    let (review, _run, _conns) = asked(&f, &["o/r#7", "o/web#2"]);
+    let mut pr = pull(vec![], vec![]);
+    f.core.record_watch(&review.id, &pr, None);
+    pr.repo = "o/web".into();
+    pr.number = 2;
+    f.core.record_watch(&review.id, &pr, None);
+    let card = || {
+        f.core
+            .merges()
+            .unwrap()
+            .into_iter()
+            .find(|m| m.repo == "o/r")
+            .unwrap()
+    };
+    let id = card().id;
+    let interrupted = || {
+        f.core
+            .lock()
+            .db
+            .execute("UPDATE merges SET state = 'merging' WHERE id = ?1", [&id])
+            .unwrap();
+    };
+
+    interrupted();
+    let cards = f.core.unsettled_cards();
+    assert_eq!(cards.len(), 1);
+    let mut members = cards[0].set.clone();
+    assert_eq!(members.len(), 2);
+    members[0].state = PrState::Merged;
+
+    // A live request may still make progress on the other PR.
+    f.core.lock().active_set_merges.insert(id.clone());
+    assert!(f.core.unsettled_cards().is_empty());
+    f.core.reconcile_set_card(&id, &members).unwrap();
+    assert_eq!(card().state, MergeState::Merging);
+    f.core.lock().active_set_merges.remove(&id);
+
+    f.core.reconcile_set_card(&id, &members).unwrap();
+    let partial = card();
+    assert_eq!(partial.state, MergeState::Open);
+    assert_eq!(partial.note.as_deref(), Some("Still open: o/web#2."));
+    assert_eq!(partial.set[0].state, PrState::Merged);
+
+    assert!(f.core.unsettled_cards().is_empty());
+
+    // The remaining PR merges externally while the recovered group is open.
+    // The normal poll records the merge and settles the parent and sibling.
+    mock_github(&f)
+        .await
+        .sign_in_for_tests("owner", "test-token");
+    let mut rx = f.core.event_sender().subscribe();
+    f.core.check_prs().await;
+    let settled = card();
+    assert_eq!(settled.state, MergeState::Merged);
+    assert!(settled
+        .set
+        .iter()
+        .all(|member| member.state == PrState::Merged));
+    let updates = shown(&mut rx);
+    assert_eq!(updates.len(), 2);
+    assert!(updates.iter().all(|m| m.state == MergeState::Merged));
+    assert!(f.core.unsettled_cards().is_empty());
+
+    members[1].state = PrState::Open;
+    f.core.reconcile_set_card(&id, &members).unwrap();
+    assert_eq!(card(), settled);
     assert!(shown(&mut rx).is_empty());
 }
 

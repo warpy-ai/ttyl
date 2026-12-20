@@ -24,6 +24,17 @@ enum Plan {
     },
 }
 
+struct ActiveMerge<'a> {
+    core: &'a Core,
+    id: &'a str,
+}
+
+impl Drop for ActiveMerge<'_> {
+    fn drop(&mut self) {
+        self.core.lock().active_set_merges.remove(self.id);
+    }
+}
+
 /// A linked pull request as `members` reads it: repo, number, state,
 /// title and the last watch.
 pub(super) type Linked = (String, u64, PrState, Option<String>, Option<Watch>);
@@ -130,6 +141,10 @@ impl Core {
             let result = self.github_merge(&profile, &repo, number, method).await;
             return self.finish_merge(id, result);
         }
+        if !self.lock().active_set_merges.insert(id.to_owned()) {
+            return Err(CoreError::Conflict("this set is already merging".into()));
+        }
+        let _active = ActiveMerge { core: self, id };
         let (profile, targets) = match self.begin_set_merge(id, scope, method)? {
             Plan::Waiting(view) => return Ok(*view),
             Plan::Merge { profile, targets } => (profile, targets),
