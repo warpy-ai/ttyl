@@ -69,7 +69,7 @@
 .set-main { flex: 1; min-width: 0; overflow-y: auto; }
 .set-page { display: flex; flex-direction: column; gap: 24px; padding: 24px 28px 32px; min-height: 100%; }
 .set-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-.set-head h1 { flex: 1 1 200px; margin: 0; font-size: 24px; line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; }
+.set-head h1 { flex: 1 1 200px; margin: 0; font-size: 24px; line-height: 1.15; font-weight: 600; letter-spacing: -0.02em; }
 .set-page p { margin: 0; }
 .set-page > .dim.set-intro, .set-intro { max-width: 640px; color: var(--text-dim); }
 .set-sec { display: flex; flex-direction: column; gap: 10px; }
@@ -515,7 +515,7 @@
 
 /* About (views/About.tsx) */
 .about-hero { padding: 24px; gap: 6px; align-items: flex-start; }
-.about-hero .about-name { font-size: 24px; font-weight: 700; line-height: 1.45; }
+.about-hero .about-name { font-size: 24px; font-weight: 600; line-height: 1.45; }
 .about-hero .about-line { font-size: 15px; }
 .about-link {
   padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 500; cursor: pointer;

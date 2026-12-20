@@ -105,7 +105,7 @@ const ptBR: Record<string, string> = {
   'Mates get on with reversible, local work: reading, drafting, running tests. They ask before anything that sends, deletes, pushes or spends, and allowing takes ⌘⏎, so finishing a sentence can\'t accept one.': 'Os parças seguem com trabalho local e reversível: ler, rascunhar, rodar testes. Eles perguntam antes de qualquer coisa que envie, apague, faça push ou gaste, e permitir exige ⌘⏎, então terminar uma frase não aceita nada sem querer.',
   'What does it cost?': 'Quanto custa?',
   'ttyl is free and open source under Apache 2.0. Agent usage is billed to your own plan or API key with each agent\'s maker.': 'O ttyl é grátis e de código aberto, sob Apache 2.0. O uso dos agentes é cobrado no seu próprio plano ou chave de API, com a criadora de cada agente.',
-  'Not for now. ttyl is a macOS app, and its daemon uses launchd and the Keychain.': 'Por enquanto, não. O ttyl é um app de macOS, e o daemon dele usa o launchd e as Chaves.',
+  'Yes. The download page has Windows and Linux builds.': 'Tem sim. A página de download tem builds pra Windows e Linux.',
   '{lead} The long answers live in the docs.': '{lead} As respostas longas estão na documentação.',
   'Questions people ask first.': 'Perguntas que todo mundo faz primeiro.',
   'Talk to you later.': 'Até mais tarde.',

@@ -1,9 +1,9 @@
 ---
 title: Introduction
-description: ttyl puts a crew of coding agents on your Mac (Claude Code, Codex, Gemini CLI, Cursor, OpenCode and more), each one a "mate" you can talk to from a single input bar, by typing or by voice.
+description: ttyl puts a crew of coding agents on your desktop (Claude Code, Codex, Gemini CLI, Cursor, OpenCode and more), each one a "mate" you can talk to from a single input bar, by typing or by voice.
 ---
 
-ttyl (*talk to you later*) is a desktop app for macOS: one window, like a terminal multiplexer where every session is a mate. Every conversation is a **mate**: a real coding agent session running on your own machine, with its own session in the window, its own status and its own number. You talk to one mate, several, or all of them from one input bar along the bottom of the window, and they keep working while you do something else.
+ttyl (*talk to you later*) is a desktop app for macOS, Windows and Linux: one window, like a terminal multiplexer where every session is a mate. Every conversation is a **mate**: a real coding agent session running on your own machine, with its own session in the window, its own status and its own number. You talk to one mate, several, or all of them from one input bar along the bottom of the window, and they keep working while you do something else.
 
 A mate can run on any of the coding agents you already pay for, and one crew can mix them:
 

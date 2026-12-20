@@ -18,9 +18,37 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --font: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
-  /* The ui step of the type scale (E5): 13 / 18 is the default. */
-  --text-size: 13px;
+  /* The ui step's size (E5, D6: 13px), one value for the legacy --text-size and --t-ui. */
+  --t-ui-size: 13px;
+  --text-size: var(--t-ui-size);
+  /* The body step's size: a mate's reply reads at it (components/reply.css). */
+  --t-body-size: 14px;
+  /* The Quiet type scale (canvas frame E5): weight, size / line height, as
+     the first part of a `font` shorthand. Weights are 400, 500 and 600 only;
+     mono sits one step under the Inter beside it; nothing under 11px is a
+     sentence. Use the .t-* classes below, or `font: var(--t-ui) var(--font)`. */
+  --t-display: 600 24px / 30px;
+  --t-title: 600 17px / 24px;
+  --t-heading: 600 15px / 22px;
+  --t-body: 400 var(--t-body-size) / 22px;
+  --t-ui: 400 var(--t-ui-size) / 18px;
+  --t-small: 400 12px / 16px;
+  --t-label: 600 11px / 16px;
+  --t-code: 400 12.5px / 20px;
+  --t-tag: 400 11px / 16px;
+  --t-key: 500 10px / 14px;
 }
+
+.t-display { font: var(--t-display) var(--font); letter-spacing: -0.01em; }
+.t-title { font: var(--t-title) var(--font); }
+.t-heading { font: var(--t-heading) var(--font); }
+.t-body { font: var(--t-body) var(--font); }
+.t-ui { font: var(--t-ui) var(--font); }
+.t-small { font: var(--t-small) var(--font); }
+.t-label { font: var(--t-label) var(--font); letter-spacing: 0.06em; text-transform: uppercase; }
+.t-code { font: var(--t-code) var(--mono); }
+.t-tag { font: var(--t-tag) var(--mono); }
+.t-key { font: var(--t-key) var(--mono); }
 
 :root.dark {
   --code-glass: rgba(0, 0, 0, 0.28);
@@ -54,6 +82,8 @@ html, body, #root {
 }
 
 button { font: inherit; color: inherit; }
+/* The Quiet scale's heaviest weight is 600 (E5): the browser's bold is 700. */
+:is(b, strong, h1, h2, h3, h4, h5, h6, th) { font-weight: 600; }
 .mono { font-family: var(--mono); font-size: 12.5px; }
 .dim { color: var(--text-dim); }
 
@@ -86,7 +116,7 @@ button { font: inherit; color: inherit; }
 .tab.error { animation: shake 360ms var(--ease) 1; }
 .tab-name { all: unset; font-weight: 500; font-size: 13px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
 .tab-name:focus-visible { box-shadow: 0 0 0 2px var(--accent-ring); border-radius: 4px; }
-.tab.empty .tab-name { color: var(--faint); }
+.tab.empty .tab-name { color: var(--text-dim); }
 /* The stack: 18 px tiles overlapping, spread apart while the pointer is on the tab. */
 .stack { display: flex; align-items: center; }
 .tile-btn { all: unset; position: relative; display: block; transition: margin 220ms var(--spring), opacity 160ms var(--ease); }
@@ -96,7 +126,7 @@ button { font: inherit; color: inherit; }
 .tile-btn.settled { opacity: 0.45; }
 .tab:hover .tile-btn.settled { opacity: 1; }
 .stack .tile-btn.targeted .mate-tile { box-shadow: 0 0 0 1.5px var(--under), 0 0 0 3px var(--text-dim); }
-.stack-more { margin-left: 4px; padding: 1px 3px; border-radius: 4px; font: 500 10px var(--mono); color: var(--faint); }
+.stack-more { margin-left: 4px; padding: 1px 3px; border-radius: 4px; font: 500 10px var(--mono); color: var(--text-dim); }
 .stack-more.needs { color: var(--ask); box-shadow: inset 0 0 0 1px var(--ask); }
 /* The workspaces that don't fit (OVERFLOW in Workspaces.tsx: 26 + 3 gap). */
 .ws-overflow {
@@ -147,7 +177,7 @@ button { font: inherit; color: inherit; }
 }
 .tile-badge {
   top: -4px; right: -4px; width: 11px; height: 11px; border-radius: 50%; display: grid; place-items: center;
-  font: 800 8px/1 var(--font); color: #1b1208; box-shadow: 0 0 0 1.5px var(--under, var(--window-bg)); animation: pop-in 220ms var(--ease);
+  font: 600 8px/1 var(--font); color: #1b1208; box-shadow: 0 0 0 1.5px var(--under, var(--window-bg)); animation: pop-in 220ms var(--ease);
 }
 .tile-badge.ask { background: var(--ask); color: var(--on-ask); }
 .tile-badge.error { background: var(--error); color: white; animation: pop-in 220ms var(--ease), shake 360ms 220ms var(--ease) 1; }
@@ -174,7 +204,7 @@ button { font: inherit; color: inherit; }
 }
 .tile-host { left: 50%; bottom: -4px; transform: translateX(-50%); }
 .mate-tile.hosted .tile-globe { left: 88%; }
-.tile-host.offline, .host-tag.offline { text-decoration: line-through; color: var(--faint); }
+.tile-host.offline, .host-tag.offline { text-decoration: line-through; color: var(--text-dim); }
 .host-tag { display: inline-block; vertical-align: 1px; margin-left: 4px; }
 .mate-tile.offline { --t: var(--text-dim) !important; opacity: 0.7; }
 
@@ -226,9 +256,9 @@ button { font: inherit; color: inherit; }
   font-size: 12px; line-height: 16px; pointer-events: none; animation: page-in 140ms var(--ease);
 }
 @media (prefers-reduced-motion: reduce) { .tab-card { animation: none !important; } }
-.tab-card .num { font-size: 11px; color: var(--faint); }
+.tab-card .num { font-size: 11px; color: var(--text-dim); }
 .tab-card .head { display: flex; gap: 6px; align-items: baseline; margin-bottom: 6px; font-weight: 600; }
-.tab-card .head .sub { margin-left: auto; color: var(--faint); font-weight: 400; font-size: 11px; }
+.tab-card .head .sub { margin-left: auto; color: var(--text-dim); font-weight: 400; font-size: 11px; }
 .tab-card .row { display: flex; align-items: flex-start; gap: 9px; padding: 4px 0; }
 .tab-card .row .mate-tile { --size: 16px; margin-top: 1px; }
 .tab-card .text { flex: 1; min-width: 0; }
@@ -241,19 +271,19 @@ button { font: inherit; color: inherit; }
 .tab-card .routine-next { flex: none; display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; color: var(--text-dim); font-size: 11px; }
 .tab-card .note { color: var(--text-dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab-card .panel-status { display: flex; margin-top: 2px; font-size: 11px; }
-.tab-card kbd { margin-top: 1px; padding: 2px 4px; border-radius: 4px; background: var(--fill-soft); font: 500 11px/1 var(--mono); color: var(--faint); }
+.tab-card kbd { margin-top: 1px; padding: 2px 4px; border-radius: 4px; background: var(--fill-soft); font: 500 11px/1 var(--mono); color: var(--text-dim); }
 .tab-card .empty { padding: 2px 0 4px; color: var(--text-dim); }
 .tab-card .empty b { color: var(--text); font-weight: 500; }
-.tab-card .foot { margin-top: 5px; padding-top: 6px; border-top: 0.7px solid var(--edge); color: var(--faint); font-size: 11px; }
+.tab-card .foot { margin-top: 5px; padding-top: 6px; border-top: 0.7px solid var(--edge); color: var(--text-dim); font-size: 11px; }
 /* An empty workspace's backlog count: a tray and the number. */
-.tray { display: flex; align-items: center; gap: 3px; color: var(--faint); font: 500 11px var(--mono); }
+.tray { display: flex; align-items: center; gap: 3px; color: var(--text-dim); font: 500 11px var(--mono); }
 .tray svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 /* The workspaces folded into "…": number, stack, name and "needs you". */
 .menu.ws-folded { --under: var(--solid); min-width: 270px; }
 .menu.ws-folded button { display: flex; align-items: center; gap: 8px; }
 .menu.ws-folded .stack .mate-tile + .mate-tile { margin-left: -7px; }
 .menu.ws-folded kbd.needs { margin-left: auto; padding: 2px 4px; border-radius: 4px; background: var(--fill-soft); font: 500 11px/1 var(--mono); color: var(--ask); }
-.menu.ws-folded .foot { margin-top: 4px; padding: 6px 10px 4px; border-top: 0.7px solid var(--edge); color: var(--faint); font-size: 11px; }
+.menu.ws-folded .foot { margin-top: 4px; padding: 6px 10px 4px; border-top: 0.7px solid var(--edge); color: var(--text-dim); font-size: 11px; }
 
 .menu {
   position: fixed;
@@ -487,7 +517,7 @@ button { font: inherit; color: inherit; }
 .box-header .name-edit { width: 128px; border: 0; outline: none; background: var(--fill); color: var(--text); border-radius: 6px; padding: 2px 6px; font-size: 12px; box-shadow: inset 0 0 0 1px transparent; }
 .box-header .name-edit.bad { box-shadow: inset 0 0 0 1px var(--error); }
 /* The mate's Mod key, at the right of the status and chips. */
-.box-header .box-key { flex: none; margin-left: auto; font: 500 11px var(--mono); color: var(--faint); background: none; padding: 0 2px; }
+.box-header .box-key { flex: none; margin-left: auto; font: 500 11px var(--mono); color: var(--text-dim); background: none; padding: 0 2px; }
 .box.pane.focused .box-header .box-key { color: var(--text-dim); }
 /* The name, with the mate's role under it (docs/PROJECTS-PHASE-4.md, 4.1). */
 .box-header .who { display: flex; flex-direction: column; justify-content: center; min-width: 0; max-width: 45%; }
@@ -723,7 +753,7 @@ button { font: inherit; color: inherit; }
 .task-note code, .task-text code { font: 12.5px var(--mono); }
 .task-row:is([data-state='running'], [data-state='ask']) .task-text { color: var(--text); font-weight: 500; }
 .task-row[data-state='failed'] .task-text { color: var(--text); }
-.task-row[data-state='skipped'] .task-text { color: var(--faint); text-decoration: line-through; }
+.task-row[data-state='skipped'] .task-text { color: var(--text-dim); text-decoration: line-through; }
 .task-mate { display: flex; align-items: center; gap: 5px; flex: none; height: 20px; font-size: 12px; color: var(--text-dim); }
 .task-mate .mate-tile { --size: 18px; margin-left: 8px; }
 .task-mate .mate-tile > span { display: none; }
@@ -744,7 +774,7 @@ button { font: inherit; color: inherit; }
 }
 .task-tile > :not(canvas) { position: relative; z-index: 1; }
 .task-tile > svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
-.task-tile > b { font: 800 11px/1 var(--font); }
+.task-tile > b { font: 600 11px/1 var(--font); }
 .task-tile > i { width: 6px; height: 1.5px; background: currentColor; }
 .task-tile:is([data-state='running'], [data-state='done'])::before, .task-seg[data-state='done']::before { display: none; }
 .task-tile[data-state='done'], .task-seg[data-state='done'] { background: var(--c); }
@@ -873,7 +903,7 @@ button { font: inherit; color: inherit; }
 .card .head { display: flex; gap: 8px; align-items: center; font-weight: 600; font-size: 13px; }
 .card .q {
   width: 18px; height: 18px; border-radius: 9px; background: var(--ask); color: var(--on-ask);
-  font: 700 11px/18px var(--font); text-align: center; flex: none;
+  font: 600 11px/18px var(--font); text-align: center; flex: none;
 }
 .card .call { margin: 8px 0 0 26px; position: static; animation: none; container-type: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card .why { margin: 4px 0 0 26px; font-size: 12px; color: var(--text-dim); }
@@ -903,7 +933,7 @@ button { font: inherit; color: inherit; }
 .error-card { display: flex; align-items: center; gap: 8px; }
 .error-card .bang {
   width: 18px; height: 18px; border-radius: 9px; background: var(--error); color: white;
-  font: 700 11px/18px var(--font); text-align: center; flex: none;
+  font: 600 11px/18px var(--font); text-align: center; flex: none;
 }
 
 /* ---- huddle -------------------------------------------------------- */
@@ -1086,7 +1116,7 @@ button { font: inherit; color: inherit; }
 
 .app-tile {
   width: 30px; height: 30px; border-radius: 8px; flex: none; display: grid; place-items: center;
-  color: white; font-weight: 700; font-size: 12px; letter-spacing: 0.02em;
+  color: white; font-weight: 600; font-size: 12px; letter-spacing: 0.02em;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 .app-tile.big { width: 44px; height: 44px; border-radius: 11px; font-size: 16px; }
@@ -1187,7 +1217,7 @@ button { font: inherit; color: inherit; }
   display: flex; flex-direction: column; justify-content: center; gap: var(--ob-gap);
 }
 @keyframes ob-fade { from { opacity: 0; } }
-.onboarding h1 { font-size: 24px; line-height: 34px; margin: 0; font-weight: 700; letter-spacing: -0.015em; text-align: center; }
+.onboarding h1 { font-size: 24px; line-height: 34px; margin: 0; font-weight: 600; letter-spacing: -0.015em; text-align: center; }
 .page-welcome h1 { font-size: 24px; line-height: 40px; }
 .onboarding .column > .sub { margin: -6px auto 8px; max-width: 480px; font-size: 15px; line-height: 21px; color: var(--text-dim); text-align: center; text-wrap: pretty; }
 .page-welcome .column > .sub { max-width: 520px; }
@@ -1248,7 +1278,7 @@ button { font: inherit; color: inherit; }
 .onboarding .btn.link:hover { text-decoration: underline; text-underline-offset: 2px; }
 
 /* A status mark: shape as well as colour. */
-.mark { flex: none; width: 15px; height: 15px; border-radius: 50%; display: grid; place-items: center; font: 700 11px/1 var(--font); }
+.mark { flex: none; width: 15px; height: 15px; border-radius: 50%; display: grid; place-items: center; font: 600 11px/1 var(--font); }
 .mark.ok { background: var(--ok); color: var(--card); }
 .mark.missing { box-shadow: inset 0 0 0 1.5px var(--edge-strong); }
 .mark.problem { background: var(--ask); color: var(--on-ask); }
@@ -1426,7 +1456,7 @@ button { font: inherit; color: inherit; }
 .first-done p { margin: 0; }
 
 .import-sheet .title { text-align: center; display: flex; flex-direction: column; gap: 8px; margin: 4px 0 8px; }
-.import-sheet h1 { font-size: 24px; line-height: 34px; margin: 0; font-weight: 700; letter-spacing: -0.025em; }
+.import-sheet h1 { font-size: 24px; line-height: 34px; margin: 0; font-weight: 600; letter-spacing: -0.025em; }
 .import-sheet .sub { margin: 0 auto; max-width: 480px; font-size: 14px; line-height: 21px; color: var(--text-dim); text-wrap: pretty; }
 
 /* ---- the coding team ---------------------------------------------- */
@@ -1500,7 +1530,7 @@ button { font: inherit; color: inherit; }
 .merge-card.compact { margin: 0; }
 .merge-done { display: flex; gap: 8px; align-items: baseline; font-size: 13px; padding: 4px 8px; }
 .merge-done .tick { width: 18px; text-align: center; flex: none; }
-.merge-done.merged .tick { color: var(--tint-2); font-weight: 700; }
+.merge-done.merged .tick { color: var(--tint-2); font-weight: 600; }
 
 .huddle.standup .row.step { align-items: center; }
 .huddle.standup .pair { display: flex; align-items: center; gap: 4px; flex: none; }
@@ -1572,7 +1602,7 @@ button { font: inherit; color: inherit; }
 .ws-source:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 2px; }
 .ws-tile {
   display: flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px; border-radius: 5px;
-  background: var(--fill); font-size: 11px; font-weight: 700; line-height: 1;
+  background: var(--fill); font-size: 11px; font-weight: 600; line-height: 1;
 }
 .ws-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ws-site { margin-left: auto; flex: none; padding-left: 4px; font: 11px var(--mono); color: var(--text-dim); }
@@ -2229,7 +2259,7 @@ button.route-chip:hover span { text-decoration: underline; }
   padding: 7px 8px; border-radius: 9px; cursor: default;
 }
 .fleet-row.offline .fleet-icon { filter: grayscale(1); opacity: 0.55; }
-.fleet-row.offline .fleet-line { color: var(--faint); }
+.fleet-row.offline .fleet-line { color: var(--text-dim); }
 .fleet-icon {
   position: relative; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
   background: var(--fill-soft); box-shadow: inset 0 0 0 1px var(--edge);
@@ -2387,7 +2417,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .call-seat .mate-tile { --size: 64px; box-shadow: 0 0 0 6px var(--raised), inset 0 0 0 0.7px color-mix(in srgb, var(--t) 35%, transparent); }
 .call-seat .mate-tile > .call-face { inset: 0; display: grid; place-items: center; }
 .call-face svg { width: 62%; height: 62%; fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 1.5px var(--window-bg)) drop-shadow(0 0 1.5px var(--window-bg)); }
-.call-you { position: relative; z-index: 1; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--text); color: var(--window-bg); font-weight: 700; line-height: 1; }
+.call-you { position: relative; z-index: 1; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--text); color: var(--window-bg); font-weight: 600; line-height: 1; }
 .call-seat .call-you { box-shadow: 0 0 0 6px var(--raised); }
 .call-who { position: absolute; left: 12px; bottom: 10px; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
 .call-who svg { color: var(--error); }
@@ -2699,7 +2729,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
   background-image: repeating-conic-gradient(var(--tint-8) 0 25%, transparent 0 50%); background-size: 4px 4px;
   -webkit-mask-image: radial-gradient(ellipse at 50% 120%, #000 0, transparent 70%); mask-image: radial-gradient(ellipse at 50% 120%, #000 0, transparent 70%);
 }
-.sim-demo-title { padding: 0 4px; font-size: 24px; font-weight: 700; }
+.sim-demo-title { padding: 0 4px; font-size: 24px; font-weight: 600; }
 .sim-demo-row { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 14px; background: var(--p-card); }
 .sim-demo-row.quiet { opacity: 0.5; }
 .sim-demo-row .mate-tile { --size: 22px; }
@@ -2979,7 +3009,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
   display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 12px 10px 10px 16px;
   box-shadow: inset 0 -1px 0 var(--edge);
 }
-.project-sheet .project-name { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+.project-sheet .project-name { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 .project-sheet header .mono { font-size: 11px; }
 .project-sheet header .dirs { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50%; }
 .project-sheet header .icon {
@@ -3118,9 +3148,9 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 /* The session, branch and pull requests, at the foot like a status line. */
 .box-meta {
   flex: none; display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 var(--pane-x);
-  border-top: 1px solid var(--edge); overflow: hidden; font-size: 11px; color: var(--faint);
+  border-top: 1px solid var(--edge); overflow: hidden; font-size: 11px; color: var(--text-dim);
 }
-.box-meta .sessions-chip, .box-meta .branch-chip, .box-meta .pr-chip, .box-meta .away-chip { background: none; padding: 0; height: 18px; font-size: 11px; color: var(--faint); }
+.box-meta .sessions-chip, .box-meta .branch-chip, .box-meta .pr-chip, .box-meta .away-chip { background: none; padding: 0; height: 18px; font-size: 11px; color: var(--text-dim); }
 .box-meta .sessions-chip:hover, .box-meta .pr-chip:hover { color: var(--text); }
 .box-meta .sessions-anchor { margin-right: auto; min-width: 0; overflow: hidden; }
 .box-meta .sessions-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3738,7 +3768,7 @@ h2.crew-run-title { font-size: 24px; }
 .crew-role { position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 12px; border-radius: 10px; background: var(--set-chip, var(--raised)); cursor: pointer; }
 .crew-role select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .crew-role svg { margin-left: auto; color: var(--text-dim); }
-.crew-role-badge { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: color-mix(in srgb, var(--accent, var(--working)) 25%, transparent); font-style: normal; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+.crew-role-badge { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: color-mix(in srgb, var(--accent, var(--working)) 25%, transparent); font-style: normal; font-size: 11px; font-weight: 600; text-transform: uppercase; }
 .crew-edit-foot { display: flex; justify-content: flex-end; }
 .crew-edit-rawhead { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .crew-edit-rawhead code { font: 12.5px var(--mono); font-weight: 600; }
