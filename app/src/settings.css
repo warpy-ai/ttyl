@@ -476,10 +476,10 @@
 .set-art-bar { display: flex; gap: 8px; flex-wrap: wrap; }
 .set-art-bar .set-find { flex: 1 1 260px; width: auto; }
 .set-art-ws .set-menu { flex: none; border-radius: 999px; background: var(--card); }
-.set-art-ws .set-menu select { min-height: 40px; padding: 0 38px 0 16px; border-radius: 999px; }
-.set-art-ws .set-menu svg { right: 14px; }
-.set-art-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; }
-.set-art-card { position: relative; min-width: 0; border-radius: 12px; background: var(--card); }
+.set-art-ws .set-menu select { min-height: 40px; padding: 0 34px 0 12px; border-radius: 999px; }
+.set-art-ws .set-menu svg { right: 12px; }
+.set-art-grid { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.set-art-card { position: relative; flex: 1 1 200px; min-width: 0; max-width: 260px; border-radius: 12px; background: var(--card); }
 .set-art-open {
   width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 0; border-radius: inherit;
   background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
