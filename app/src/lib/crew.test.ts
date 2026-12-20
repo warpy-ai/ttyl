@@ -928,3 +928,37 @@ test('layoutFlow, narrow (C1): one column of You, the mates and Done right of th
   const wider = layoutFlow(mates, lanes, 520)
   expect(wider.nodes[1]!.w).toBeGreaterThan(col[0]!.w)
 })
+
+test('layoutFlow ties the lanes as H7 does: the bundle upright, the turns up and down, and the lanes round the right', () => {
+  const board = mateMap()
+  const mates = crewMates(board, [])
+  const lanes = crewLanes(board, crewFlows(mateEvents, board), mates, [], 30 * 60_000)
+  const g = layoutFlow(mates, lanes, 1000, { moves: true })
+  const [bundle, ...rest] = g.ties
+  // The bundle's tie stands across the Captain's lanes, the runs pill 46 px over the bundle's top, on the tie.
+  expect(bundle!.along).toBe(true)
+  expect(bundle!.w).toBe(8)
+  expect(g.runs.x).toBe(bundle!.x + 4)
+  expect(g.runs.y).toBe(bundle!.y + 8 - 46)
+  for (const k of rest) expect(k.along).toBe(false)
+  // You and Done take the mates' width; the You lane turns 80 px before them.
+  const at = new Map(g.nodes.map((n) => [n.id, n]))
+  expect(at.get(YOU)!.w).toBe(at.get('pm')!.w)
+  expect(g.lines.find((l) => l.to === YOU)!.d).toContain(`Q${at.get(YOU)!.x - 80},`)
+})
+
+test('layoutFlow keeps every card\'s own text whole: the narrow Captain widens to fit, and the wide layout gives way when it cannot', () => {
+  const board = mateMap()
+  const mates = crewMates(board, [])
+  const lanes = crewLanes(board, crewFlows(mateEvents, board), mates, [], 30 * 60_000)
+  const fit = (id: string) => (id === CAPTAIN ? 190 : 100)
+  const narrow = layoutFlow(mates, lanes, 376, { fit })
+  const cap = narrow.nodes.find((n) => n.id === CAPTAIN)!
+  expect(cap.w).toBe(190)
+  // The column gives way, never under the Captain.
+  const col = narrow.nodes.find((n) => n.id === YOU)!
+  expect(col.x).toBeGreaterThanOrEqual(cap.x + cap.w + 12)
+  // A Captain too wide for H7's cards draws C1's column instead.
+  expect(layoutFlow(mates, lanes, 1000, { fit: (id) => (id === CAPTAIN ? 260 : 100) }).wide).toBe(false)
+  expect(layoutFlow(mates, lanes, 1000, { fit }).wide).toBe(true)
+})

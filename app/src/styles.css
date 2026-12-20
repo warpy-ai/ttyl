@@ -3397,10 +3397,12 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-strip-head b { font: var(--t-ui) var(--font); font-weight: 600; }
 .crew-strip-mates { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-left: auto; font: var(--t-tag) var(--font); color: var(--text-dim); }
 .crew-strip-mates span { display: inline-flex; align-items: center; gap: 5px; }
-.crew-strip-mates i { width: 10px; height: 10px; border-radius: 3px; background: var(--t, var(--text-dim)); }
+.crew-strip-mates .mate-tile { --size: 12px; --under: var(--card); }
 .crew-strip ol { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.crew-strip li { display: grid; grid-template-columns: 64px 170px 1fr 64px; align-items: center; gap: 12px; height: 28px; font: var(--t-small) var(--font); }
-.crew-strip-run { justify-self: start; font: var(--t-tag) var(--mono); color: var(--text); }
+.crew-strip li { display: grid; grid-template-columns: 64px 190px 1fr 64px; align-items: center; gap: 14px; height: 28px; font: var(--t-small) var(--font); }
+.crew-strip-run { justify-self: start; padding: 0; border: 0; background: none; font: var(--t-code) var(--mono); font-weight: 500; color: var(--text); cursor: pointer; }
+.crew-strip-run:hover { text-decoration: underline; }
+.crew-strip-where .ink { color: var(--text); }
 .crew-strip-where { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .crew-strip-cells { display: flex; gap: 2px; min-width: 0; }
 .crew-strip-cells i { flex: 1; height: 12px; border-radius: 2px; background: var(--fill); }
@@ -3410,7 +3412,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-strip-age { text-align: right; }
 .crew-inspector { display: flex; flex-direction: column; gap: 6px; }
 .crew-inspector-head { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
-.crew-inspector-head > i { flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--t, var(--text-dim)); }
+.crew-inspector-head > i { flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--handoff); }
 .crew-inspector-head b { font: var(--t-heading) var(--font); }
 .crew-inspector-head .mono { margin-left: auto; font: var(--t-tag) var(--mono); }
 .crew-inspector-sub { font: var(--t-small) var(--font); padding-bottom: 4px; }
@@ -3474,6 +3476,8 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
    boxes. Inside it the crew parts sit one step up the quiet scale, so their
    chips and stages read on the card. */
 .crew-full { position: absolute; z-index: 2; display: flex; flex-direction: column; min-height: 0; border-radius: 12px; background: var(--card); color: var(--text); font-size: 13px; outline: none; overflow: hidden; --p-card: var(--raised); --p-active: var(--hover); animation: rise 160ms var(--ease); }
+/* Its bodies stack below 720 px of its own width (the Captain panel and a side panel open beside it). */
+.crew-full { container-type: inline-size; }
 .crew-full-head { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-bottom: 1px solid var(--edge); }
 .crew-crumbs { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
 .crew-crumbs b { font-weight: 600; }
@@ -3511,7 +3515,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-lane .halo { stroke: var(--k); stroke-opacity: 0.16; stroke-width: 5; }
 .crew-lane .wire { stroke: var(--k); stroke-opacity: 0.75; stroke-width: 1.5; }
 .crew-lane.bounce .wire { stroke-dasharray: 5 4; }
-.crew-lane.path .wire { stroke: var(--text); stroke-opacity: 1; }
+.crew-path { fill: none; stroke: var(--text); stroke-opacity: 0.9; stroke-width: 1; pointer-events: none; }
 .crew-dots { stroke: color-mix(in srgb, var(--k) 35%, var(--text)); stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: 1.5 24; animation: crew-pulse 2s linear infinite; filter: drop-shadow(0 0 2px var(--k)); pointer-events: none; }
 .crew-dots.rev { animation-name: crew-pulse-rev; }
 @keyframes crew-pulse-rev { to { stroke-dashoffset: 25.5; } }
@@ -3532,7 +3536,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-fn.done { --t: var(--done); }
 .crew-fn.mate { cursor: pointer; }
 .crew-fn.mate:hover { background: var(--hover); }
-.crew-fn.mate.on { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+.crew-fn.mate.on { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--handoff) 90%, transparent), 0 0 0 3px color-mix(in srgb, var(--handoff) 14%, transparent); }
 .crew-fn.mate:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .crew-flow.wide .crew-fn.captain { flex-direction: column; align-items: stretch; justify-content: center; gap: 8px; padding: 12px 14px; border-radius: 10px; }
 .crew-fn-head { display: flex; align-items: center; gap: 9px; margin: 0; min-width: 0; }
@@ -3545,6 +3549,8 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-flow:not(.wide) .crew-fn .crew-fn-bar { height: 20px; }
 .crew-flow:not(.wide) .crew-fn b { font: var(--t-small) var(--font); font-weight: 500; }
 .crew-flow:not(.wide) .crew-fn .crew-fn-dot { width: 6px; height: 6px; }
+.crew-flow:not(.wide) .crew-fn .crew-fn-sub { font: var(--t-key) var(--mono); font-weight: 400; }
+.crew-graph:has(> .crew-flow) { padding: 0; }
 .crew-pill { position: absolute; display: flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 999px; font: var(--t-tag) var(--mono); white-space: nowrap; color: var(--k); background: color-mix(in srgb, var(--k) 12%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 35%, transparent); pointer-events: none; }
 .crew-flow.wide .crew-pill { transform: translateX(-50%); }
 .crew-flow:not(.wide) .crew-pill { height: 20px; padding: 0 8px; }
@@ -3560,6 +3566,12 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-full-body.flow > .crew-strip { grid-column: 1 / -1; margin: 0; padding: 10px 22px 6px; border-top: 1px solid var(--edge); }
 .crew-full-body.flow > .crew-strip ol { max-height: 112px; overflow-y: auto; padding-right: 8px; }
 .crew-full-body.flow > .crew-strip li { flex: none; }
+.crew-full-body.flow.run > .crew-strip { grid-column: 1; }
+.crew-full-body.flow.run > .crew-full-side { grid-row: 1 / -1; grid-column: 2; }
+.crew-full-body.flow.run .crew-full-main { padding: 20px 24px; gap: 14px; }
+.crew-full-body.flow .crew-flow-head .crew-full-cap { margin: 0; }
+.crew-full-body.flow .crew-flow-key:not(.caps) { gap: 6px 14px; margin: 0; padding: 0; font: var(--t-small) var(--font); }
+.crew-full-body.flow .crew-full-main { overflow-y: auto; }
 .crew-flow-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font: var(--t-ui) var(--font); }
 .crew-flow-head > .dim { font: var(--t-small) var(--font); }
 .crew-flow-head .crew-flow-key { margin-left: auto; padding: 0; }
@@ -3639,7 +3651,7 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .crew-full-head .crew-full-split { margin-left: 0; }
 .crew-run-foot { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
 .crew-run-foot p { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--body); }
-@container (max-width: 720px) { .crew-full-body, .crew-full-body.crew-run-detail { grid-template-columns: minmax(0, 1fr); } .crew-full-side { border-left: 0; border-top: 1px solid var(--edge); } }
+@container (max-width: 720px) { .crew-full-body, .crew-full-body.crew-run-detail, .crew-full-body.flow { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } .crew-full-body.flow.run > .crew-full-side { grid-row: auto; grid-column: 1; } .crew-full-body.flow { overflow-y: auto; grid-auto-rows: max-content; } .crew-full-body.flow .crew-full-main, .crew-full-body.flow .crew-full-side { overflow: visible; } .crew-full-side { border-left: 0; border-top: 1px solid var(--edge); } }
 /* The Map view (H8, #581, #785): the file's line with Raw file, Rescan and
    Edit map, the Captain's proposal, then a row per stage. */
 .crew-map { display: flex; flex-direction: column; font: var(--t-ui) var(--font); }

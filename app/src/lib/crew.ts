@@ -1903,6 +1903,16 @@ export interface FlowLine extends CrewLane {
   rev: boolean
 }
 
+/** A tie: a rounded bar holding lanes that run side by side, its grip across them (`along`: the lanes run along x). */
+export interface FlowTie {
+  x: number
+  y: number
+  w: number
+  h: number
+  /** The lanes it holds run left to right (the Captain's bundle when wide), so its grip stands upright. */
+  along: boolean
+}
+
 export interface FlowLayout {
   /** H7's left-to-right flow; false is C1's narrow column, the Captain on top. */
   wide: boolean
@@ -1912,29 +1922,28 @@ export interface FlowLayout {
   lines: FlowLine[]
   /** Where lines meet a node. */
   ports: { x: number; y: number; captain: boolean }[]
-  /** The tie round the Captain's bundle. */
-  tie: { x: number; y: number; w: number; h: number } | null
-  /** Where the runs pill sits: centred on `x` when wide, from `x` when narrow. */
+  /** The ties: round the Captain's bundle, the lanes turning up and down to the mates, and the lanes round the right (H7, C1). */
+  ties: FlowTie[]
+  /** Where the runs pill sits: centred on `x` when wide, from `x` when narrow; its top is `y`. */
   runs: { x: number; y: number }
   /** Where the handoffs pill sits, centred on `x`; null when there is no room or nothing moved. */
   moves: { x: number; y: number } | null
 }
 
-/** Below this width the graph is C1's column: the Captain on top, the bundle down its left. */
-export const FLOW_WIDE = 600
-const FPAD = 8
 const STEP = 8
 const CORNER = 8
 
-/** A path out along `y0`, down or up at `x`, and on along `y1` to `x1`, its corners rounded. */
+/** A path out along `y0`, down or up at `x`, and on along `y1` to `x1`, its corners rounded: 8 px, or half a shorter run (H7). */
 function elbow(x0: number, y0: number, x: number, y1: number, x1: number): string {
   const dy = y1 - y0
   if (Math.abs(dy) < 1) return `M${r(x0)},${r(y0)} H${r(x1)}`
-  const c = Math.min(CORNER, Math.abs(dy) / 2, Math.abs(x - x0), Math.abs(x1 - x))
+  const v = Math.min(CORNER, Math.abs(dy) / 2)
+  const h0 = Math.min(CORNER, Math.abs(x - x0) / 2)
+  const h1 = Math.min(CORNER, Math.abs(x1 - x) / 2)
   const s = Math.sign(dy)
   const sx = Math.sign(x - x0) || 1
   const ex = Math.sign(x1 - x) || 1
-  return `M${r(x0)},${r(y0)} H${r(x - sx * c)} Q${r(x)},${r(y0)} ${r(x)},${r(y0 + s * c)} V${r(y1 - s * c)} Q${r(x)},${r(y1)} ${r(x + ex * c)},${r(y1)} H${r(x1)}`
+  return `M${r(x0)},${r(y0)} H${r(x - sx * h0)} Q${r(x)},${r(y0)} ${r(x)},${r(y0 + s * v)} V${r(y1 - s * v)} Q${r(x)},${r(y1)} ${r(x + ex * h1)},${r(y1)} H${r(x1)}`
 }
 
 /** A path down from `y0` at `x`, then right along `y1` to `x1` (C1's bundle). */
@@ -1946,16 +1955,49 @@ function drop(x: number, y0: number, y1: number, x1: number): string {
 /** `n` ports `STEP` apart, centred on `mid`. */
 const spread = (mid: number, n: number, i: number) => mid + (i - (n - 1) / 2) * STEP
 
+/** A vertical run of a lane: at `x`, from `a` to `b`. */
+type Run = { x: number; a: number; b: number }
+
+/** A tie across the runs that pass `y`, `pad` past the outer ones; none for fewer than two. */
+function tieAcross(runs: Run[], y: number, pad: number): FlowTie | null {
+  const at = runs.filter((v) => Math.min(v.a, v.b) < y - 4 && Math.max(v.a, v.b) > y + 4).map((v) => v.x)
+  if (at.length < 2) return null
+  const x0 = Math.min(...at) - pad
+  return { x: x0, y: y - 4, w: Math.max(...at) + pad - x0, h: 8, along: false }
+}
+
+/** The tie round the lanes going round the right: where most of them run side by side. */
+function rightTie(runs: Run[], pad: number): FlowTie | null {
+  let best: { y: number; n: number } | null = null
+  for (const v of runs) {
+    const lo = Math.min(v.a, v.b)
+    const hi = Math.max(v.a, v.b)
+    const both = runs.filter((o) => Math.min(o.a, o.b) < hi && Math.max(o.a, o.b) > lo)
+    const a = Math.max(lo, ...both.map((o) => Math.min(o.a, o.b)))
+    const b = Math.min(hi, ...both.map((o) => Math.max(o.a, o.b)))
+    if (both.length >= 2 && b - a > 16 && (!best || both.length > best.n)) best = { y: Math.round((a + b) / 2), n: both.length }
+  }
+  return best ? tieAcross(runs, best.y, pad) : null
+}
+
+/** The sizes a node's text needs, so nothing is cut: `wide` for H7's cards, else C1's. */
+export type FlowFit = (id: string, wide: boolean) => number
+
+/** C1's column: rows 160/3 px apart from 22 px down, 34 px cards. */
+const NROW = 160 / 3
+
 /**
  * Lays the mates graph out for `width`, so its text stays at its own size:
- * wide, the Captain on the left, You and Done in the middle and the mates
- * in a column on the right, each lane of the Captain's bundle turning off
- * to its node without crossing the others; narrow, C1's column with the
- * bundle down the Captain's left. Lanes between mates go round the right.
+ * wide (H7), the Captain on the left, You and Done in the middle and the
+ * mates in a column on the right, each lane of the Captain's bundle turning
+ * off to its node without crossing the others; narrow (C1), one column with
+ * the bundle down the Captain's left. Lanes between mates go round the
+ * right. It is wide wherever H7's layout fits with every card's text whole
+ * (`fit`), else narrow.
  */
-export function layoutFlow(mates: CrewMate[], lanes: CrewLane[], width: number, opts: { moves?: boolean } = {}): FlowLayout {
+export function layoutFlow(mates: CrewMate[], lanes: CrewLane[], width: number, opts: { moves?: boolean; fit?: FlowFit } = {}): FlowLayout {
   const w = Math.max(280, Math.floor(width))
-  const wide = w >= FLOW_WIDE
+  const fit = opts.fit ?? (() => 0)
   const done = lanes.some((l) => l.to === END)
   const index = new Map(mates.map((m, i) => [m.id, i]))
   const other = (l: CrewLane) => (l.from === CAPTAIN ? l.to : l.from)
@@ -1968,6 +2010,7 @@ export function layoutFlow(mates: CrewMate[], lanes: CrewLane[], width: number, 
   const add = (n: FlowNode) => (nodes.push(n), at.set(n.id, n))
   const lines: FlowLine[] = []
   const ports: FlowLayout['ports'] = []
+  const ties: FlowTie[] = []
   const line = (l: CrewLane, d: string) => lines.push({ ...l, key: `${lines.length}:${l.kind}:${l.from}>${l.to}:${l.run ?? ''}`, d, rev: l.to === CAPTAIN })
   // Each node's ports on one edge: how many lanes meet it there, and which is next.
   const edgePorts = (ls: CrewLane[], end: (l: CrewLane) => string[]) => {
@@ -1981,54 +2024,91 @@ export function layoutFlow(mates: CrewMate[], lanes: CrewLane[], width: number, 
       return spread(n.y + n.h / 2, count.get(id)!, i)
     }
   }
-
-  if (wide) {
-    const nodeW = Math.max(140, Math.min(210, Math.round(w * 0.21)))
-    const right = Math.max(24, 14 + 12 * back.length)
-    const mateX = w - right - nodeW
-    const split = opts.moves && mates.length > 1 ? Math.ceil(mates.length / 2) - 1 : -1
-    let y = FPAD
-    mates.forEach((m, i) => {
-      add({ id: m.id, kind: 'mate', x: mateX, y, w: nodeW, h: 46 })
-      y += 70 + (i === split ? 36 : 0)
-    })
-    const span = (side.length - 1) * STEP
-    const capH = Math.max(112, span + 44)
-    const height = Math.max(mates.length ? y - 24 + FPAD : 0, span + 2 * (46 + 44) + 2 * FPAD, capH + 2 * FPAD)
-    const cy = height / 2
-    add({ id: CAPTAIN, kind: 'captain', x: 0, y: Math.round(cy - capH / 2), w: nodeW, h: capH })
-    const capR = nodeW
-    const midW = Math.min(nodeW, Math.max(120, mateX - capR - 120))
-    const gapL = Math.max(40, Math.round((mateX - capR - midW) * 0.4))
-    const midX = capR + gapL
-    add({ id: YOU, kind: 'you', x: midX, y: FPAD, w: midW, h: 46 })
-    if (done) add({ id: END, kind: 'done', x: midX, y: height - FPAD - 46, w: midW, h: 46 })
-    const left = edgePorts(side, (l) => [other(l)])
-    const top = cy - span / 2
-    const ys = side.map((l, i) => [top + i * STEP, left(other(l))] as const)
-    const up = side.filter((_, i) => ys[i]![1] < ys[i]![0] - 0.5)
-    const down = side.filter((_, i) => ys[i]![1] > ys[i]![0] + 0.5 && rank(other(side[i]!)) < mates.length)
-    const regionL = midX + midW + 10
-    const step = Math.min(10, Math.max(2, (mateX - 24 - regionL) / Math.max(1, Math.max(up.length, down.length) - 1)))
-    side.forEach((l, i) => {
-      const [y0, y1] = ys[i]!
-      const n = at.get(other(l))!
-      const turn = n.kind === 'mate' ? (up.includes(l) ? regionL + up.indexOf(l) * step : regionL + (down.length - 1 - down.indexOf(l)) * step) : capR + gapL / 2
-      line(l, elbow(capR, y0, turn, y1, n.x))
-      ports.push({ x: capR, y: y0, captain: true }, { x: n.x, y: y1, captain: false })
-    })
-    // Lanes between mates go round the right, the shortest innermost.
+  // Lanes between mates go round the right, the shortest innermost, `gap` apart from `first` past the column.
+  const roundRight = (colR: number, first: number, gap: number, pad: number) => {
     const rightPort = edgePorts(back, (l) => [l.from, l.to])
     const byLength = [...back].sort((a, b) => Math.abs(index.get(a.to)! - index.get(a.from)!) - Math.abs(index.get(b.to)! - index.get(b.from)!))
-    const mateR = mateX + nodeW
+    const runs: Run[] = []
     for (const l of back) {
-      const x = mateR + 14 + byLength.indexOf(l) * 12
+      const x = colR + first + byLength.indexOf(l) * gap
       const ya = rightPort(l.from)
       const yb = rightPort(l.to)
-      line(l, elbow(mateR, ya, x, yb, mateR))
-      ports.push({ x: mateR, y: ya, captain: false }, { x: mateR, y: yb, captain: false })
+      line(l, elbow(colR, ya, x, yb, colR))
+      ports.push({ x: colR, y: ya, captain: false }, { x: colR, y: yb, captain: false })
+      runs.push({ x, a: ya, b: yb })
     }
-    const tieX = midX + midW / 2
+    const t = rightTie(runs, pad)
+    if (t) ties.push(t)
+  }
+  const mateIds = mates.map((m) => m.id)
+  const mateFit = Math.max(0, ...mateIds.map((id) => fit(id, true)))
+  const midFit = Math.max(fit(YOU, true), done ? fit(END, true) : 0)
+
+  // H7: 210 px cards where there is room, wide enough for their text up to that (a mate's runs may still ellipsise, as H7's do).
+  const nodeW = Math.min(210, Math.max(140, Math.round(w * 0.21), mateFit, midFit))
+  const capW = Math.min(210, Math.max(140, nodeW, fit(CAPTAIN, true)))
+  const right = back.length ? 34 + 12 * (back.length - 1) : 24
+  const mateX = w - right - nodeW
+  // Rows 70 px apart from 11 px down, with room for the handoffs pill under the middle mate.
+  const split = opts.moves && mates.length > 1 ? Math.ceil(mates.length / 2) - 1 : -1
+  const span = (side.length - 1) * STEP
+  const capH = Math.max(112, span + 44)
+  const rows = mates.map((_, i) => 11 + i * 70 + (split >= 0 && i > split ? 36 : 0))
+  const block = mates.length ? rows[rows.length - 1]! + 46 : 0
+  const height = Math.max(block + 13, capH + 24, span + 2 * (46 + 44))
+  const capY = Math.round((mates.length ? (11 + block) / 2 : height / 2) - capH / 2)
+  const top = capY + (capH - span) / 2 + 2
+  const ys0 = side.map((_, i) => top + i * STEP)
+  const yAt = new Map<string, number>()
+  mates.forEach((m, i) => yAt.set(m.id, rows[i]!))
+  // How many lanes turn up and down into the mates: their turns need room left of the column.
+  const centre = (id: string) => (yAt.get(id) ?? 0) + 23
+  const ups = side.filter((l, i) => index.has(other(l)) && centre(other(l)) < ys0[i]! - 0.5).length
+  const downs = side.filter((l, i) => index.has(other(l)) && centre(other(l)) > ys0[i]! + 0.5).length
+  const turns = Math.max(1, ups, downs)
+  const midW = nodeW
+  // From the middle column's right: 10 px, the turns 10 px apart, then 80 px on into the mates (H7).
+  const want = 10 + (turns - 1) * 10 + 80
+  const least = 10 + (turns - 1) * 4 + 40
+  const room = mateX - capW - midW - 100
+  const wide = mates.length > 0 && room >= least && capW >= fit(CAPTAIN, true)
+
+  if (wide) {
+    const gapR = Math.min(want, Math.max(least, room - 70))
+    const step = Math.max(4, Math.min(10, (gapR - 10 - 40) / Math.max(1, turns - 1)))
+    const midX = mateX - gapR - midW
+    mates.forEach((m, i) => add({ id: m.id, kind: 'mate', x: mateX, y: rows[i]!, w: nodeW, h: 46 }))
+    add({ id: CAPTAIN, kind: 'captain', x: 0, y: capY, w: capW, h: capH })
+    add({ id: YOU, kind: 'you', x: midX, y: (rows[0] ?? 11) + 6, w: midW, h: 46 })
+    if (done) add({ id: END, kind: 'done', x: midX, y: (rows[rows.length - 1] ?? height - 59) + 2, w: midW, h: 46 })
+    const left = edgePorts(side, (l) => [other(l)])
+    const ys = side.map((l, i) => [ys0[i]!, left(other(l))] as const)
+    const up = side.filter((_, i) => ys[i]![1] < ys[i]![0] - 0.5 && index.has(other(side[i]!)))
+    const down = side.filter((_, i) => ys[i]![1] > ys[i]![0] + 0.5 && index.has(other(side[i]!)))
+    const regionL = midX + midW + 10
+    const n = Math.max(up.length, down.length)
+    // The lanes turning up go in order, the topmost first; those turning down end where the ups end, the topmost last, so none cross.
+    const turnAt = (l: CrewLane) => (up.includes(l) ? regionL + up.indexOf(l) * step : regionL + (n - 1 - down.indexOf(l)) * step)
+    const youTurn = midX - 80
+    const upRuns: Run[] = []
+    const downRuns: Run[] = []
+    side.forEach((l, i) => {
+      const [y0, y1] = ys[i]!
+      const node = at.get(other(l))!
+      const turn = node.kind === 'mate' ? turnAt(l) : Math.max(capW + 16, youTurn)
+      line(l, elbow(capW, y0, turn, y1, node.x))
+      ports.push({ x: capW, y: y0, captain: true }, { x: node.x, y: y1, captain: false })
+      if (up.includes(l)) upRuns.push({ x: turn, a: y0, b: y1 })
+      if (down.includes(l)) downRuns.push({ x: turn, a: y0, b: y1 })
+    })
+    roundRight(mateX + nodeW, 14, 12, 6)
+    const lastTurn = n ? regionL + (n - 1) * step : regionL
+    const tieX = Math.round((Math.max(capW + 16, youTurn) + lastTurn) / 2)
+    if (side.length > 1) ties.unshift({ x: tieX - 4, y: top - 8, w: 8, h: span + 16, along: true })
+    const upTie = up.length ? tieAcross(upRuns, top - 18, 6) : null
+    const downTie = down.length ? tieAcross(downRuns, top + span + 22, 6) : null
+    if (upTie) ties.push(upTie)
+    if (downTie) ties.push(downTie)
     const gap = split >= 0 ? at.get(mates[split]!.id)! : null
     return {
       wide,
@@ -2037,50 +2117,49 @@ export function layoutFlow(mates: CrewMate[], lanes: CrewLane[], width: number, 
       nodes,
       lines,
       ports,
-      tie: side.length > 1 ? { x: tieX - 4, y: top - 8, w: 8, h: span + 16 } : null,
-      runs: { x: tieX, y: top - 34 },
+      ties,
+      runs: { x: tieX, y: top - 46 },
       moves: gap ? { x: mateX + nodeW / 2 + 15, y: gap.y + gap.h + 19 } : null,
     }
   }
 
   // Narrow (C1): the Captain on top left, one column of You, the mates and Done.
-  const right = Math.max(16, 8 + 6 * back.length)
-  const colW = Math.max(120, Math.min(210, Math.round((w - right) * 0.42)))
-  const colX = w - right - colW
-  const capW = Math.max(110, Math.min(170, colX - 30))
-  add({ id: CAPTAIN, kind: 'captain', x: 0, y: 0, w: capW, h: 46 })
-  const col = [YOU, ...mates.map((m) => m.id), ...(done ? [END] : [])]
-  col.forEach((id, i) => add({ id, kind: id === YOU ? 'you' : id === END ? 'done' : 'mate', x: colX, y: 6 + i * 54, w: colW, h: 34 }))
-  const height = 6 + col.length * 54 - 20 + 4
+  const nRight = back.length ? 2 + 6 * back.length : 16
+  // The Captain keeps its line whole: the column gives way (its mates' runs ellipsise, as C1's do) down to 120 px.
+  const capNeed = Math.max(170, fit(CAPTAIN, false))
+  const colW = Math.max(120, Math.min(210, Math.max(150, Math.round(w * 0.4)), w - nRight - capNeed - 12))
+  const colX = w - nRight - colW
+  const nCapW = Math.min(colX - 12, capNeed)
+  add({ id: CAPTAIN, kind: 'captain', x: 0, y: 0, w: nCapW, h: 46 })
+  const col = [YOU, ...mateIds, ...(done ? [END] : [])]
+  col.forEach((id, i) => add({ id, kind: id === YOU ? 'you' : id === END ? 'done' : 'mate', x: colX, y: Math.round(22 + i * NROW) - 17, w: colW, h: 34 }))
+  const nHeight = Math.round(22 + (col.length - 1) * NROW) + 17
   const left = edgePorts(side, (l) => [other(l)])
   const bundle = side.filter((l) => other(l) !== YOU)
   // The bottom target leaves the Captain leftmost, so the lanes nest.
   const fan = [...bundle].reverse()
   for (const l of side) {
-    const n = at.get(other(l))!
+    const node = at.get(other(l))!
     const y1 = left(other(l))
-    if (n.id === YOU) line(l, `M${capW},${r(y1)} H${r(n.x)}`)
-    else line(l, drop(20 + fan.indexOf(l) * 7, 46, y1, n.x))
-    ports.push({ x: n.x, y: y1, captain: false })
+    if (node.id === YOU) line(l, `M${nCapW},${r(y1)} H${r(node.x)}`)
+    else {
+      const x = 20 + fan.indexOf(l) * 7
+      line(l, drop(x, 46, y1, node.x))
+      ports.push({ x, y: 46, captain: true })
+    }
+    ports.push({ x: node.x, y: y1, captain: false })
   }
-  const rightPort = edgePorts(back, (l) => [l.from, l.to])
-  const colR = colX + colW
-  back.forEach((l, k) => {
-    const x = colR + 6 + k * 6
-    const ya = rightPort(l.from)
-    const yb = rightPort(l.to)
-    line(l, elbow(colR, ya, x, yb, colR))
-    ports.push({ x: colR, y: ya, captain: false }, { x: colR, y: yb, captain: false })
-  })
+  roundRight(colX + colW, 6, 6, 4)
   const fanW = Math.max(0, bundle.length - 1) * 7
+  if (bundle.length > 1 && nHeight > 120) ties.unshift({ x: 14, y: 96, w: fanW + 12, h: 8, along: false })
   return {
-    wide,
+    wide: false,
     width: w,
-    height,
+    height: nHeight,
     nodes,
     lines,
     ports,
-    tie: bundle.length > 1 && height > 120 ? { x: 14, y: 96, w: fanW + 12, h: 8 } : null,
+    ties,
     runs: { x: 20 + fanW + 16, y: 90 },
     moves: null,
   }

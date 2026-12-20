@@ -28,6 +28,7 @@ import {
   layoutFlow,
   runTag,
   type FlowNode,
+  type FlowLine,
   graphEnds,
   liveLines,
   LANE_WINDOWS,
@@ -1102,6 +1103,23 @@ export function FlowLegend({ caps = false, extra }: { caps?: boolean; extra?: Re
   )
 }
 
+/** How wide `text` sets in `font` (CSS, so the app's fonts), for laying cards out so nothing is cut; a close guess where nothing lays out (tests). */
+let ruler: HTMLSpanElement | null = null
+function textWidth(text: string, font: string, guess: number): number {
+  if (typeof document === 'undefined' || !document.body) return text.length * guess
+  if (!ruler) {
+    ruler = document.createElement('span')
+    ruler.setAttribute('aria-hidden', 'true')
+    Object.assign(ruler.style, { position: 'absolute', left: '-9999px', top: '0', visibility: 'hidden', whiteSpace: 'pre' })
+    document.body.appendChild(ruler)
+  }
+  const root = getComputedStyle(document.documentElement)
+  ruler.style.font = font.replace('var(--font)', root.getPropertyValue('--font').trim() || 'sans-serif').replace('var(--mono)', root.getPropertyValue('--mono').trim() || 'monospace')
+  ruler.textContent = text
+  const w = ruler.getBoundingClientRect().width
+  return w > 0 ? Math.ceil(w) : text.length * guess
+}
+
 /**
  * The crew as a flow of mates (H7, C1, C2): the Captain on the left with a
  * lane per run it routed to a mate or got back from one, You and Done in
@@ -1122,6 +1140,7 @@ export function MatesGraph({
   width: fallback,
   mate,
   run,
+  hops = [],
   onMate,
 }: {
   bridge?: Bridge
@@ -1137,6 +1156,8 @@ export function MatesGraph({
   mate?: string | null
   /** The selected run: its lanes are drawn as its path (C2). */
   run?: string | null
+  /** The mates the selected run went through, in order: the lanes between them are on its path too. */
+  hops?: string[]
   onMate?(id: string): void
 }) {
   const [box, width] = useWidth<HTMLDivElement>(fallback)
@@ -1146,15 +1167,32 @@ export function MatesGraph({
   const done = !!board.today || board.stages.some((s) => (s.to ?? []).some((e) => e.stage === END))
   const lanes = crewLanes(board, flows, mates, asking, now, done)
   const moves = crewMoves(board, flows, now)
-  const g = layoutFlow(mates, lanes, width, { moves: moves.handoffs + moves.bounces > 0 })
   const runs = new Set(board.stages.flatMap((s) => stageRuns(s, board.queue, board.leases).map((d) => d.run))).size
   const waiting = mates.filter((m) => m.state === 'asking').length
   const byId = new Map(mates.map((m) => [m.id, m]))
   const name = (id: string) => (id === CAPTAIN ? t('Captain') : id === YOU ? t('You') : id === END ? t('Done') : who(id))
+  const capSub = (wide: boolean) => (!wide && board.today ? t('routed {n} · returned {m}', { n: board.today.routed, m: board.today.returned }) : model ? t('{model} · routing', { model }) : t('routing'))
+  const subOf = (id: string) => {
+    if (id === CAPTAIN) return ''
+    if (id === YOU) return waiting > 0 ? t('asks · {n} waiting', { n: waiting }) : t('nothing waiting')
+    if (id === END) return board.today ? t('merged today · {n}', { n: board.today.merged }) : ''
+    const m = byId.get(id)!
+    return m.runs.length ? `${m.stage} · ${m.runs.join(', ')}` : `${m.stage} · ${t('idle')}`
+  }
+  // A card's width with its text whole: padding, bar, gaps and dot round the longer of its name and sub.
+  const fit = (id: string, wide: boolean) => {
+    const sub = id === CAPTAIN ? capSub(wide) : subOf(id)
+    const text = Math.max(textWidth(name(id), wide ? '500 13px var(--font)' : '500 12px var(--font)', 7.4), textWidth(sub, wide ? '400 11px var(--mono)' : '400 10px var(--mono)', wide ? 6.7 : 6.1))
+    return text + (wide ? 52 : 43) + 2
+  }
+  const g = layoutFlow(mates, lanes, width, { moves: moves.handoffs + moves.bounces > 0, fit })
+  // C2: the run's own lanes, and those between the mates it went through one after another (from the Captain to the first).
+  const legs = new Set(run ? [CAPTAIN, ...hops].flatMap((m, i, all) => (i && all[i - 1] !== m ? [`${all[i - 1]}>${m}`] : [])) : [])
+  const onPath = (l: FlowLine) => !!run && (l.run === run || legs.has(`${l.from}>${l.to}`))
   const card = (n: FlowNode) => {
     const at = { left: n.x, top: n.y, width: n.w, height: n.h }
     if (n.kind === 'captain') {
-      const sub = model ? t('{model} · routing', { model }) : t('routing')
+      const sub = capSub(true)
       const today = board.today
       return (
         <div key={n.id} className="crew-fn captain" style={at} aria-label={`${t('Captain')}: ${sub}${today ? `, ${t('routed {n} · returned {m}', { n: today.routed, m: today.returned })}` : ''}`}>
@@ -1162,7 +1200,7 @@ export function MatesGraph({
             <i className="crew-fn-bar" aria-hidden />
             <span className="crew-fn-txt">
               <b>{t('Captain')}</b>
-              <span className="crew-fn-sub">{g.wide || !today ? sub : t('routed {n} · returned {m}', { n: today.routed, m: today.returned })}</span>
+              <span className="crew-fn-sub">{capSub(g.wide)}</span>
             </span>
             <i className="crew-fn-dot" aria-hidden />
           </p>
@@ -1183,18 +1221,7 @@ export function MatesGraph({
       )
     }
     const m = byId.get(n.id)
-    const sub =
-      n.kind === 'you'
-        ? waiting > 0
-          ? t('asks · {n} waiting', { n: waiting })
-          : t('nothing waiting')
-        : n.kind === 'done'
-          ? board.today
-            ? t('merged today · {n}', { n: board.today.merged })
-            : ''
-          : m!.runs.length
-            ? `${m!.stage} · ${m!.runs.join(', ')}`
-            : `${m!.stage} · ${t('idle')}`
+    const sub = subOf(n.id)
     const state = n.kind === 'you' ? (waiting > 0 ? 'asking' : 'idle') : n.kind === 'done' ? 'busy' : m!.state
     const view = m ? mateOf?.(m.id) : undefined
     const style = { ...at, ...(view ? { '--t': tintVar(view.slot) } : {}) } as React.CSSProperties
@@ -1227,7 +1254,7 @@ export function MatesGraph({
       <div className="crew-flow-canvas" style={{ height: g.height }}>
         <svg className="crew-flow-lines" width={g.width} height={g.height} aria-hidden>
           {g.lines.map((l, i) => (
-            <g key={l.key} className={`crew-lane ${l.kind}${run && l.run === run ? ' path' : ''}`}>
+            <g key={l.key} className={`crew-lane ${l.kind}`}>
               <path d={l.d} className="halo" />
               <path d={l.d} className="wire">
                 <title>{`${edgeWord(l.kind)}: ${name(l.from)} → ${name(l.to)}${l.run ? ` · ${runTag(board, l.run)}` : ''}`}</title>
@@ -1235,16 +1262,17 @@ export function MatesGraph({
               {l.live && <path d={l.d} className={`crew-dots${l.rev ? ' rev' : ''}`} style={{ animationDuration: pace(i) }} />}
             </g>
           ))}
-          {g.tie && (
-            <g className="crew-tie">
-              <rect x={g.tie.x} y={g.tie.y} width={g.tie.w} height={g.tie.h} rx={4} />
-              {g.wide ? (
-                <path d={`M${g.tie.x + 2.5},${g.tie.y + g.tie.h / 2 - 4}v8M${g.tie.x + 5.5},${g.tie.y + g.tie.h / 2 - 4}v8`} />
+          {g.lines.filter(onPath).map((l) => <path key={`path:${l.key}`} d={l.d} className="crew-path" />)}
+          {g.ties.map((k, i) => (
+            <g key={i} className="crew-tie">
+              <rect x={k.x} y={k.y} width={k.w} height={k.h} rx={4} />
+              {k.along ? (
+                <path d={`M${k.x + 2.5},${k.y + k.h / 2 - 4}v8M${k.x + 5.5},${k.y + k.h / 2 - 4}v8`} />
               ) : (
-                <path d={`M${g.tie.x + g.tie.w / 2 - 4},${g.tie.y + 2.5}h8M${g.tie.x + g.tie.w / 2 - 4},${g.tie.y + 5.5}h8`} />
+                <path d={`M${k.x + k.w / 2 - 4},${k.y + 2.5}h8M${k.x + k.w / 2 - 4},${k.y + 5.5}h8`} />
               )}
             </g>
-          )}
+          ))}
           {g.ports.map((p, i) => (
             <circle key={i} cx={p.x} cy={p.y} r={p.captain ? 1.6 : 2} className={`crew-port${p.captain ? ' captain' : ''}`} />
           ))}
