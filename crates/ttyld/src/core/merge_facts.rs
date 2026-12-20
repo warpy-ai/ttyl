@@ -135,7 +135,9 @@ impl Core {
             .unwrap_or_default();
         ids.iter()
             .filter_map(|id| Self::merge_row(&inner, id))
-            .filter(|m| m.set.is_empty())
+            // A set card waits on GitHub only while it is merging: its
+            // `open` members are followed by the watch.
+            .filter(|m| m.set.is_empty() || m.state == MergeState::Merging)
             .map(|m| (m.id, m.repo, m.number))
             .collect()
     }
@@ -220,6 +222,20 @@ impl Core {
         merge_sha: Option<String>,
         now: i64,
     ) {
+        let set_card = Self::merge_row(&self.lock(), id)
+            .is_some_and(|m| !m.set.is_empty() && m.state == MergeState::Merging);
+        if set_card && state == PrState::Merged {
+            // One pull request of a set landed and nobody recorded it: the
+            // card closes if nothing is left in the set, else it goes back
+            // to open for the rest.
+            let pr = Self::merge_row(&self.lock(), id).map(|m| format!("{}#{}", m.repo, m.number));
+            if let Some(pr) = pr {
+                if let Err(e) = self.finish_set_merge(id, &[pr], None) {
+                    tracing::warn!("couldn't settle the set card {id}: {e}");
+                }
+            }
+            return;
+        }
         if state == PrState::Merged {
             // The same line the owner's merge writes, with the mate told.
             let sha = merge_sha.unwrap_or_else(|| "merged on GitHub".into());
@@ -228,7 +244,7 @@ impl Core {
             }
             return;
         }
-        if state == PrState::Closed {
+        if state == PrState::Closed && !set_card {
             // Closed without merging: nothing is left to merge, and the
             // card would otherwise be asked about for ever.
             let open = Self::merge_row(&self.lock(), id)

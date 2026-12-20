@@ -6363,6 +6363,95 @@ async fn skills_go_to_the_profiles_picked() {
 
 // ---- pull request sets (core/pr_sets.rs) ----------------------------------
 
+/// A set merge that nobody recorded (ttyld went down mid-way, #954) left its
+/// card on "Merging…" for good: only lone cards were settled from GitHub.
+#[tokio::test]
+async fn a_set_card_stuck_merging_is_settled_from_github() {
+    use ttyl_api::api::PullDetail;
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "ship it everywhere")).unwrap();
+    reply(
+        &f.core,
+        &a.id,
+        conn,
+        "Opened https://github.com/o/api/pull/1 and https://github.com/o/web/pull/2",
+    );
+    let pr = |repo: &str, number: u64| PullDetail {
+        repo: repo.into(),
+        number,
+        url: format!("https://github.com/{repo}/pull/{number}"),
+        title: "Ship it".into(),
+        body: String::new(),
+        body_html: None,
+        state: PrState::Open,
+        author: None,
+        head: "ttyl/ship".into(),
+        base: "main".into(),
+        head_sha: "a".into(),
+        merge_sha: None,
+        created_at: None,
+        updated_at: None,
+        additions: 1,
+        deletions: 0,
+        changed_files: 1,
+        commits: 1,
+        mergeable: Some(true),
+        mergeable_state: Some("clean".into()),
+        checks: vec![],
+        files: vec![],
+        timeline: vec![],
+        can_act: true,
+    };
+    f.core.record_watch(&a.id, &pr("o/api", 1), None);
+    f.core.record_watch(&a.id, &pr("o/web", 2), None);
+    request_merge(&f.core, &a.id, conn, "o/api#1");
+    let id = f.core.merges().unwrap().remove(0).id;
+    // What `begin_set_merge` leaves behind: the card merging, and when.
+    let begin = |f: &Fixture| {
+        let inner = f.core.lock();
+        inner
+            .db
+            .execute("UPDATE merges SET state = 'merging' WHERE id = ?1", [&id])
+            .unwrap();
+        Core::audit(&inner, "merge_approved", Some(&a.id), "o/api#1");
+    };
+    let state = |f: &Fixture| f.core.merges().unwrap().remove(0);
+
+    // The merge started and the answer never came back: the card is
+    // followed, and a fresh one is left to finish.
+    begin(&f);
+    assert_eq!(state(&f).state, MergeState::Merging);
+    assert_eq!(f.core.unsettled_cards().len(), 1);
+    f.core.reconcile_state(&id, PrState::Open, None, now_ms());
+    assert_eq!(state(&f).state, MergeState::Merging);
+    // Past the wait it goes back to the owner.
+    f.core
+        .reconcile_state(&id, PrState::Open, None, now_ms() + 6 * 60_000);
+    assert_eq!(state(&f).state, MergeState::Open);
+
+    // GitHub merged the card's own pull request, the other is still open:
+    // the card goes back to open for it, not to merged.
+    begin(&f);
+    f.core
+        .reconcile_state(&id, PrState::Merged, Some("abc".into()), now_ms());
+    let m = state(&f);
+    assert_eq!(m.state, MergeState::Open);
+    assert!(m.note.as_deref().is_some_and(|n| n.contains("Still open")));
+
+    // Both merged: the card closes.
+    begin(&f);
+    f.core
+        .lock()
+        .db
+        .execute("UPDATE mate_prs SET state = 'merged'", [])
+        .unwrap();
+    f.core
+        .reconcile_state(&id, PrState::Merged, Some("abc".into()), now_ms());
+    assert_eq!(state(&f).state, MergeState::Merged);
+}
+
 #[tokio::test]
 async fn a_set_merge_card_asks_when_only_some_are_green() {
     use ttyl_api::api::{MergeScope, PullCheckRun, PullDetail};
