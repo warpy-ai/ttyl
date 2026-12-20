@@ -8,7 +8,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import {
   END,
-  FULL_GRAPH,
+  fullGraphAt,
   mapProblems,
   pickableRuns,
   runJourney,
@@ -634,6 +634,16 @@ export function CrewFull({
   const { events, crew, error, retry: retryEvents } = useCrewEvents(bridge, workspace, true)
   const { board, error: boardError, at, retry: retryBoard, refresh } = useCrewBoard(bridge, workspace, true)
   const root = useRef<HTMLDivElement>(null)
+  // The graph lays out for the width its column has (lib/crew.ts fullGraphAt).
+  const main = useRef<HTMLElement>(null)
+  const [mainWidth, setMainWidth] = useState(860)
+  useEffect(() => {
+    const el = main.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(([e]) => setMainWidth(e.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  })
   const all = new Map([...state.mates, ...state.helpers].map((m) => [m.id, m]))
   const who = (id: string) => {
     const m = all.get(id)
@@ -749,12 +759,12 @@ export function CrewFull({
             )
           ) : tab === 'graph' ? (
             <div className="crew-full-body">
-              <section className="crew-full-main">
+              <section className="crew-full-main" ref={main}>
                 <h4 className="crew-full-cap">
                   {t('Crew map · live')} <span className="dim">{t('Edges read top to bottom, first match wins. Dashed edges have a guard ttyld checks.')}</span>
                 </h4>
                 {board?.crew ? (
-                  <Graph board={board} who={handle} mateOf={(id) => all.get(id)} problems={problems} stale={boardError} onHold={async (stage, held) => { await bridge.api('POST', `/v1/crew/stages/${encodeURIComponent(stage)}/hold?workspace=${workspace}`, { held }); await refresh() }} size={FULL_GRAPH} run={mate ? null : selected} path={mate ? undefined : journey?.path} onRun={pickRun} flows={flows} asking={asking} onMate={setMate} />
+                  <Graph board={board} who={handle} mateOf={(id) => all.get(id)} problems={problems} stale={boardError} onHold={async (stage, held) => { await bridge.api('POST', `/v1/crew/stages/${encodeURIComponent(stage)}/hold?workspace=${workspace}`, { held }); await refresh() }} size={fullGraphAt(mainWidth)} run={mate ? null : selected} path={mate ? undefined : journey?.path} onRun={pickRun} flows={flows} asking={asking} onMate={setMate} />
                 ) : (
                   !boardError && <p className="dim crew-empty">{t('Loading…')}</p>
                 )}

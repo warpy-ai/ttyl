@@ -437,6 +437,12 @@ export interface GraphSize {
 const SIDE: GraphSize = { width: GRAPH_W, left: 0, right: 0, node: 250, row: ROW }
 /** The full view's map (C2). */
 export const FULL_GRAPH: GraphSize = { width: 860, left: 190, right: 150, node: 430, row: 102, h: 62 }
+/** The full map laid out for the width it gets, so its text stays at its own size instead of shrinking with the drawing. */
+export function fullGraphAt(width: number): GraphSize {
+  const w = Math.max(520, Math.min(FULL_GRAPH.width, Math.floor(width)))
+  const k = w / FULL_GRAPH.width
+  return { ...FULL_GRAPH, width: w, left: Math.round(FULL_GRAPH.left * k), right: Math.round(FULL_GRAPH.right * k) }
+}
 
 /**
  * Lays the map out top to bottom: each stage on the row of its shortest
