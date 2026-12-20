@@ -2224,36 +2224,31 @@ pub struct RunView {
 }
 
 /// The coding team's activity: handoffs and merged pull requests per
-/// local day, oldest first, and merges per repository.
+/// local day, oldest first, merges per repository, and the runs that
+/// reached a merge, the crew's and each mate's.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ActivityView {
     pub days: Vec<ActivityDay>,
     pub repos: Vec<RepoActivity>,
-    /// Each mate's handoffs sent plus pull requests merged over the last
-    /// 7 days, most first. Older ttyld builds leave it out.
+    /// Runs shipped: the runs that reached a merge, each on the local day
+    /// of its first merged pull request. Older ttyld builds leave it out.
     #[serde(default)]
-    pub mates: Vec<MateActivity>,
-    /// Each mate's handoffs sent plus pull requests merged per day, over
-    /// the same days as `days`, for the by-mate graphs. Days without any
-    /// are left out. Older ttyld builds leave it out.
+    pub shipped: Vec<ActivityDay>,
+    /// Each mate's share of `shipped`: the shipped runs it handed off,
+    /// took or merged in, on the same days. Older ttyld builds leave it out.
     #[serde(default)]
-    pub mate_days: Vec<MateDay>,
+    pub mate_runs: Vec<MateRuns>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct MateDay {
+pub struct MateRuns {
     /// A mate's id, or `router` for the router.
     pub mate_id: String,
-    /// `YYYY-MM-DD`, local time.
-    pub date: String,
-    pub count: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct MateActivity {
-    /// A mate's id, or `router` for the router.
-    pub mate_id: String,
-    pub count: u32,
+    /// The role it fills in its workspace's crew map (`eng`, `review`),
+    /// else its profile; `router` for the router.
+    pub role: String,
+    /// Days without any are left out.
+    pub days: Vec<ActivityDay>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
