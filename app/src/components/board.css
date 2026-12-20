@@ -2,7 +2,7 @@
    B5 in light). Theme tokens only: the home's ground, then --bd-card for a
    picked row or a card, --raised for chips, --hover for what is on. */
 
-.home-board.full { padding: 0; gap: 0; overflow: hidden; }
+.home-board.full { padding: 0; gap: 0; overflow: hidden; container: board / inline-size; }
 
 /* The home is a card already: a picked row or a card is one step up. */
 .bd-channels { --bd-card: var(--p-card); flex: 1; min-height: 0; display: flex; text-align: left; }
@@ -170,13 +170,17 @@
 /* ---- For You (B4) ---- */
 .bf { flex: 1; min-height: 0; display: flex; text-align: left; }
 .bf-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 18px; padding: 18px 24px; overflow: auto; }
-.bf-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+/* The meta line keeps its own space: past the chips' row it wraps whole to the
+   next line, then at word breaks, never cut or under the chips. */
+.bf-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
 .bf-head > b { flex: none; font: var(--t-title) var(--font); white-space: nowrap; }
-.bf-head .bd-seg { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.bf-head .bd-seg { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.bf-head .bd-seg::-webkit-scrollbar { display: none; }
+.bf-head .bd-seg button.bare { padding: 0 6px; }
 .bf-head .bd-seg .mate-tile { --under: var(--raised); }
 .bf-head .bd-seg button.on .mate-tile { --under: var(--hover); }
 .bf-you { width: 14px; height: 14px; flex: none; border-radius: 999px; background: var(--text); }
-.bf-who { margin-left: auto; font: var(--t-small) var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bf-who { flex: 0 1 auto; min-width: 0; margin-left: auto; font: var(--t-small) var(--font); text-align: right; overflow-wrap: normal; }
 .bf-who .mono { font-family: var(--mono); }
 .bf-part { display: flex; flex-direction: column; gap: 6px; }
 .bf-part > ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
@@ -216,4 +220,11 @@
 .bf-factors li.on .bt-bar i { background: var(--working); }
 .bf-w { width: 30px; text-align: right; }
 .bf-sent { margin: 0; padding: 12px; border-radius: 10px; background: var(--window-bg); box-shadow: inset 0 0 0 1px var(--edge); color: var(--body); font: var(--t-small) var(--mono); line-height: 18px; white-space: pre-wrap; }
+/* Narrow (the Captain open beside a small window): the aside goes under the
+   feed, so the feed keeps a readable width and the rows their words. */
+@container board (max-width: 860px) {
+  .bf { flex-direction: column; overflow-y: auto; }
+  .bf-main, .bf-aside { flex: none; overflow: visible; }
+  .bf-aside { width: auto; box-shadow: inset 0 1px 0 var(--edge); }
+}
 .bf-foot { margin: auto 0 0; font: var(--t-small) var(--font); line-height: 17px; }

@@ -18,6 +18,9 @@ import { TalkIcon, type TalkKind, type TalkState } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
 import './board.css'
 
+/** How many mates B4's feed picker names; past it, chips go tile-only but the picked one. */
+export const NAMED_CHIPS = 5
+
 /** The factors of a score, in the order the breakdown lists them. */
 const FACTORS = ['file', 'run', 'mention', 'reference', 'stage', 'words'] as const
 const factorWord = (f: string) =>
@@ -109,12 +112,24 @@ export function BoardForYou({ bridge, state, workspace }: { bridge: Bridge; stat
         <header className="bf-head">
           <b>{t('For You')}</b>
           <span className="bd-seg" role="group" aria-label={t('Whose feed')}>
-            {[OWNER_FEED, ...mates.map((m) => m.id)].map((id) => (
-              <button key={id} type="button" className={who === id ? 'on' : ''} aria-pressed={who === id} onClick={() => setPicked(id)}>
-                {id === OWNER_FEED ? <span className="bf-you" aria-hidden /> : tile(id, 14)}
-                {name(id)}
-              </button>
-            ))}
+            {[OWNER_FEED, ...mates.map((m) => m.id)].map((id) => {
+              // Past B4's five mates a chip keeps its tile alone, its name on hover; You and the picked one keep theirs.
+              const bare = mates.length > NAMED_CHIPS && id !== OWNER_FEED && id !== who
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={(who === id ? 'on' : '') + (bare ? ' bare' : '')}
+                  aria-pressed={who === id}
+                  aria-label={bare ? name(id) : undefined}
+                  title={bare ? name(id) : undefined}
+                  onClick={() => setPicked(id)}
+                >
+                  {id === OWNER_FEED ? <span className="bf-you" aria-hidden /> : tile(id, 14)}
+                  {!bare && name(id)}
+                </button>
+              )
+            })}
           </span>
           <span className="dim bf-who">
             {owner

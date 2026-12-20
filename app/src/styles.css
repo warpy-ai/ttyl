@@ -4191,6 +4191,8 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 /* The Board's views sit at the right of the tab row (B1–B5); the row's own button rules give way. */
 /* The tabs' words sit 3px under their box's middle (their 6px top); the switch centres on them. */
 .home-tabs .home-board-seg { position: relative; top: 3px; margin-left: auto; align-self: center; flex: none; }
+/* The views switch takes its own line, right, when the tab row runs out. */
+.home-tabs:has(.home-board-seg) { flex-wrap: wrap; row-gap: 8px; }
 .home-tabs .home-board-seg button { all: unset; display: flex; align-items: center; height: 26px; padding: 0 11px; border-radius: 999px; color: var(--text-dim); font: var(--t-small) var(--font); font-weight: 500; white-space: nowrap; cursor: pointer; }
 .home-tabs .home-board-seg button.on { background: var(--p-active); color: var(--text); font-weight: 500; }
 .home-tabs .home-board-seg button:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: -1px; }

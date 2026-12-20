@@ -54,7 +54,7 @@ const events = [
   { seq: 5, at: t0 - 30_000, kind: 'reply', mate_id: 'eng', run: null, detail: 'The bucket is in.' },
 ]
 
-async function mount() {
+async function mount(st: DaemonState = state) {
   const asked: string[] = []
   const bridge = {
     api: async (_m: string, path: string) => {
@@ -71,7 +71,7 @@ async function mount() {
   const el = document.createElement('div')
   document.body.append(el)
   const root = createRoot(el)
-  await act(async () => root.render(createElement(BoardForYou, { bridge, state, workspace: 1 })))
+  await act(async () => root.render(createElement(BoardForYou, { bridge, state: st, workspace: 1 })))
   await act(async () => void (await new Promise((r) => setTimeout(r, 30))))
   return { el, asked }
 }
@@ -111,4 +111,18 @@ test('You is the owner’s feed: scored on what needs a person, and nothing is s
   expect(el.querySelector('.bf-item .bf-why')!.textContent).toBe('why · asks you')
   expect(texts(el, '.bf-factors li')).toEqual(['needs the owner0.95'])
   expect(el.querySelector('.bf-sent')).toBeNull()
+})
+
+test('past five mates the chips keep their tile alone, but You and the picked one, so nothing truncates', async () => {
+  const more = ['inbox', 'perf', 'research', 'code', 'release', 'qa', 'docs'].map((id, i) => ({ ...state.mates[0], id, name: id, number: i + 3, slot: i + 2 }))
+  const { el } = await mount({ ...state, mates: [...state.mates, ...more] } as DaemonState)
+  const chips = [...el.querySelectorAll<HTMLElement>('.bf-head .bd-seg button')]
+  expect(chips).toHaveLength(10)
+  expect(chips.filter((b) => !b.classList.contains('bare')).map((b) => b.textContent)).toEqual(['You', 'eng'])
+  // A bare chip still says who it is, to a screen reader and on hover.
+  expect(chips.filter((b) => b.classList.contains('bare')).map((b) => b.getAttribute('aria-label'))).toEqual(['pm', 'inbox', 'perf', 'research', 'code', 'release', 'qa', 'docs'])
+  expect(chips[1].title).toBe('pm')
+  await act(async () => chips[1].click())
+  await act(async () => void (await new Promise((r) => setTimeout(r, 30))))
+  expect([...el.querySelectorAll('.bf-head .bd-seg button:not(.bare)')].map((b) => b.textContent)).toEqual(['You', 'pm'])
 })
