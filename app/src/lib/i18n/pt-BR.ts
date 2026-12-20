@@ -557,7 +557,7 @@ const ptBR: Record<string, string> = {
   'Sent. If nothing showed up, allow ttyl in System Settings › Notifications.': 'Enviado. Se nada apareceu, permita o ttyl em Ajustes do Sistema › Notificações.',
   'Never': 'Nunca',
   'In a call': 'Numa chamada',
-  'Mac voices': 'Vozes do Mac',
+  'On this Mac': 'Neste Mac',
   'number {n}': 'número {n}',
   "Hi, I'm {who}. Tell me what you need and I'll get on it.": 'Oi, eu sou {who}. Me diz do que você precisa que eu já resolvo.',
   // lib/team.ts, views/Team.tsx
