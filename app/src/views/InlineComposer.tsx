@@ -3,7 +3,7 @@
 // is a panel like a mate's: the same line and corner, aimed at the Captain.
 // The workspace's bar is Mod+K (views/Bar.tsx), floating over the panels.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import type { MateView, RouterPick, RouterView } from '../lib/types.ts'
 import { label } from '../lib/store.ts'
@@ -55,6 +55,9 @@ type Aim = { mate: MateView; working: boolean; state?: DaemonState; captain?: ne
 /** The line's id: its mate's, or `router` for the Captain (lib/typing.ts, views/Window.tsx). */
 export const CAPTAIN = 'router'
 
+/** What a line's own footer works (the Project home's, H1): send, attach, and whether there is anything to send. */
+export type LineFoot = { send(): void; attach(): void; empty: boolean }
+
 /** The drafts left in each panel's line, so a remount or a switch of panels keeps text and attachments (as the bar's `switchDraft` does). */
 const drafts = new Map<string, { text: string; attached: Pending[]; notes?: Note[] }>()
 /** Leaves text and files in a mate's draft while its line isn't mounted, ahead of what is there; the line shows them when it mounts. */
@@ -76,7 +79,7 @@ export const stopMate = (bridge: Pick<Bridge, 'api'>, id: string) => bridge.api(
  * the dot and Stop here. Esc in the box stops it too (views/Box.tsx).
  * Attachments (#697) go through lib/attach.ts like the bar's.
  */
-export function InlineComposer({ bridge, mate, working = false, captain, history = [], focused = false, state, placeholder: asked }: { bridge: Bridge; history?: string[]; focused?: boolean; /** The line's own words in place of "Ask the Captain" (the Project home's, H4). */ placeholder?: string } & Aim) {
+export function InlineComposer({ bridge, mate, working = false, captain, history = [], focused = false, state, placeholder: asked, foot }: { bridge: Bridge; history?: string[]; focused?: boolean; /** The line's own words in place of "Ask the Captain" (the Project home's, H4). */ placeholder?: string; /** A footer row of its own, in place of the quiet + and the key hints. */ foot?: (f: LineFoot) => ReactNode } & Aim) {
   const id = mate ? mate.id : `${CAPTAIN}:${captain.workspace}`
   const aim = mate ? mate.id : CAPTAIN
   const [text, setText] = useState(() => drafts.get(id)?.text ?? '')
@@ -320,9 +323,9 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
             }}
           />
           {/* Quiet, and only while the line has the keyboard; the mouse keeps the field's focus. */}
-          {attach.plus}
+          {!foot && attach.plus}
         </div>
-        {text && (
+        {text && !foot && (
           <p className="inline-keys">
             <span className="key-chip">{hint('send')}</span> {t('send')} <span className="key-chip">{hint('newline')}</span> {t('new line')} <span className="key-chip">@</span> {t('re-aim')}{' '}
             <span className="key-chip">{keyLabel('Mod+K')}</span> {t('workspace')}
@@ -330,6 +333,7 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
         )}
         {(error ?? micError) && <span className="inline-error" role="alert">{error ?? micError}</span>}
         {slash.note && <span className="dim inline-note">{slash.note}</span>}
+        {foot?.({ send: () => void send(), attach: () => void attach.pick(), empty: !text.trim() && !attached.length && !notes.length })}
       </div>
       {attach.input}
     </div>
@@ -415,8 +419,8 @@ function MateModel({ bridge, mate, returnFocus }: { bridge: Bridge; mate: MateVi
   )
 }
 
-/** The Captain's model (`GET/PATCH /v1/router`, Settings › Router): what the owner picked, else Auto's. */
-function CaptainModel({ bridge, returnFocus }: { bridge: Bridge; returnFocus(): void }) {
+/** The Captain's settings (`GET/PATCH /v1/router`, Settings › Router): its pick, Auto's, and whether it asks which mate. */
+export function useCaptainModel(bridge: Bridge) {
   const agents = useAgents()
   const [view, setView] = useState<RouterView | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -432,9 +436,15 @@ function CaptainModel({ bridge, returnFocus }: { bridge: Bridge; returnFocus(): 
     setError(null)
     bridge.api<RouterView>('PATCH', '/v1/router', { pick }).then(setView, (e) => setError(String((e as Error).message ?? e)))
   }
+  return { agents: routerAgents(agents), view, error, setOpen, save }
+}
+
+/** The Captain's model: what the owner picked, else Auto's. */
+function CaptainModel({ bridge, returnFocus }: { bridge: Bridge; returnFocus(): void }) {
+  const c = useCaptainModel(bridge)
   return (
-    <span className="model-corner" title={error ?? undefined}>
-      <ModelPick defaultName={t('Fast model · Auto')} agents={routerAgents(agents)} current={pickModel(view?.pick)} forNew={false} mate={null} onOpenChange={setOpen} onPick={(m) => save(modelPick(m))} onSettings={() => {}} returnFocus={returnFocus} />
+    <span className="model-corner" title={c.error ?? undefined}>
+      <ModelPick defaultName={t('Fast model · Auto')} agents={c.agents} current={pickModel(c.view?.pick)} forNew={false} mate={null} onOpenChange={c.setOpen} onPick={(m) => c.save(modelPick(m))} onSettings={() => {}} returnFocus={returnFocus} />
     </span>
   )
 }
