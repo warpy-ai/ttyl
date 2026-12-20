@@ -1880,12 +1880,13 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .env-foot > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 /* The model chip under the composer and its list (components/ModelPick.tsx).
-   Each agent family has a dot: Claude's clay, Codex in ink, ACP in teal. */
+   Each agent family has a dot in its own token, a darker shade in light:
+   Claude's clay, Codex in grey, ACP in teal. */
 .model-pick { position: relative; flex: none; font-size: 13px; line-height: 1.35; }
 .mp-dot { flex: none; width: 7px; height: 7px; border-radius: 999px; background: var(--tint-6); }
-.mp-dot[data-family='claude'] { background: #e8a27c; }
-.mp-dot[data-family='codex'] { background: var(--text); }
-.mp-dot[data-family='acp'] { background: #4fb3a9; }
+.mp-dot[data-family='claude'] { background: var(--agent-claude); }
+.mp-dot[data-family='codex'] { background: var(--agent-codex); }
+.mp-dot[data-family='acp'] { background: var(--agent-acp); }
 .mp-chip {
   all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px;
   border-radius: 999px; color: var(--text-dim); white-space: nowrap;
