@@ -172,7 +172,7 @@ function githubTheme(dark: boolean): PrismTheme {
             { types: ['tag', 'selector', 'regex', 'section', 'table'], style: { color: c.tag } },
             { types: ['inserted'], style: { color: c.inserted } },
             { types: ['deleted'], style: { color: c.deleted } },
-            { types: ['bold'], style: { fontWeight: 'bold' } },
+            { types: ['bold'], style: { fontWeight: '600' } },
             { types: ['italic'], style: { fontStyle: 'italic' } },
         ],
     }
