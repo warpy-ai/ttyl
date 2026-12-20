@@ -1129,6 +1129,7 @@ const ptBR: Record<string, string> = {
   'Pick a mate for /{name} first: @name or {mod}number.': 'Escolha um parça pro /{name} antes: @nome ou {mod}número.',
   // components/PullTab.tsx, components/IssueTab.tsx, components/MergeCard.tsx
   'Open': 'Aberto',
+  'verb|Open': 'Abrir',
   'Draft': 'Rascunho',
   'Closed': 'Fechado',
   'Reading {ref} from GitHub…': 'Lendo {ref} no GitHub…',
