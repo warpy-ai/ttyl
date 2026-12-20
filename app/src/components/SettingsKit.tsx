@@ -125,9 +125,9 @@ export function Menu<T extends string>({
 }
 
 /** A label column and its field, for forms in a card (a workspace, a routine). */
-export function Field({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children: ReactNode }) {
+export function Field({ label, hint, children, className = '' }: { label: ReactNode; hint?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <div className="set-field">
+    <div className={`set-field ${className}`}>
       <span className="set-lbl">{label}</span>
       <div className="set-field-body">
         {children}
