@@ -3858,6 +3858,12 @@ h2.crew-run-title { font-size: 24px; }
 .home-body > .crew-full.bare { position: static; flex: 1; border-radius: 0; background: none; animation: none; }
 .home-map { flex: 1; min-height: 0; overflow: auto; width: 100%; max-width: 900px; box-sizing: border-box; margin: 0 auto; padding: 16px 24px; }
 .home-map .crew-map { gap: 12px; padding: 0; font: var(--t-ui) var(--font); }
+.home-map .crew-map { container-type: inline-size; }
+/* A narrow home: where work goes next drops under the stage instead of squeezing to a letter a line. */
+@container (max-width: 620px) {
+  .crew-map-stage { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .crew-map-stage > :nth-child(n + 4) { grid-column: 1 / -1; }
+}
 .home-map.editing { max-width: none; }
 .home-board { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; width: 100%; box-sizing: border-box; padding: 12px 24px 24px; text-align: left; }
 .home-board-seg { align-self: flex-start; flex: none; }
