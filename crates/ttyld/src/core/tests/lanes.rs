@@ -294,7 +294,7 @@ async fn two_running_lanes_hold_separate_worktree_slots() {
 }
 
 #[tokio::test]
-async fn live_claim_gets_the_slot_of_its_leased_git_worktree() {
+async fn live_claim_and_its_leased_git_worktree_slot_stay_in_the_claim_workspace() {
     let (core, engine, dir) = setup();
     let repo = dir.path().join("repo");
     std::fs::create_dir(&repo).unwrap();
@@ -310,8 +310,31 @@ async fn live_claim_gets_the_slot_of_its_leased_git_worktree() {
         },
     )
     .unwrap();
-    let mate = new(&core);
+    core.put_workspace(
+        2,
+        PutWorkspace {
+            crew: Some(true),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mate = core
+        .create(CreateMate {
+            workspace: Some(2),
+            ..Default::default()
+        })
+        .unwrap();
     core.wait_started(&mate.id, std::time::Duration::from_secs(10));
+    core.patch(
+        &mate.id,
+        PatchMate {
+            global: Some(true),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    core.invite(1, &mate.id).unwrap();
+    let home_before = core.crew_events(2, None, Some(0), 100).unwrap();
     let delivery = factory::Handing {
         from: "router".into(),
         from_label: "Router".into(),
@@ -323,14 +346,6 @@ async fn live_claim_gets_the_slot_of_its_leased_git_worktree() {
     };
     let session = {
         let mut inner = core.lock();
-        // Keep the receiver's current session separate from the run.
-        inner
-            .db
-            .execute(
-                "UPDATE sessions SET run_id = 'r_other' WHERE mate_id = ?1",
-                [&mate.id],
-            )
-            .unwrap();
         claim(&inner, &mate.id, &delivery, "implement", "default", None);
         let message = core
             .receive_handoff(&mut inner, &delivery, &mate.id, None, Some("implement"))
@@ -370,6 +385,14 @@ async fn live_claim_gets_the_slot_of_its_leased_git_worktree() {
     assert_eq!(slots[0].mate_id, claim.mate_id);
     assert_eq!(slots[0].run, claim.run);
     assert_eq!(slots[0].detail, "epoch 1, slot B");
+
+    let home = core
+        .crew_events(2, None, Some(home_before.cursor), 100)
+        .unwrap();
+    assert!(!home.events.iter().any(|e| {
+        e.run.as_deref() == Some(delivery.run.as_str())
+            && matches!(e.kind.as_str(), "claim" | "claim_slot")
+    }));
 }
 
 #[tokio::test]
