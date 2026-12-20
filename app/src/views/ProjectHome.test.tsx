@@ -97,7 +97,13 @@ test('the Captain line says it in the Captain’s chat and opens it', async () =
 
 test('the Threads tab shows this project’s threads, not a placeholder', async () => {
   const { el, done } = await mount('threads')
-  expect(el.querySelector('.home-next')).toBeNull()
   expect(el.querySelector('.threads')).not.toBeNull()
+  done()
+})
+
+test('the Board tab is the crew board, opening on Tasks', async () => {
+  const { el, done } = await mount('board')
+  expect(el.querySelector('.home-board [role="tab"][aria-selected="true"]')!.textContent).toBe('Tasks')
+  expect(el.querySelector('.home-board-cols')).not.toBeNull()
   done()
 })

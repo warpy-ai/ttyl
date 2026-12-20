@@ -286,6 +286,27 @@ export interface CrewLease {
   /** `run` as a person reads it (`#613`); ttyld sets it (#874). */
   run_tag?: string
   mate_id: string
+  epoch?: number
+  /** When the lease runs out (ms), if nothing renews it. */
+  lease_until?: number
+  /** The task held, and when the claim was taken (ms); an older ttyld leaves them out. */
+  task?: string
+  claimed_at?: number
+}
+
+/** A task of a stage handoff (`tasks` of `GET /v1/crew/debug`): one that waits on others, is blocked, or is one of those they need. */
+export interface CrewTask {
+  id: string
+  run: string
+  stage: string
+  /** `waiting`, `ready`, `claimed`, `completed`, `failed`, `blocked` or `canceled`. */
+  state: string
+  /** Ids of the tasks it waits on. */
+  needs: string[]
+  /** `needs_failed` or `blocked`. */
+  block_kind?: string | null
+  block_reason?: string | null
+  task: string
 }
 
 /** Every run a busy mate has in a stage: the one it was last handed, then each claim it holds there (a mate with lanes has several). */
@@ -317,6 +338,8 @@ export interface CrewBoard {
   queue: CrewQueued[]
   /** The claims held now; a mate with several lanes shows one per run. */
   leases?: CrewLease[]
+  /** Tasks that wait on others or are blocked, and the ones they wait on. */
+  tasks?: CrewTask[]
   /** The owner's `TTYL_MAX_RUNNING`, once ttyld sends it; the Lanes header reads "· MAX_RUNNING 9" from it. */
   max_running?: number
   warnings: string[]

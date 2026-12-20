@@ -9,7 +9,7 @@
 // for those, and gives it the two things only it can do: say who a mate is,
 // and open a merge card.
 
-import type { CrewBoard, CrewEvent, CrewScore, RunRubricScore } from './crew.ts'
+import type { CrewBoard, CrewEvent, CrewLease, CrewScore, RunRubricScore } from './crew.ts'
 import type { CrewMapFile } from './crewMap.ts'
 import type { RouterChatLine } from './routerChat.ts'
 import type { MergeView } from './types.ts'
@@ -48,7 +48,7 @@ export function createDemoStory(h: StoryHooks) {
   let n = 0
   let events: CrewEvent[] = []
   let lines: RouterChatLine[] = []
-  let leases: { stage: string; run: string; run_tag: string; mate_id: string }[] = []
+  let leases: CrewLease[] = []
   let queue: CrewBoard['queue'] = []
   let busy = new Map<string, string | null>()
   let scored: RunRubricScore | null = null
@@ -76,9 +76,11 @@ export function createDemoStory(h: StoryHooks) {
     h.emit({ type: 'router_chat', workspace: h.workspace, message: { ...l } })
   }
   const at = (ms: number, fn: () => void) => timers.push(h.later(fn, ms))
+  // A fresh claim, as ttyld takes it: epoch 1, a 5-minute lease.
+  const lease = (stage: string, run: string, run_tag: string, mate: string, task: string): CrewLease => ({ stage, run, run_tag, mate_id: id(mate), epoch: 1, task, claimed_at: h.now(), lease_until: h.now() + 5 * 60_000 })
   const start = (l: Lane) => {
     busy.set(l.mate, l.run)
-    leases.push({ stage: 'implement', run: l.run, run_tag: l.tag, mate_id: id(l.mate) })
+    leases.push(lease('implement', l.run, l.tag, l.mate, l.task))
     queue = queue.filter((q) => q.run !== l.run)
   }
   const stop = (mate: string, run: string, stage = 'implement') => {
@@ -189,7 +191,7 @@ export function createDemoStory(h: StoryHooks) {
     at(8000, () => {
       queue = queue.filter((q) => q.stage !== 'review')
       busy.set('review', a.run)
-      leases.push({ stage: 'review', run: a.run, run_tag: a.tag, mate_id: id('review') })
+      leases.push(lease('review', a.run, a.tag, 'review', `Review ${ref}`))
       log('claim', 'review', a.run, 'took stage review, epoch 1')
       log('status', 'review', a.run, 'Working: reading the diff')
     })
