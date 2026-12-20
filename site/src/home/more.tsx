@@ -115,7 +115,7 @@ const QUESTIONS: [string, string][] = [
     t("Mates get on with reversible, local work: reading, drafting, running tests. They ask before anything that sends, deletes, pushes or spends, and allowing takes ⌘⏎, so finishing a sentence can't accept one."),
   ],
   [t('What does it cost?'), t("ttyl is free and open source under Apache 2.0. Agent usage is billed to your own plan or API key with each agent's maker.")],
-  [t('Windows or Linux?'), t('Yes. The download page has Windows and Linux builds. Phone pairing and a few integrations are only checked on macOS so far.')],
+  [t('Windows or Linux?'), t('Yes. The download page has Windows and Linux builds.')],
 ]
 
 export function Questions() {
