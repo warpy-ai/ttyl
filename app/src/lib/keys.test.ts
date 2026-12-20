@@ -517,6 +517,8 @@ for (const platform of ['mac', 'linux'] as const)
       const { createDemoBridge } = await import('./demo.ts')
       const { Window } = await import('../views/Window.tsx')
       shell = createDemoBridge()
+      // The demo starts in push to talk; here the hold key would start a hold no keyup ends, and the bar would stay listening.
+      await shell.voiceSetMode('off')
       // The test's own events join the demo's, as ttyld's would.
       const extra = new Set<(ev: StreamEvent) => void>()
       const onEvent = shell.onEvent.bind(shell)
