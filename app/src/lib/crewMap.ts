@@ -36,6 +36,8 @@ export interface CrewMapFile {
   roles: string[]
   /** When the router posts a stuck note: one of STUCK_AFTER (default `1h`). */
   stuck_after?: string
+  /** When the stored file last changed (ms); none for the default map or a draft. */
+  edited_at?: number | null
 }
 
 export const SPLITS = ['subagent', 'helper', 'mate'] as const

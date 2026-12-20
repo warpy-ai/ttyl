@@ -65,8 +65,6 @@ async function mount(bridge: Bridge, board: CrewBoard | null = null) {
 const button = (el: HTMLElement, name: string) => [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === name)!
 const click = (b: HTMLElement) => act(async () => b.click())
 const last = (calls: Call[], method: string) => calls.filter(([m]) => m === method).at(-1)
-const more = (el: HTMLElement) => click(el.querySelector<HTMLButtonElement>('button[aria-label="More"]')!)
-const item = (el: HTMLElement, name: string) => [...el.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === name)!
 // happy-dom doesn't raise React's onChange for text fields, so call the
 // handler React put on the node with the value typed.
 async function type(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
@@ -79,7 +77,7 @@ test('shows the map as written, stage by stage', async () => {
   const calls: Call[] = []
   const { el, done } = await mount(bridgeWith(calls))
   expect(calls[0]).toEqual(['GET', '/v1/workspaces/1/crew/map', undefined])
-  expect(el.textContent).toContain("This project's own map.")
+  expect(el.textContent).toContain("This project's own map")
   const stage = el.querySelector('.crew-map-stage')!.textContent
   expect(stage).toContain('build')
   expect(stage).toContain(', when done')
@@ -178,7 +176,10 @@ test('the form and the file sit side by side, and the line ttyld names is marked
   expect(el.querySelectorAll('.crew-raw-lines > div').length).toBe(TEXT.split('\n').length)
   await type(el.querySelector<HTMLTextAreaElement>('textarea')!, TEXT.replace('role: eng', 'role: nobody'))
   await settle()
-  expect(el.querySelector('.crew-raw-lines .bad')!.textContent).toBe('3')
+  expect(el.querySelector('.crew-raw-lines .bad .crew-raw-n')!.textContent).toBe('3')
+  // The draft's lines are drawn as they are, never wrapped.
+  expect(el.querySelector('.crew-raw-lines .bad')!.textContent).toBe('3    role: nobody')
+  expect(el.querySelector('.crew-raw textarea')!.getAttribute('wrap')).toBe('off')
   await done()
 })
 
@@ -221,7 +222,7 @@ test('bounces are a segmented control on the stage, set on its rework rules', as
   await done()
 })
 
-test('a guard one slip from a real check is flagged on its field, offers the fix and still saves', async () => {
+test('a guard one slip from a real check is a problem to fix before saving, and its fix is one click', async () => {
   const { el, done } = await mount(bridgeWith([], () => null, { file: TWO }))
   await click(button(el, 'Edit map'))
   await click([...el.querySelectorAll<HTMLButtonElement>('.crew-edit-tabs [role="tab"]')][1]!)
@@ -229,35 +230,38 @@ test('a guard one slip from a real check is flagged on its field, offers the fix
   await type(guard, 'ci_pass')
   await settle()
   expect(el.querySelector('.crew-guard-error')!.textContent).toContain("ci_pass isn't a guard. Did you mean ci_green?")
-  expect(el.querySelector('.crew-edit-problems')).toBeNull()
-  expect(el.querySelector('.crew-edit-warn')!.textContent).toBe('1 guard reads as prose')
-  expect(button(el, 'Save').disabled).toBe(false)
+  expect(el.querySelector('.crew-edit-problems')!.textContent).toBe('1 problem to fix before saving')
+  expect(button(el, 'Save').disabled).toBe(true)
+  // The file marks the line the guard sits on.
+  expect(el.querySelector('.crew-raw-lines .bad')!.textContent).toContain('guard: ci_pass')
   await click(el.querySelector<HTMLButtonElement>('.crew-guard-error .link')!)
   await settle()
   expect(el.querySelector('.crew-guard-error')).toBeNull()
-  expect(el.querySelector('.crew-edit-warn')).toBeNull()
+  expect(el.querySelector('.crew-edit-problems')).toBeNull()
   expect(el.querySelector<HTMLInputElement>('.crew-edge-card input.mono')!.value || [...el.querySelectorAll<HTMLInputElement>('input[aria-label="Guard"]')][1]!.value).toBe('ci_green')
   await done()
 })
 
-test('a prose guard that only looks like a check still saves', async () => {
+test('a prose guard saves as prose', async () => {
   const { el, done } = await mount(bridgeWith([], () => null, { file: TWO }))
   await click(button(el, 'Edit map'))
   await click([...el.querySelectorAll<HTMLButtonElement>('.crew-edit-tabs [role="tab"]')][1]!)
-  await type([...el.querySelectorAll<HTMLInputElement>('input[aria-label="Guard"]')][1]!, 'pr_merged')
+  await type([...el.querySelectorAll<HTMLInputElement>('input[aria-label="Guard"]')][1]!, 'the owner is happy')
   await settle()
-  expect(el.querySelector('.crew-guard-error')).not.toBeNull()
+  expect(el.querySelector('.crew-guard-error')).toBeNull()
   expect(button(el, 'Save').disabled).toBe(false)
   await done()
 })
 
-test('reset to default takes a second click', async () => {
+test('reset to default sits in the editor and takes a second click', async () => {
   const calls: Call[] = []
   const { el, done } = await mount(bridgeWith(calls))
-  await more(el)
-  await click(item(el, 'Reset to default'))
+  // H8's row holds Raw file, Rescan and Edit map only.
+  expect([...el.querySelectorAll('.crew-map-top button')].map((b) => b.textContent)).toEqual(['Raw file', 'Rescan', 'Edit map'])
+  await click(button(el, 'Edit map'))
+  await click(button(el, 'Reset to default'))
   expect(calls.some(([m]) => m === 'DELETE')).toBe(false)
-  await click(item(el, 'Click again to reset'))
+  await click(button(el, 'Click again to reset'))
   expect(last(calls, 'DELETE')).toEqual(['DELETE', '/v1/workspaces/1/crew/map', undefined])
   expect(el.textContent).toContain('Default, provisional')
   await done()
@@ -265,12 +269,11 @@ test('reset to default takes a second click', async () => {
 
 const PIN = { key: 'build.role', stage: 'build', line: 'role: eng' }
 
-test('the mode picker saves, and the source line counts the pins and dates the scan', async () => {
+test('the mode picker saves, and the source line says when the file was edited (H8)', async () => {
   const calls: Call[] = []
-  const at = new Date(2026, 11, 15, 12).getTime()
-  const { el, done } = await mount(bridgeWith(calls, () => null, { settings: { workspace: 1, mode: 'propose', pins: [PIN, { ...PIN, key: 'build.out' }], scanned_at: at } }))
-  expect(el.textContent).toContain('From scan, ')
-  expect(el.textContent).toContain('2 pinned lines')
+  const edited = file({ edited_at: Date.now() - 2 * 86_400_000 })
+  const { el, done } = await mount(bridgeWith(calls, () => null, { file: edited, settings: { workspace: 1, mode: 'propose', pins: [PIN, { ...PIN, key: 'build.out' }] } }))
+  expect(el.querySelector('.crew-map-source')!.textContent).toBe('crew-map.md· edited 2 days ago')
   const radio = (n: string) => [...el.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === n)!
   expect(radio('Propose').getAttribute('aria-checked')).toBe('true')
   await click(radio('Auto'))
@@ -288,10 +291,11 @@ test('a pinned line shows its pin, and a click lets it go', async () => {
   await done()
 })
 
-test('each stage shows the scan\'s reason', async () => {
-  const scan = { workspace: 1, text: TEXT, changed: false, valid: true, error: null, stages: [], reasons: [{ stage: 'build', reason: 'Two repos, one eng.' }], pinned: [] }
-  const { el, done } = await mount(bridgeWith([], () => null, { scan }))
-  expect(el.querySelector('.crew-map-reason')!.textContent).toBe('Two repos, one eng.')
+test("the proposal's card says why, and the rows carry no reason of their own (H8)", async () => {
+  const scan = { workspace: 1, text: SCAN_TEXT, changed: true, valid: true, error: null, stages: [], reasons: [{ stage: 'build', reason: 'Two repos, one eng.' }], pinned: [], note: 'a second review lane: review waited 38 min twice today.' }
+  const { el, done } = await mount(bridgeWith([], () => null, { scan, proposal: { card: 'c1', text: SCAN_TEXT } }))
+  expect(el.querySelector('.crew-proposal-why')!.textContent).toBe('Captain proposes a second review lane: review waited 38 min twice today.')
+  expect(el.querySelector('.crew-map-stage')!.textContent).not.toContain('Two repos')
   await done()
 })
 
@@ -342,8 +346,7 @@ test('Edit opens the editor on the proposal without answering it, so Cancel keep
 
 test('Undo shows when ttyld says there is a change to undo', async () => {
   const { el, done } = await mount(bridgeWith([], () => null, { undo: true }))
-  await more(el)
-  expect(item(el, 'Undo the last automatic change')).toBeTruthy()
+  expect(button(el, 'Undo').title).toBe('Undo the last automatic change')
   await done()
 })
 
@@ -356,19 +359,6 @@ test('unpinning an edge lets go of every pinned line on it', async () => {
   const { el, done } = await mount(bridgeWith(calls, () => null, { settings: { workspace: 1, mode: 'propose', pins } }))
   await click(el.querySelector<HTMLButtonElement>('.crew-map-edges .crew-pin')!)
   expect(calls.find(([m, p]) => m === 'PUT' && p.endsWith('/settings'))![2]).toEqual({ unpin: ['build.to.end.when', 'build.to.end.guard'] })
-  await done()
-})
-
-test('Reset arms in the menu and disarms when the menu closes', async () => {
-  const calls: Call[] = []
-  const { el, done } = await mount(bridgeWith(calls))
-  await more(el)
-  await click(item(el, 'Reset to default'))
-  expect(item(el, 'Click again to reset')).toBeTruthy()
-  await more(el)
-  await more(el)
-  expect(item(el, 'Reset to default')).toBeTruthy()
-  expect(calls.some(([m]) => m === 'DELETE')).toBe(false)
   await done()
 })
 

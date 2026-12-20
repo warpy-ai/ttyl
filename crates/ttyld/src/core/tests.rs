@@ -9931,6 +9931,7 @@ fn the_crew_map_editor_checks_saves_and_resets() {
     let path = crew::map_path(&f.core.cfg.data_dir, 1);
     let fresh = f.core.crew_map_file(1).unwrap();
     assert!(!fresh.stored);
+    assert_eq!(fresh.edited_at, None, "the default map has no edit time");
     assert_eq!(fresh.text, crew::DEFAULT_MAP);
     assert_eq!(fresh.error, None);
     assert_eq!(
@@ -9960,12 +9961,15 @@ fn the_crew_map_editor_checks_saves_and_resets() {
 
     let good =
         "stages:\n  build:\n    role: eng\n    to:\n      - stage: end\n        when: done\n";
+    let before = crate::util::now_ms() - 2_000;
     let saved = f.core.save_crew_map(1, good).unwrap();
     assert!(saved.stored);
+    assert!(saved.edited_at.is_some_and(|at| at >= before));
     assert_eq!(saved.error, None);
     assert_eq!(std::fs::read_to_string(&path).unwrap(), good);
     let read = f.core.crew_map_file(1).unwrap();
     assert!(read.stored);
+    assert_eq!(read.edited_at, saved.edited_at);
     assert_eq!(read.stages.len(), 1);
     assert_eq!(read.stages[0].to[0].when.as_deref(), Some("done"));
 
