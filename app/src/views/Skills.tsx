@@ -165,12 +165,7 @@ export function SkillsTab({ bridge }: { bridge: Bridge }) {
           </Card>
         </Section>
       )}
-      <p className="dim">
-        {tx(
-          'Skills and plugins come with instructions mates follow, and plugins can run commands on your Mac. Only add ones you trust. You can also type {command} in the input bar.',
-          { command: <span className="mono">/plugin add …</span> },
-        )}
-      </p>
+      <p className="dim">{t('A plugin goes to every mate in every profile. A plugin with hooks runs commands on your Mac, and ttyl says so before you add it.')}</p>
     </Page>
   )
 }

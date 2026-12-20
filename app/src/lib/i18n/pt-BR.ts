@@ -683,7 +683,7 @@ const ptBR: Record<string, string> = {
   'Nothing added matches “{query}”.': 'Nada adicionado bate com “{query}”.',
   'Added ✓': 'Adicionada ✓',
   '+ Add': '+ Adicionar',
-  'Skills and plugins come with instructions mates follow, and plugins can run commands on your Mac. Only add ones you trust. You can also type {command} in the input bar.': 'Skills e plugins vêm com instruções que os parças seguem, e plugins podem rodar comandos no seu Mac. Só adicione os que você confia. Você também pode digitar {command} na barra.',
+  'A plugin goes to every mate in every profile. A plugin with hooks runs commands on your Mac, and ttyl says so before you add it.': 'Um plugin vai pra todo parça em todo perfil. Um plugin com hooks roda comandos no seu Mac, e o ttyl avisa antes de você adicionar.',
   'Add from {source}': 'Adicionar de {source}',
   'Looking…': 'Procurando…',
   'Look': 'Procurar',
