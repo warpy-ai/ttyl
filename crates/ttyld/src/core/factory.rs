@@ -12,8 +12,8 @@ use std::process::Command;
 use super::*;
 use ttyl_api::api::{
     ActivityDay, ActivityView, CreateRoutine, FactoryView, HandoffView, IssueSource, MateActivity,
-    MergeState, MergeView, PutWorkspace, RepoActivity, RoleView, RouteDecision, RouteState,
-    RouteView, RunView,
+    MateDay, MergeState, MergeView, PutWorkspace, RepoActivity, RoleView, RouteDecision,
+    RouteState, RouteView, RunView,
 };
 
 /// Handoffs allowed in one run before mates must go back to the owner.
@@ -1453,7 +1453,30 @@ impl Core {
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
-        Ok(ActivityView { days, repos, mates })
+        let mut stmt = inner.db.prepare(&format!(
+            "SELECT id, day, COUNT(*) FROM (
+                 SELECT from_id AS id, date(created_at / 1000, 'unixepoch', 'localtime') AS day
+                 FROM handoffs WHERE created_at >= ?1 AND run IN ({runs})
+                 UNION ALL
+                 SELECT mate_id, date(resolved_at / 1000, 'unixepoch', 'localtime')
+                 FROM merges WHERE state = 'merged' AND resolved_at >= ?1 {in_ws}
+             ) GROUP BY id, day ORDER BY id, day"
+        ))?;
+        let mate_days = stmt
+            .query_map([since], |r| {
+                Ok(MateDay {
+                    mate_id: r.get(0)?,
+                    date: r.get(1)?,
+                    count: r.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(ActivityView {
+            days,
+            repos,
+            mates,
+            mate_days,
+        })
     }
 
     /// The newest runs, each with its steps and merge cards. With

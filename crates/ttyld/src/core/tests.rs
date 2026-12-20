@@ -3914,6 +3914,15 @@ fn activity_counts_each_mates_last_seven_days() {
     );
     // The graph's 30 days still hold the older two.
     assert_eq!(act.days.iter().map(|d| d.count).sum::<u32>(), 8);
+    // Each mate's own days cover the same 30, the older two included.
+    let year = |id: &str| -> u32 {
+        act.mate_days
+            .iter()
+            .filter(|d| d.mate_id == id)
+            .map(|d| d.count)
+            .sum()
+    };
+    assert_eq!((year(&eng.id), year(&pm.id), year("router")), (4, 3, 1));
 }
 
 #[tokio::test]
