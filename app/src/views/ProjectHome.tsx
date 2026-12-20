@@ -5,7 +5,7 @@
 // panel open rests on it. Graph and Lanes are Crew's full view (C2) and the
 // run detail (C6); Map is the crew map. Activity is the crew's year, Threads its talks, Board its tasks.
 
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { CrewFull } from '../components/CrewFull.tsx'
 import { CrewMap } from '../components/CrewMap.tsx'
@@ -13,17 +13,20 @@ import { HomeActivity } from '../components/HomeActivity.tsx'
 import { HomeBoard } from '../components/HomeBoard.tsx'
 import { CrewOff, LanesShown, mateAvatar } from '../components/Crew.tsx'
 import { Threads } from '../components/Threads.tsx'
-import { RouterMark } from '../components/TalkIcon.tsx'
-import { InlineComposer, PanelCorner } from './InlineComposer.tsx'
+import { ROUTER_PATH, RouterMark } from '../components/TalkIcon.tsx'
+import { ModelPick } from '../components/ModelPick.tsx'
+import { CAPTAIN, InlineComposer, PanelMic, modelPick, pickModel, useCaptainModel, type LineFoot } from './InlineComposer.tsx'
+import { modelLabel } from '../lib/agents.ts'
+import { EFFORTS, MODES } from '../lib/commands-builtin.ts'
 import { useRouterChat, type RouterChatLine } from '../lib/routerChat.ts'
 import { HOME_TABS, homeTabName, stepTab, type HomeTab } from '../lib/home.ts'
-import { hint, keyIndex, matches } from '../lib/keys.ts'
+import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { runTag, useCrewBoard, useGraphMode, type CrewBoard } from '../lib/crew.ts'
 import type { DaemonState } from '../lib/store.ts'
 import type { WorkspaceView } from '../lib/types.ts'
 import { t, tx } from '../lib/i18n/index.ts'
 
-/** Faces in the header before the rest fold into `+N`. */
+/** Faces in the header, the Captain's first, before the rest fold into `+N`. */
 const FACES = 6
 
 export function ProjectHome({
@@ -121,29 +124,46 @@ export function ProjectHome({
     go(HOME_TABS[i]!)
   }
 
-  const meta: string[] = [
-    ws?.dirs?.[0] ?? ws?.dir ?? t('This Mac'),
-    ...(ws?.worktrees ? [t('Worktrees')] : []),
-    crewOn ? t('Crew on') : t('Crew off'),
+  // Where it runs, the branch its first repository is on, its worktrees, and the crew (H1).
+  const meta: { icon: ReactNode; text: string; title?: string }[] = [
+    { icon: <MetaIcon d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM2 20h20" />, text: t('This Mac'), title: ws?.dirs?.[0] ?? ws?.dir ?? undefined },
+    ...(ws?.branch ? [{ icon: <MetaIcon d="M6 3.5a2 2 0 1 0 0 4 2 2 0 1 0 0-4M18 6.5a2 2 0 1 0 0 4 2 2 0 1 0 0-4M6 7.5v13M18 10.5c0 4-6 3-12 7" />, text: ws.branch }] : []),
+    ...(ws?.worktrees ? [{ icon: <span className="home-meta-box" />, text: t('Worktrees') }] : []),
+    { icon: <MetaIcon d={ROUTER_PATH} />, text: crewOn ? t('Crew on') : t('Crew off') },
   ]
+  const faces = mates.slice(0, crewOn ? FACES - 1 : FACES)
+  const more = mates.length - faces.length
 
   return (
     <div className="project-home" style={style} ref={root} tabIndex={-1} role="region" aria-label={t('Project home')} onKeyDown={onKeyDown}>
       <header className="home-head">
         <div className="home-title">
           <h1>{name}</h1>
-          <div className="home-faces" aria-label={t('{n} mates', { n: mates.length })}>
-            {mates.slice(0, FACES).map((m) => (
-              <button key={m.id} type="button" className="home-face" title={m.name || m.role || m.id} onClick={() => void bridge.openBox(m.id, { focus: true })}>
-                {mateAvatar(m)}
-              </button>
-            ))}
-            {mates.length > FACES && <span className="dim home-more">+{mates.length - FACES}</span>}
+          <div className="home-crew">
+            <div className="home-faces" aria-label={t('{n} mates', { n: mates.length })}>
+              {crewOn && (
+                <button type="button" className="home-face" title={t('Captain')} onClick={() => void bridge.showRouter()}>
+                  <RouterMark size={22} />
+                </button>
+              )}
+              {faces.map((m) => (
+                <button key={m.id} type="button" className="home-face" title={m.name || m.role || m.id} onClick={() => void bridge.openBox(m.id, { focus: true })}>
+                  {mateAvatar(m)}
+                </button>
+              ))}
+            </div>
+            {more > 0 && <span className="dim home-more">+{more}</span>}
+            <button type="button" className="home-menu" aria-label={t('Project settings')} title={t('Project settings')} onClick={() => void bridge.showManage('workspaces', workspace).catch(() => {})}>
+              ···
+            </button>
           </div>
         </div>
-        <div className="home-meta dim">
+        <div className="home-meta">
           {meta.map((m) => (
-            <span key={m}>{m}</span>
+            <span key={m.text} title={m.title}>
+              {m.icon}
+              {m.text}
+            </span>
           ))}
         </div>
         {crewOn && (
@@ -160,13 +180,15 @@ export function ProjectHome({
               root.current?.focus()
             }}
           >
-            <InlineComposer bridge={bridge} captain={{ workspace, busy: chat.busy, say: chat.say }} history={said} focused={asking} placeholder={t('Ask the Captain about {name}, or give the crew work', { name })} />
-            <div className="home-ask-foot">
-              <RouterMark size={16} />
-              <span>{t('Captain')}</span>
-              <kbd className="key">{hint('home-captain')}</kbd>
-              <PanelCorner bridge={bridge} mate={null} returnFocus={() => line()?.focus()} />
-            </div>
+            <kbd className="home-ask-key">{hint('home-captain')}</kbd>
+            <InlineComposer
+              bridge={bridge}
+              captain={{ workspace, busy: chat.busy, say: chat.say }}
+              history={said}
+              focused={asking}
+              placeholder={t('Ask the Captain about {name}, or give the crew work', { name })}
+              foot={(f) => <AskFoot bridge={bridge} line={f} returnFocus={() => line()?.focus()} />}
+            />
           </div>
         )}
         {crewOn && asking && <HomeCaptain lines={chat.lines} busy={chat.busy} error={chat.error} open={() => bridge.showRouter()} />}
@@ -225,6 +247,78 @@ export function ProjectHome({
         )}
       </div>
     </div>
+  )
+}
+
+/** A meta line icon, drawn in the dim ink. */
+function MetaIcon({ d }: { d: string }) {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+      <path d={d} />
+    </svg>
+  )
+}
+
+/**
+ * The Captain line's second row (H1): attach, who it talks to and whether it
+ * asks which mate, the mic, its model at its effort, and send. The chips and
+ * the knob open the model picker until steering (S1) sets them in place.
+ */
+function AskFoot({ bridge, line, returnFocus }: { bridge: Bridge; line: LineFoot; returnFocus(): void }) {
+  const c = useCaptainModel(bridge)
+  const foot = useRef<HTMLDivElement>(null)
+  const pick = () => foot.current?.querySelector<HTMLButtonElement>('.mp-chip')?.click()
+  // The model it runs: the owner's pick, else Auto's. The Captain has no effort of its own, so the model's own.
+  const runs = c.view?.pick ?? c.view?.auto
+  const model = runs ? modelLabel(pickModel(runs)) : t('Fast model · Auto')
+  const effort = EFFORTS.find((e) => e.id === null)!.label
+  const asks = MODES.find((m) => m.id === (c.view?.ask ? 'ask' : 'auto'))!.label
+  return (
+    <div className="home-ask-foot" ref={foot}>
+      <button type="button" className="home-ask-plus" aria-label={t('Attach files')} title={`${t('Attach files')} · ${keyLabel('Mod+U')}`} onMouseDown={(e) => e.preventDefault()} onClick={line.attach}>
+        +
+      </button>
+      <button type="button" className="home-ask-who" title={c.view?.ask ? t('Ask me which mate') : t('Otherwise the project’s lead gets the message.')} onClick={pick}>
+        <RouterMark size={16} />
+        {t('Captain')}
+        <span className="dim">· {asks}</span>
+      </button>
+      <span className="home-ask-end" title={c.error ?? undefined}>
+        <PanelMic bridge={bridge} id={CAPTAIN} />
+        <ModelPick
+          defaultName={t('Fast model · Auto')}
+          agents={c.agents}
+          current={pickModel(c.view?.pick)}
+          forNew={false}
+          mate={null}
+          onOpenChange={c.setOpen}
+          onPick={(m) => c.save(modelPick(m))}
+          onSettings={() => {}}
+          returnFocus={returnFocus}
+          chip={
+            <>
+              {model} <span className="dim">{effort}</span>
+              <EffortKnob />
+            </>
+          }
+        />
+        <button type="button" className={`home-ask-send${line.empty ? '' : ' ready'}`} aria-label={t('Send')} disabled={line.empty} onMouseDown={(e) => e.preventDefault()} onClick={line.send}>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden>
+            <path d="M12 19V5M6 11l6-6 6 6" />
+          </svg>
+        </button>
+      </span>
+    </div>
+  )
+}
+
+/** The effort knob (S1's, at rest): a disc with its four ticks. */
+function EffortKnob() {
+  return (
+    <svg className="home-ask-knob" width="28" height="28" viewBox="-14 -14 28 28" aria-hidden>
+      <circle r="8" fill="currentColor" />
+      <path d="M0 -11V-14M0 11V14M-11 0H-14M11 0H14" stroke="currentColor" strokeWidth="1" />
+    </svg>
   )
 }
 

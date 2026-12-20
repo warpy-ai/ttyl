@@ -367,8 +367,9 @@ export function createDemoBridge(): Shell {
       github: (st?.dirs ?? []).flatMap((r) => (r === '~/code/ttyl' ? ['warpy-ai/ttyl'] : [])),
       team: teamWs.has(n),
       lead: pickedLead(n),
-      // `?crew`: Crew on in the first workspace, so the router panel can show (#683 screenshots).
-      ...(typeof location !== 'undefined' && n === 1 && new URLSearchParams(location.search).has('crew') ? { crew: true } : {}),
+      ...(st?.dirs.length ? { branch: 'main' } : {}),
+      // `?crew`: Crew on in the first workspace, so the router panel can show (#683 screenshots), on worktrees as the home's frames (H1) have it.
+      ...(typeof location !== 'undefined' && n === 1 && new URLSearchParams(location.search).has('crew') ? { crew: true, worktrees: true } : {}),
     }
   }
   /**

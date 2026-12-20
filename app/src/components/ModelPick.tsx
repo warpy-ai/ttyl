@@ -4,7 +4,7 @@
 // intelligence and the mate's effort and permissions. Setting those leaves
 // the list open; picking a model closes it.
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { agentOf, agentView, modelLabel, runningLabel, offeredAgents, say, type AgentView } from '../lib/agents.ts'
 import { EFFORTS, MODES } from '../lib/commands-builtin.ts'
 import { t } from '../lib/i18n/index.ts'
@@ -98,9 +98,12 @@ export function ModelPick({
   onSettings,
   returnFocus,
   defaultName,
+  chip,
 }: {
   /** What the no-model row is called: the router's is Auto. */
   defaultName?: string
+  /** The chip's own face in place of the dot and the name (the Project home's, H1). */
+  chip?: ReactNode
   /** What ttyld lists: every agent, whether this Mac has it, and its models. */
   agents: AgentView[]
   current: string | null
@@ -203,9 +206,13 @@ export function ModelPick({
         title={forNew ? t('Model for the next new mate (/model)') : defaultName ? t('Captain model') : t('Model for this mate (/model). An idle mate restarts on it.')}
         onClick={() => toggle(!open)}
       >
-        <span className="mp-dot" data-family={familyOf(on)} aria-hidden />
-        <span className="mp-name">{shownName}</span>
-        {detail && <span className="mp-detail">{detail}</span>}
+        {chip ?? (
+          <>
+            <span className="mp-dot" data-family={familyOf(on)} aria-hidden />
+            <span className="mp-name">{shownName}</span>
+            {detail && <span className="mp-detail">{detail}</span>}
+          </>
+        )}
       </button>
       {open && (
         <div className="mp-panel" onKeyDown={onKey} style={room ? { maxHeight: room } : undefined}>

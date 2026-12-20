@@ -1105,6 +1105,8 @@ export interface WorkspaceView {
   chat_with?: ChatWith
   /** The first of `dirs`, for older daemons. */
   dir: string | null
+  /** The branch its first repository has checked out; none while detached or with no repository. */
+  branch?: string
   /** The git checkouts among `dirs`. */
   repos: string[]
   /** Folders of repositories, `.code-workspace` files, checkouts with submodules. */

@@ -2700,6 +2700,7 @@ const ptBR: Record<string, string> = {
   'Ask about the crew, or give it work: the answer shows here.': 'Pergunte sobre o Crew, ou dê trabalho a ele: a resposta aparece aqui.',
   'Open the Captain panel': 'Abrir o painel do Capitão',
   'Project views': 'Visões do projeto',
+  'Project settings': 'Ajustes do projeto',
   'Coming next': 'Vem a seguir',
   // The Board tab (components/HomeBoard.tsx, H7).
   'Board view': 'Visão do quadro',
