@@ -1,15 +1,16 @@
-// Each box ends with a quiet line that asks its mate a follow-up, and the
-// model picker sits in the box's bottom-right corner. The workspace's bar
-// is Mod+K (views/Bar.tsx), floating over the boxes when it is up.
+// Each panel ends with a quiet line that asks its mate a follow-up, and the
+// model picker sits in the panel's bottom-right corner. The Captain's panel
+// is a panel like a mate's: the same line and corner, aimed at the Captain.
+// The workspace's bar is Mod+K (views/Bar.tsx), floating over the panels.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import type { MateView } from '../lib/types.ts'
+import type { MateView, RouterPick, RouterView } from '../lib/types.ts'
 import { label } from '../lib/store.ts'
 import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { step, type Recall } from '../lib/history.ts'
 import { TYPE_EVENT, type TypeDetail } from '../lib/typing.ts'
-import { loadAgents, useAgents } from '../lib/agents.ts'
+import { agentOf, loadAgents, routerAgents, useAgents } from '../lib/agents.ts'
 import { ModelPick } from '../components/ModelPick.tsx'
 import { useSlashMenu } from '../components/SlashMenu.tsx'
 import type { DaemonState } from '../lib/store.ts'
@@ -25,6 +26,32 @@ import './inline.css'
 export const sendToMate = (bridge: Pick<Bridge, 'api'>, id: string, text: string, attachments: { path: string }[] = []) =>
   bridge.api('POST', '/v1/messages', { targets: { ids: [id] }, text, via: 'box', ...(attachments.length ? { attachments } : {}) })
 
+/** A pick as a mate's `model` names it: `haiku`, `codex/gpt-5.5`; null is Auto. */
+export const pickModel = (p: RouterPick | null | undefined): string | null => {
+  if (!p) return null
+  if (p.agent === 'claude') return p.model ?? null
+  return p.model ? `${p.agent}/${p.model}` : p.agent
+}
+
+/** The model a pick of `model` saves: null (Auto) clears the router's pick. */
+export const modelPick = (model: string | null): RouterPick | null => {
+  if (!model) return null
+  const a = agentOf(model)
+  return { agent: a.id, model: a.model }
+}
+
+/**
+ * Who a panel's line talks to. A mate's box sends to its mate; the
+ * Captain's panel says it to the Captain (`say` gives false when the call
+ * failed, so the words come back), and its commands are the ones that work
+ * without a mate.
+ */
+export type Captain = { workspace: number; busy: boolean; say(text: string, attachments: { path: string }[]): Promise<boolean> }
+type Aim = { mate: MateView; working: boolean; state?: DaemonState; captain?: never } | { captain: Captain; mate?: never; working?: never; state?: never }
+
+/** The line's id: its mate's, or `router` for the Captain (lib/typing.ts, views/Window.tsx). */
+export const CAPTAIN = 'router'
+
 /** The drafts left in each panel's line, so a remount or a switch of panels keeps text and attachments (as the bar's `switchDraft` does). */
 const drafts = new Map<string, { text: string; attached: Pending[]; notes?: Note[] }>()
 /** Leaves text and files in a mate's draft while its line isn't mounted, ahead of what is there; the line shows them when it mounts. */
@@ -38,18 +65,20 @@ export const forgetDrafts = () => drafts.clear()
 export const stopMate = (bridge: Pick<Bridge, 'api'>, id: string) => bridge.api('POST', `/v1/mates/${id}/stop`)
 
 /**
- * The line pinned to a box's bottom edge (#696): present while the mate
+ * The line pinned to a panel's bottom edge (#696): present while the mate
  * runs too, under the turn's working row (views/Reading.tsx), and it can
  * send to a running mate. A stalled mate, which has no working row, gets
  * the dot and Stop here. Esc in the box stops it too (views/Box.tsx).
  * Attachments (#697) go through lib/attach.ts like the bar's.
  */
-export function InlineComposer({ bridge, mate, working, history = [], focused = false, state }: { bridge: Bridge; mate: MateView; working: boolean; history?: string[]; focused?: boolean; state?: DaemonState }) {
-  const [text, setText] = useState(() => drafts.get(mate.id)?.text ?? '')
+export function InlineComposer({ bridge, mate, working = false, captain, history = [], focused = false, state }: { bridge: Bridge; history?: string[]; focused?: boolean } & Aim) {
+  const id = mate ? mate.id : `${CAPTAIN}:${captain.workspace}`
+  const aim = mate ? mate.id : CAPTAIN
+  const [text, setText] = useState(() => drafts.get(id)?.text ?? '')
   const [error, setError] = useState<string | null>(null)
   const field = useRef<HTMLTextAreaElement>(null)
-  // Files, pastes and drops (lib/useAttach.tsx), shared with the router's line.
-  const attach = useAttach({ bridge, initial: drafts.get(mate.id)?.attached ?? [], panel: '.box', focused, focus: () => field.current?.focus(), onError: setError })
+  // Files, pastes and drops (lib/useAttach.tsx).
+  const attach = useAttach({ bridge, initial: drafts.get(id)?.attached ?? [], panel: mate ? '.box' : '.router-panel', focused, focus: () => field.current?.focus(), onError: setError })
   const { attached, setAttached } = attach
   // ↑ and ↓ walk your earlier prompts to this mate, newest first; back past
   // the newest is the draft you had (lib/history.ts).
@@ -60,31 +89,32 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
   useEffect(() => {
     const onType = (e: Event) => {
       const d = (e as CustomEvent<TypeDetail>).detail
-      if (d?.id !== mate.id) return
+      if (d?.id !== aim) return
       toEnd.current = true
       setText((x) => x + d.text)
     }
     window.addEventListener(TYPE_EVENT, onType)
     return () => window.removeEventListener(TYPE_EVENT, onType)
-  }, [mate.id])
+  }, [aim])
 
   // Quote and Note on text selected in this mate's reply land here, as chips that go with the next message (#787).
-  const [notes, setNotes] = useState<Note[]>(() => drafts.get(mate.id)?.notes ?? [])
+  const [notes, setNotes] = useState<Note[]>(() => drafts.get(id)?.notes ?? [])
   useEffect(() => {
-    const claim = claimQuotes(mate.id)
+    if (!mate) return
+    const claim = claimQuotes(aim)
     const off = bridge.onQuote(({ mateId, text: q, note }) => {
-      if (mateId !== mate.id || !claim.mine()) return
+      if (mateId !== aim || !claim.mine()) return
       setNotes((l) => addNote(l, { mateId, quote: q, note: note ?? '' }))
       requestAnimationFrame(() => field.current?.focus())
     })
     return () => (off(), claim.release())
-  }, [bridge, mate.id])
+  }, [bridge, aim])
 
   // Edit on a queued row (#750): its words go ahead of what you typed, its files join the line.
   useEffect(() => {
     const onEdit = (e: Event) => {
       const d = (e as CustomEvent<EditDetail>).detail
-      if (d?.id !== mate.id) return
+      if (d?.id !== aim) return
       d.taken = true
       toEnd.current = true
       setText((x) => (x.trim() ? `${d.text}\n${x}` : d.text))
@@ -92,20 +122,20 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
     }
     window.addEventListener(EDIT_EVENT, onEdit)
     return () => window.removeEventListener(EDIT_EVENT, onEdit)
-  }, [mate.id])
+  }, [aim])
 
-  // The draft, text and attachments, stays for this mate while you are elsewhere.
+  // The draft, text and attachments, stays for this panel while you are elsewhere.
   useEffect(() => {
-    if (text || attached.length || notes.length) drafts.set(mate.id, { text, attached, notes })
-    else drafts.delete(mate.id)
-  }, [mate.id, text, attached, notes])
+    if (text || attached.length || notes.length) drafts.set(id, { text, attached, notes })
+    else drafts.delete(id)
+  }, [id, text, attached, notes])
 
   // The field grows upward with what you type, to 40% of the panel, then scrolls inside itself.
   useLayoutEffect(() => {
     const el = field.current
     if (!el) return
     el.style.height = 'auto'
-    const room = el.closest('.box')?.clientHeight ?? 0
+    const room = el.closest('.box, .router-panel')?.clientHeight ?? 0
     const cap = room > 0 ? Math.floor(room * 0.4) : Infinity
     el.style.height = `${Math.min(el.scrollHeight, cap)}px`
     el.style.overflowY = el.scrollHeight > cap ? 'auto' : 'hidden'
@@ -117,32 +147,43 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
   }, [text, working])
   useEffect(() => setError(null), [text])
 
-  // `/` opens the same command menu as the bar (#780), acting on this box's mate.
-  const home = mate.workspace ?? 1
+  // `/` opens the same command menu as the bar (#780), acting on this box's mate. The
+  // Captain has no mate to act on: the commands that need one are left out, and /model sets its pick.
+  const home = mate ? (mate.workspace ?? 1) : captain.workspace
   const slash = useSlashMenu(
     text,
     setText,
-    {
-      bridge,
-      state,
-      workspace: home,
-      workspaces: [...new Set([1, home, ...(state?.rosters.keys() ?? [])])].sort((a, b) => a - b),
-      setWorkspace: (n) => bridge.setWorkspace(n),
-      openHosts: () => void bridge.showManage('hosts'),
-      targets: [mate.id],
-      send: (line) => sendToMate(bridge, mate.id, line).then(() => {}),
-      chooseModel: (model) => bridge.api('PATCH', `/v1/mates/${mate.id}`, { model: model ?? '' }).then(() => {}),
-    },
+    mate
+      ? {
+          bridge,
+          state,
+          workspace: home,
+          workspaces: [...new Set([1, home, ...(state?.rosters.keys() ?? [])])].sort((a, b) => a - b),
+          setWorkspace: (n) => bridge.setWorkspace(n),
+          openHosts: () => void bridge.showManage('hosts'),
+          targets: [mate.id],
+          send: (line) => sendToMate(bridge, mate.id, line).then(() => {}),
+          chooseModel: (model) => bridge.api('PATCH', `/v1/mates/${mate.id}`, { model: model ?? '' }).then(() => {}),
+        }
+      : {
+          bridge,
+          targets: [],
+          mateless: true,
+          send: async () => {},
+          chooseModel: (model) => bridge.api('PATCH', '/v1/router', { pick: modelPick(model) }).then(() => {}),
+        },
     setError,
     () => field.current?.focus(),
   )
 
-  const running = mate.status === 'running'
-  const name = mate.name ?? label(mate)
-  const placeholder = running ? t("Add to {name}'s turn", { name }) : t('Ask {name} a follow-up', { name })
+  const running = mate?.status === 'running'
+  const name = mate ? (mate.name ?? label(mate)) : ''
+  const placeholder = !mate ? t('Ask the Captain') : running ? t("Add to {name}'s turn", { name }) : t('Ask {name} a follow-up', { name })
   const send = async () => {
     const body = text.trim()
     if (!body && !attached.length && !notes.length && !attach.busy()) return
+    // The Captain answers one line at a time.
+    if (captain?.busy) return
     if (body.startsWith('/') && !attached.length && (await slash.run(body))) {
       setRecall(null)
       draft.current = ''
@@ -157,13 +198,17 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
     setNotes([])
     setRecall(null)
     draft.current = ''
-    sendToMate(bridge, mate.id, compose(body, sent, []), files.map((a) => ({ path: a.path }))).catch((e) => (setText(body), setAttached(files), setNotes(sent), setError(String((e as Error).message ?? e))))
+    const paths = files.map((a) => ({ path: a.path }))
+    // A failed call gives the words and the files back, so nothing typed is lost.
+    const back = () => (setText((d) => d || body), setAttached((a) => (a.length ? a : files)), setNotes(sent))
+    if (captain) return void captain.say(body, paths).then((ok) => ok || back())
+    sendToMate(bridge, aim, compose(body, sent, []), paths).catch((e) => (back(), setError(String((e as Error).message ?? e))))
   }
 
   return (
     <div
       className={`inline-composer${running ? ' running' : ''}${attach.dropOver ? ' drop-over' : ''}`}
-      data-composer={mate.id}
+      data-composer={aim}
       // In a browser (the demo), files arrive as HTML drops instead.
       {...attach.rootProps}
     >
@@ -173,7 +218,7 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
           <div className="inline-stalled">
             <span className="inline-dot" aria-hidden />
             {t('Working')}
-            <button type="button" className="inline-stop" onClick={() => void stopMate(bridge, mate.id).catch((e) => setError(String((e as Error).message ?? e)))}>
+            <button type="button" className="inline-stop" onClick={() => void stopMate(bridge, aim).catch((e) => setError(String((e as Error).message ?? e)))}>
               {t('Stop')} <span className="dim">· esc</span>
             </button>
           </div>
@@ -247,8 +292,13 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
   )
 }
 
-/** The box's bottom-right corner in Inline: its mate's model, effort and mode. */
-export function ModelCorner({ bridge, mate, returnFocus }: { bridge: Bridge; mate: MateView; returnFocus(): void }) {
+/** A panel's bottom-right corner: its mate's model, effort and mode, or the Captain's model. */
+export function ModelCorner({ bridge, mate, returnFocus }: { bridge: Bridge; mate: MateView | null; returnFocus(): void }) {
+  if (!mate) return <CaptainModel bridge={bridge} returnFocus={returnFocus} />
+  return <MateModel bridge={bridge} mate={mate} returnFocus={returnFocus} />
+}
+
+function MateModel({ bridge, mate, returnFocus }: { bridge: Bridge; mate: MateView; returnFocus(): void }) {
   const agents = useAgents()
   const [open, setOpen] = useState(false)
   useEffect(() => {
@@ -267,6 +317,30 @@ export function ModelCorner({ bridge, mate, returnFocus }: { bridge: Bridge; mat
         onSettings={patch}
         returnFocus={returnFocus}
       />
+    </span>
+  )
+}
+
+/** The Captain's model (`GET/PATCH /v1/router`, Settings › Router): what the owner picked, else Auto's. */
+function CaptainModel({ bridge, returnFocus }: { bridge: Bridge; returnFocus(): void }) {
+  const agents = useAgents()
+  const [view, setView] = useState<RouterView | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    void loadAgents(bridge)
+    bridge.api<RouterView>('GET', '/v1/router').then(setView, (e) => setError(String((e as Error).message ?? e)))
+  }, [bridge])
+  useEffect(() => {
+    if (open) void loadAgents(bridge)
+  }, [open, bridge])
+  const save = (pick: RouterPick | null) => {
+    setError(null)
+    bridge.api<RouterView>('PATCH', '/v1/router', { pick }).then(setView, (e) => setError(String((e as Error).message ?? e)))
+  }
+  return (
+    <span className="model-corner" title={error ?? undefined}>
+      <ModelPick defaultName={t('Fast model · Auto')} agents={routerAgents(agents)} current={pickModel(view?.pick)} forNew={false} mate={null} onOpenChange={setOpen} onPick={(m) => save(modelPick(m))} onSettings={() => {}} returnFocus={returnFocus} />
     </span>
   )
 }

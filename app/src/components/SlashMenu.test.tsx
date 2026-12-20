@@ -1,5 +1,5 @@
 // `/` in a panel's input opens the bar's command menu (#780): in a mate's
-// box (views/InlineComposer.tsx) and in the router's (RouterComposer.tsx).
+// box and in the Captain's panel, both views/InlineComposer.tsx.
 
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
@@ -50,8 +50,8 @@ describe('the slash menu in panel inputs', () => {
       const { InlineComposer } = await import('../views/InlineComposer.tsx')
       act(() => root.render(createElement(InlineComposer, { bridge, mate, working: false })))
     } else {
-      const { RouterComposer } = await import('./RouterComposer.tsx')
-      act(() => root.render(createElement(RouterComposer, { bridge, busy: false, onSay: async () => true })))
+      const { InlineComposer } = await import('../views/InlineComposer.tsx')
+      act(() => root.render(createElement(InlineComposer, { bridge, captain: { workspace: 1, busy: false, say: async () => true } })))
     }
     await act(async () => void (await new Promise((r) => setTimeout(r, 10))))
     const line = document.querySelector<HTMLTextAreaElement>('textarea')!

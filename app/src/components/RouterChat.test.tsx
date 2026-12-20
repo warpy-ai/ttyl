@@ -37,6 +37,13 @@ function type(el: HTMLElement, value: string) {
   act(() => (ta as unknown as Record<string, { onChange: (e: unknown) => void }>)[key].onChange({ target: { value } }))
 }
 
+/** Enter in the panel's line sends, as in a mate's box. */
+const enter = (el: HTMLElement) => {
+  const ta = el.querySelector('textarea')!
+  ta.focus()
+  return ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }))
+}
+
 const texts = (el: HTMLElement) => [...el.querySelectorAll('.router-line .router-text')].map((p) => p.textContent)
 
 test('says a line: shows it at once, then the router answer', async () => {
@@ -52,7 +59,7 @@ test('says a line: shows it at once, then the router answer', async () => {
   const { el, done } = await mount(bridge)
   expect(el.textContent).toContain('Ask the Captain for work')
   type(el, '  where is the dock fix? ')
-  await act(async () => el.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  await act(async () => void enter(el))
   expect(calls.filter((c) => c[0] === 'POST')).toEqual([['POST', '/v1/workspaces/2/router/chat', { text: 'where is the dock fix?' }]])
   expect(texts(el)).toEqual(['where is the dock fix?'])
   expect(el.textContent).toContain('The Captain is thinking…')
@@ -78,7 +85,7 @@ test('a failed call shows the error and gives the words back', async () => {
   } as unknown as Shell
   const { el, done } = await mount(bridge)
   type(el, 'ship it')
-  await act(async () => el.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  await act(async () => void enter(el))
   await tick()
   expect(el.querySelector('.router-error')!.textContent).toBe('workspace 2 has no crew')
   expect(el.querySelector('textarea')!.value).toBe('ship it')
@@ -96,7 +103,7 @@ test('a slow first load does not overwrite a newer answer', async () => {
   } as unknown as Shell
   const { el, done } = await mount(bridge)
   type(el, 'hi')
-  await act(async () => el.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  await act(async () => void enter(el))
   await tick()
   await act(async () => load({ workspace: 2, messages: [{ id: 'o', role: 'router', text: 'older', tasks: [], created_at: 1 }] }))
   await tick()
@@ -165,7 +172,7 @@ test('the owner line ttyld streams while the router thinks shows once', async ()
   } as unknown as Shell
   const { el, done } = await mount(bridge)
   type(el, 'ship it')
-  await act(async () => el.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  await act(async () => void enter(el))
   await act(async () => emit({ type: 'router_chat', workspace: 2, message: { id: 'o', role: 'owner', text: 'ship it', tasks: [], created_at: Date.now() } }))
   expect(texts(el)).toEqual(['ship it'])
   expect(el.textContent).toContain('The Captain is thinking…')
@@ -366,7 +373,7 @@ test('a fanout the CLI settled shows as moved on', async () => {
   await done()
 })
 
-test('the input carries the router model picker: Auto until you pick, a pick saves to /v1/router', async () => {
+test('the corner carries the router model picker: Auto until you pick, a pick saves to /v1/router', async () => {
   const calls: [string, string, unknown][] = []
   const bridge = {
     api: (m: string, p: string, body?: unknown) => {
@@ -377,8 +384,9 @@ test('the input carries the router model picker: Auto until you pick, a pick sav
     },
   } as unknown as Shell
   const { el, done } = await mount(bridge)
-  expect(el.querySelector('.router-compose .router-model')).not.toBeNull()
-  expect(el.querySelector('.router-compose .mp-chip')!.textContent).toContain('haiku')
+  // In the panel's bottom-right corner, where a box keeps its mate's model; not in the line.
+  expect(el.querySelector('.inline-composer .model-corner')).toBeNull()
+  expect(el.querySelector('.router-main > .box-meta .model-corner .mp-chip')!.textContent).toContain('haiku')
   await done()
 })
 

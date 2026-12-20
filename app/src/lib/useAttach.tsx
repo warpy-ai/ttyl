@@ -1,5 +1,5 @@
-// The attachments of a composer line, shared by a mate's box (views/InlineComposer.tsx)
-// and the router's (components/RouterComposer.tsx, #915): the `+` button and Mod+U,
+// The attachments of a panel's line (views/InlineComposer.tsx), a mate's box and
+// the Captain's panel alike (#915): the `+` button and Mod+U,
 // pasted images and files, a long paste as a text file, Finder drops by path (and HTML
 // drops in the demo), snapshots, the chips with thumbnails and the image viewer.
 // What stays with each composer: its draft, and what sending does with the files.

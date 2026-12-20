@@ -27,7 +27,7 @@ import { Card, Field, Page, Row, Switch } from '../components/SettingsKit.tsx'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { keyLabel } from '../lib/keys.ts'
 import { modelLabel } from '../lib/agents.ts'
-import { pickModel } from '../components/RouterComposer.tsx'
+import { pickModel } from './InlineComposer.tsx'
 import { RouterMark } from '../components/TalkIcon.tsx'
 
 interface Draft {
