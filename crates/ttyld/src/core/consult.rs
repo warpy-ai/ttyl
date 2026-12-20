@@ -250,10 +250,8 @@ impl Core {
         if chars > MAX_QUESTION_CHARS {
             return Err(format!("the question is {chars} characters"));
         }
-        let key = want
-            .trim()
-            .trim_start_matches(['@', '#'])
-            .to_ascii_lowercase();
+        let label = want.trim();
+        let key = label.trim_start_matches(['@', '#']);
         let mates = router::seated(inner, n);
         let target = match key.parse::<u32>() {
             Ok(number) => mates.iter().find(|l| l.rec.number == number),
@@ -261,9 +259,8 @@ impl Core {
                 l.rec
                     .name
                     .as_deref()
-                    .map(str::to_ascii_lowercase)
-                    .as_deref()
-                    == Some(&key)
+                    .is_some_and(|name| name.eq_ignore_ascii_case(key))
+                    || l.label().eq_ignore_ascii_case(label)
             }),
         }
         .ok_or_else(|| format!("no mate `{want}` in this workspace's roster"))?;
@@ -546,6 +543,31 @@ mod tests {
         })
         .unwrap()
         .id
+    }
+
+    #[test]
+    fn router_consults_the_lead_by_number_name_or_display_label() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_on(tmp.path(), "");
+        let lead = mate(&core, "lead", 1);
+        mate(&core, "lead", 2);
+        let inner = core.lock();
+        let label = inner.live[&lead].label();
+        assert_eq!(label, "#1 lead");
+
+        for want in ["#1", "lead", &label, " #1 LEAD "] {
+            let (to, target_label, _) = core
+                .prepare_router_consult(&inner, 1, want, "what do you know?")
+                .unwrap_or_else(|err| panic!("{want}: {err}"));
+            assert_eq!(to, lead);
+            assert_eq!(target_label, label);
+        }
+
+        for (workspace, want) in [(1, "#2 lead"), (1, "#1 wrong"), (2, &label)] {
+            assert!(core
+                .prepare_router_consult(&inner, workspace, want, "what do you know?")
+                .is_err());
+        }
     }
 
     /// Connects a fake channel for `id`: its connection and what it gets.
