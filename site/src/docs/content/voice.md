@@ -50,10 +50,9 @@ It's a hint, not a filter: anything else you say still comes through.
 
 | Mode | What is read aloud |
 | --- | --- |
-| Off | Nothing on its own. `▶` on a reply still reads it. |
-| When I talk (default) | Replies to something you *said*, up to about 400 characters. Typed messages get quiet replies. |
-| Short | A sentence or two of every reply. Routines stay quiet. |
-| Everything | Every reply, routines included, up to about a minute. |
+| Never | Nothing on its own. `▶` on a reply still reads it. |
+| In a call (default) | While a call is on, the replies of its mates, up to about 400 characters. Routines stay quiet. |
+| Always | Every reply, routines included, up to about a minute. |
 
 - Code blocks and tables become "The code is in the box."; links read their words.
 - With several mates open, the name comes first: "research says: …". One voice at a time.

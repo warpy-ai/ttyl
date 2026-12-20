@@ -25,7 +25,7 @@ Abra os ajustes com `/settings [aba]`, [[⌘K]] e o nome de uma aba, ou pelo men
 | Mostrar a janela | [[⌥Space]] |
 | Modo de voz | Desligado |
 | Segurar para falar | [[⌃⌥Space]] (segurando) |
-| Ler respostas em voz alta | Quando eu falar |
+| Ler respostas em voz alta | Numa chamada |
 | Vozes | Vozes do Mac, uma diferente por parça |
 | Notificações | Ligadas, menos quando a janela está visível |
 | Máximo de parças abertos | 9 (ajudantes não contam) |

@@ -72,7 +72,7 @@ Workspaces…  Team stand-up
 Skills…  Routines…  Profiles…  Apps…  Phone…
 Reopen ›                     mates archived in the last 30 days
 Voice: Off ›                 Off · Push to talk (hold ⌃⌥Space) · Open mic ⌥⌘V
-Speak replies ›              Off · When I talk · Short · Every reply · Stop speaking
+Speak replies ›              Never · In a call · Always · Stop speaking
 Voices and notifications…
 Setup…  About ttyl
 Quit ttyl                    ⌘Q
