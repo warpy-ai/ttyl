@@ -300,7 +300,7 @@ function ImportTheme({ look: { a, set } }: { look: Look }) {
         <Row
           className="look-import"
           title={t('Import a theme file')}
-          hint={t('Ghostty and iTerm colour files, or a ttyl theme in JSON. ttyl files it under Dark or Light by its background, next to the built-in themes.')}
+          hint={t('Ghostty and iTerm files bring their cursor, cursor text, selection and all 16 colours, and a ttyl theme in JSON brings all it sets. ttyl files it under Dark or Light by its background, next to the built-in themes.')}
         >
           <button type="button" className="btn" onClick={() => input.current?.click()}>
             {t('Import…')}
