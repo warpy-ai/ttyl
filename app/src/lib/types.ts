@@ -750,6 +750,8 @@ export interface RoleView {
 export interface ActivityView {
   days: { date: string; count: number }[]
   repos: { repo: string; merged: number }[]
+  /** Each mate's handoffs sent plus pull requests merged over the last 7 days, most first; `router` is the router. Older ttyld builds leave it out. */
+  mates?: { mate_id: string; count: number }[]
 }
 
 /** A workspace's coding team. */

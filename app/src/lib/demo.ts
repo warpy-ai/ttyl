@@ -992,19 +992,21 @@ export function createDemoBridge(): Shell {
   const modes = new Map<string, ProfileMode>([['code', 'api_key'], ['codex', 'codex']])
   /** Profiles whose Console key was saved in Settings → Profiles (ttyld keeps it in the Keychain). */
   const savedKeys = new Set<string>(['code'])
-  // Six months of made-up team activity, quieter at weekends.
-  const activityView = (): ActivityView => {
+  // A year of made-up team activity, quieter at weekends, and workspace n's last 7 days by mate.
+  const activityView = (n: number): ActivityView => {
     const days: ActivityView['days'] = []
     const today = new Date()
-    for (let back = 182; back >= 0; back--) {
+    for (let back = 364; back >= 0; back--) {
       const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - back)
       const weekend = d.getDay() === 0 || d.getDay() === 6
       const seed = Math.sin(back * 12.9898) * 43758.5453
       const r = seed - Math.floor(seed)
-      const count = back > 150 ? 0 : weekend ? (r > 0.8 ? 1 : 0) : r < 0.3 ? 0 : Math.floor(r * 8)
+      const count = back > 330 ? 0 : weekend ? (r > 0.8 ? 1 : 0) : r < 0.3 ? 0 : Math.floor(r * 8)
       if (count) days.push({ date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, count })
     }
-    return { days, repos: [{ repo: REPO, merged: 41 }, { repo: 'acme/api', merged: 17 }, { repo: 'acme/docs', merged: 6 }] }
+    const roster = [...mates.values()].filter((c) => !c.parent && inRoster(c, n)).sort((a, b) => a.number - b.number)
+    const byMate = [...roster.slice(0, 5).map((c, i) => ({ mate_id: c.id, count: [29, 23, 21, 14, 9][i]! })), { mate_id: 'router', count: 6 }]
+    return { days, repos: [{ repo: REPO, merged: 41 }, { repo: 'acme/api', merged: 17 }, { repo: 'acme/docs', merged: 6 }], mates: byMate.sort((a, b) => b.count - a.count) }
   }
   const factoryView = (n: number): FactoryView => {
     const issues = teamIssues.get(n) ?? 'linear'
@@ -2666,7 +2668,7 @@ export function createDemoBridge(): Shell {
       }
       return { ...m } as T
     }
-    if (res === 'factory' && rid === 'activity') return activityView() as T
+    if (res === 'factory' && rid === 'activity') return activityView(Number(new URLSearchParams(path.split('?')[1] ?? '').get('workspace')) || 1) as T
     if (res === 'approvals' && !rid) return [...approvals.values()] as T
     if (res === 'approvals' && rid) {
       const a = approvals.get(rid) ?? fail('that approval is no longer pending')!
