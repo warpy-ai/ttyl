@@ -5,7 +5,7 @@
 // Lanes are Crew's full view (C2) and the run detail (C6); Map is the crew
 // map. Activity is the crew's year, Threads its talks, Board its tasks.
 
-import { useEffect, useRef, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { CrewFull } from '../components/CrewFull.tsx'
 import { CrewMap } from '../components/CrewMap.tsx'
@@ -54,7 +54,13 @@ export function ProjectHome({
   const crewOn = !!ws?.crew
   const mates = state.mates.filter((m) => (m.workspace ?? 1) === workspace && m.id !== ws?.retired_lead).sort((a, b) => a.number - b.number)
   const { board } = useCrewBoard(bridge, workspace, tab === 'map')
-  const go = (to: HomeTab) => void bridge.showCrew(null, to)
+  // The map editor's draft (C9): it takes the tab's width, and leaving it unsaved asks first.
+  const [mapEditing, setMapEditing] = useState(false)
+  const mapDirty = useRef(false)
+  const go = (to: HomeTab) => {
+    if (to !== tab && mapDirty.current && !window.confirm(t('Discard your changes to the crew map?'))) return
+    void bridge.showCrew(null, to)
+  }
   const close = () => void bridge.hideCrew().then(() => bridge.focusBar())
 
   // ⌃Tab steps the tabs wherever the keyboard is; Esc leaves a run, then the home. A field keeps its Esc.
@@ -140,6 +146,7 @@ export function ProjectHome({
               {homeTabName(v)}
             </button>
           ))}
+          {tab === 'map' && <span className="home-tabs-note dim">{t('Who works each stage, and where work goes next')}</span>}
         </nav>
       </header>
       <div className="home-body">
@@ -152,8 +159,8 @@ export function ProjectHome({
         ) : tab === 'map' && !crewOn ? (
           <CrewOff bridge={bridge} workspace={workspace} on={() => {}} />
         ) : tab === 'map' ? (
-          <div className="home-map">
-            <CrewMap bridge={bridge} workspace={workspace} board={board} mates={mates} />
+          <div className={`home-map${mapEditing ? ' editing' : ''}`}>
+            <CrewMap bridge={bridge} workspace={workspace} board={board} mates={mates} onEditing={setMapEditing} onDirty={(d) => (mapDirty.current = d)} />
           </div>
         ) : (
           <HomeBoard bridge={bridge} state={state} workspace={workspace} crewOn={crewOn} />

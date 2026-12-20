@@ -11,8 +11,6 @@
 import { useEffect, useState } from 'react'
 import { FolderOpen } from 'lucide-react'
 import type { Bridge, WorkspaceSection } from '../lib/bridge.ts'
-import { useCrewBoard } from '../lib/crew.ts'
-import { CrewMap } from '../components/CrewMap.tsx'
 import { cleanupLine, keptIn, shortPath } from '../lib/cleanup.ts'
 import { label } from '../lib/store.ts'
 import { useRoutines } from '../lib/routines.ts'
@@ -112,10 +110,6 @@ export function WorkspaceSettings({
   /** The routine form, open in place of the workspace's, for `mate` if set. */
   const [composing, setComposing] = useState<{ mate?: string } | null>(null)
   const [tab, setTab] = useState<WorkspaceSection>(section?.name ?? 'general')
-  /** The crew map editor is open (C9): it takes the page's width and puts Discard and Save by the title. */
-  const [mapEditing, setMapEditing] = useState(false)
-  const [mapDirty, setMapDirty] = useState(false)
-  const [slot, setSlot] = useState<HTMLElement | null>(null)
   const [crewBusy, setCrewBusy] = useState(false)
   const [crewError, setCrewError] = useState<string | null>(null)
   const routines = useRoutines(bridge) ?? []
@@ -251,7 +245,6 @@ export function WorkspaceSettings({
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch })
   // The tab stays as you browse workspaces; a new one has only its form.
   const shown: WorkspaceSection = current ? tab : 'general'
-  const editingMap = mapEditing && !!current && !composing && shown === 'crew'
   const crewOn = !!current?.crew
   const turnCrew = async (crew: boolean) => {
     setCrewBusy(true)
@@ -268,15 +261,10 @@ export function WorkspaceSettings({
   const hinted = (text: string, hint: string) => <span title={hint}>{text}</span>
   return (
     <Page
-      title={
-        <>
-          {t('Workspaces')}
-          {editingMap && <span className="dim set-head-sub">{current?.name ?? t('Workspace {n}', { n: workspace })}</span>}
-        </>
-      }
-      actions={editingMap ? <span className="set-head-slot" ref={setSlot} /> : head}
+      title={t('Workspaces')}
+      actions={head}
     >
-      <div className={`set-ws${editingMap ? ' editing' : ''}`}>
+      <div className="set-ws">
         <Card className="set-ws-list">
           {tabs.map((n) => {
             const w = list.find((x) => x.n === n)
@@ -288,20 +276,17 @@ export function WorkspaceSettings({
             )
           })}
         </Card>
-        <div className={`set-ws-main${current && !composing && shown === 'crew' && !editingMap ? ' set-card' : ''}`}>
+        <div className={`set-ws-main${current && !composing && shown === 'crew' ? ' set-card' : ''}`}>
           {current && !composing && (
             <div className="set-ws-tabrow">
               <div className="seg set-ws-tabs" role="tablist" aria-label={t('Workspace settings')}>
                 {(['general', 'crew', 'routines'] as const).map((k) => (
-                  <button key={k} type="button" role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => {
-                      if (k !== shown && mapDirty && editingMap && !window.confirm(t('Discard your changes to the crew map?'))) return
-                      setTab(k)
-                    }}>
+                  <button key={k} type="button" role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => setTab(k)}>
                     {k === 'general' ? t('General') : k === 'crew' ? t('Crew map') : t('Routines')}
                   </button>
                 ))}
               </div>
-              {shown === 'crew' && !editingMap && (
+              {shown === 'crew' && (
                 <span className="set-ws-crewsw">
                   <Switch on={crewOn} disabled={crewBusy} onChange={(v) => void turnCrew(v)} label={t('Crew on')} />
                   <span>{t('Crew on')}</span>
@@ -312,7 +297,7 @@ export function WorkspaceSettings({
           {current && !composing && shown === 'routines' ? (
             <WorkspaceRoutines bridge={bridge} mates={mates} workspaces={list} workspace={workspace} />
           ) : current && !composing && shown === 'crew' ? (
-            <CrewSection bridge={bridge} workspace={current} mates={mates} error={crewError} slot={slot} onEditing={setMapEditing} onDirty={setMapDirty} />
+            <CrewSection bridge={bridge} workspace={current} error={crewError} />
           ) : composing && current ? (
             <RoutineForm card bridge={bridge} mates={mates} workspaces={list} workspace={workspace} routine={null} from={composing} onDone={() => setComposing(null)} />
           ) : (
@@ -459,15 +444,25 @@ export function WorkspaceSettings({
   )
 }
 
-/** The Crew map tab (C8): its map with live counts, or its editor (C9). Crew on or off is the tab row's switch. */
-function CrewSection({ bridge, workspace, mates, error, slot, onEditing, onDirty }: { bridge: Bridge; workspace: WorkspaceView; mates: MateView[]; error: string | null; slot: HTMLElement | null; onEditing(on: boolean): void; onDirty(dirty: boolean): void }) {
-  const on = !!workspace.crew
-  const { board } = useCrewBoard(bridge, workspace.n, on)
+/**
+ * The Crew map tab: Crew's switch sits in the tab row, and the map itself
+ * lives in the Project home's Map tab (H8), which this opens.
+ */
+function CrewSection({ bridge, workspace, error }: { bridge: Bridge; workspace: WorkspaceView; error: string | null }) {
+  const open = async () => {
+    await bridge.setWorkspace(workspace.n)
+    await bridge.showCrew(null, 'map')
+    await bridge.hideManage()
+  }
   return (
     <div className="crew-map-card">
-      {!on && <p className="dim">{t('Crew is off here: mates take work from you and each other, not from this map.')}</p>}
+      <p className="dim">
+        {workspace.crew ? t('The crew map lives in the Project home, beside the Graph and Lanes it drives.') : t('Crew is off here: mates take work from you and each other, not from this map.')}
+      </p>
       {error && <p className="set-error">{error}</p>}
-      <CrewMap bridge={bridge} workspace={workspace.n} board={on ? board : null} mates={mates} slot={slot} onEditing={onEditing} onDirty={onDirty} />
+      <button type="button" className="btn crew-map-open" onClick={() => void open().catch(() => {})}>
+        {t('Open the crew map')}
+      </button>
     </div>
   )
 }
