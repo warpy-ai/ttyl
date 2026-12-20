@@ -3924,27 +3924,33 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 
 /* The Router only rail (components/CrewRail.tsx, brief #644 R2): Talking
    now, the mates, the stage counts. Signals only on the dots. */
-.crew-rail { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 12px 8px; border-radius: inherit; background: var(--p-card); color: var(--body); font-size: 13px; overflow: hidden auto; }
-.crew-rail-head { display: flex; align-items: baseline; gap: 8px; padding: 0 8px; }
-.crew-rail-head b { color: var(--text); font-weight: 600; font-size: 14px; }
+.crew-rail { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 14px 8px 12px; border-radius: inherit; background: var(--p-card); color: var(--body); font-size: 13px; overflow: hidden auto; }
+.crew-rail-head { display: flex; align-items: baseline; gap: 8px; padding: 0 10px; }
+.crew-rail-head b { color: var(--text); font-weight: 600; font-size: 13px; }
 .crew-rail-head .dim { font-size: 12px; }
 .crew-rail-full { margin-left: auto; align-self: center; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 6px; background: none; color: var(--text-dim); cursor: pointer; }
 .crew-rail-full:hover { background: var(--fill-soft); color: var(--text); }
-.crew-rail-sec h3 { margin: 0 8px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+.crew-rail-sec h3 { margin: 0 10px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
 .crew-rail-sec ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .crew-rail-quiet { margin: 0 8px; font-size: 12px; }
-.crew-rail-talk li { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px; background: var(--fill-soft); }
-.crew-rail-talk .mate-tile { --tile: 16px; }
-.crew-rail-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+/* R2: a talk is a 30px row: the Captain's mark, the kind, an arrow, the mate it talks to. */
+.crew-rail-talk li { display: flex; align-items: center; gap: 7px; height: 30px; box-sizing: border-box; padding: 0 10px; border-radius: 8px; background: var(--p-raised); }
+.crew-rail-talk .mate-tile { --size: 16px; }
+.crew-rail-talk .talk-arrow { flex: none; }
+.crew-rail-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--body); }
 .crew-rail-talk .mono { font-size: 11px; }
-.crew-rail-mate { width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.crew-rail-mate { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .crew-rail-mate:hover { background: var(--fill-soft); }
 .crew-rail-mate.on { background: var(--p-active, var(--fill)); }
 .crew-rail-mate:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px var(--accent); }
 .crew-rail-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .crew-rail-name, .crew-rail-state { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crew-rail-name b { color: var(--text); font-weight: 600; }
-.crew-rail-name .dim, .crew-rail-state { font-size: 12px; }
+.crew-rail-mate .mate-tile { --size: 24px; }
+.crew-rail-who { line-height: 17px; }
+.crew-rail-mates ul { gap: 2px; }
+.crew-rail-name .dim { font-size: 11px; }
+.crew-rail-state { font-size: 12px; color: var(--body); }
 .crew-rail-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
 .crew-rail-dot.working { background: var(--working); }
 .crew-rail-dot.ask { box-shadow: inset 0 0 0 1.5px var(--ask); }

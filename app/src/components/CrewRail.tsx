@@ -16,7 +16,7 @@ import { shortLabel, talkingNow, useLiveTalks } from '../lib/talks.ts'
 import { label } from '../lib/store.ts'
 import type { LiveTalk, MateView } from '../lib/types.ts'
 import { t, tn } from '../lib/i18n/index.ts'
-import { RouterMark, TalkIcon } from './TalkIcon.tsx'
+import { RouterMark, TalkIcon, talkArrow } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
 
 export const RAIL_W = 280
@@ -120,8 +120,13 @@ export function CrewRail({ bridge, workspace, mates, peek, onPeek }: { bridge: B
               const m = x.mate ? byId.get(x.mate) : undefined
               return (
                 <li key={x.id} title={x.words}>
-                  {x.router && <RouterMark size={14} />}
+                  {x.router && <RouterMark size={16} />}
                   <TalkIcon kind={x.kind} state="live" size={14} />
+                  {m && (
+                    <span className="talk-arrow" aria-hidden>
+                      {talkArrow('out')}
+                    </span>
+                  )}
                   {m ? <Tile mate={m} emoji={false} /> : null}
                   <span className="crew-rail-what">{x.words}</span>
                   <span className="mono dim">{ago(now - x.at)}</span>
@@ -170,7 +175,7 @@ export function CrewRail({ bridge, workspace, mates, peek, onPeek }: { bridge: B
                         </span>
                       )}
                     </span>
-                    <span className="crew-rail-state dim">{waits && st.signal === 'idle' ? t('Idle · {n} waiting', { n: waits }) : words}</span>
+                    <span className="crew-rail-state">{waits && st.signal === 'idle' ? t('Idle · {n} waiting', { n: waits }) : words}</span>
                   </span>
                   {talk && <TalkIcon kind={talk.kind === 'handoff' ? 'delegate' : 'consult'} state="live" size={14} />}
                   {!talk && signal !== 'idle' && <i className={`crew-rail-dot ${signal}`} aria-hidden />}
