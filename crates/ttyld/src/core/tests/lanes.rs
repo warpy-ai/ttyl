@@ -1,6 +1,7 @@
 //! A mate's extra workers, one per running session (core/lanes.rs, #583).
 
 use super::*;
+use crate::core::{crew_claims::bind_session, crew_queue::claim};
 use crate::engine::{Engine, LaunchSpec};
 
 /// Records each worker by the key it is started and stopped under.
@@ -330,11 +331,11 @@ async fn live_claim_gets_the_slot_of_its_leased_git_worktree() {
                 [&mate.id],
             )
             .unwrap();
-        crew_queue::claim(&inner, &mate.id, &delivery, "implement", "default", None);
+        claim(&inner, &mate.id, &delivery, "implement", "default", None);
         let message = core
             .receive_handoff(&mut inner, &delivery, &mate.id, None, Some("implement"))
             .unwrap();
-        crew_claims::bind_session(&inner.db, &mate.id, &delivery.run);
+        bind_session(&inner.db, &mate.id, &delivery.run);
         message.session.unwrap()
     };
     set_state(&core, &session, "active");
