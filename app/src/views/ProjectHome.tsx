@@ -11,6 +11,7 @@ import { CrewFull } from '../components/CrewFull.tsx'
 import { CrewMap } from '../components/CrewMap.tsx'
 import { HomeActivity } from '../components/HomeActivity.tsx'
 import { HomeBoard } from '../components/HomeBoard.tsx'
+import { KeysSheet } from '../components/KeysSheet.tsx'
 import { CrewOff, LanesShown, mateAvatar } from '../components/Crew.tsx'
 import { Threads } from '../components/Threads.tsx'
 import { ROUTER_PATH, RouterMark } from '../components/TalkIcon.tsx'
@@ -73,18 +74,21 @@ export function ProjectHome({
     void bridge.showCrew(null, to)
   }
   const close = () => void bridge.hideCrew().then(() => bridge.focusBar())
+  // The keys sheet (H9), over the home: while it is up the home's keys are its.
+  const [keys, setKeys] = useState(false)
+  const shut = covered || keys
 
   // ⌃Tab steps the tabs wherever the keyboard is; Esc leaves a run, then the home. A field keeps its Esc.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || covered) return
+      if (e.defaultPrevented || shut) return
       if (matches(e, 'home-tab-step')) {
         e.preventDefault()
         go(stepTab(tab, keyIndex(e, 'home-tab-step') === 0 ? 1 : -1))
         return
       }
       // A resting home keeps no Esc of its own, but a run's detail goes back to the graph.
-      if (e.key !== 'Escape' || (resting && !run)) return
+      if (!matches(e, 'home-back') || (resting && !run)) return
       if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]')) return
       e.preventDefault()
       if (run) void bridge.showCrew(null)
@@ -92,7 +96,7 @@ export function ProjectHome({
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
-  }, [tab, run, resting, covered])
+  }, [tab, run, resting, shut])
   useEffect(() => void (resting || root.current?.focus()), [])
 
   // The Captain, inline above the tabs (H3, H4): its chat, said from the shared panel line, answered here.
@@ -102,7 +106,7 @@ export function ProjectHome({
   // From its own line Mod+K opens the palette; a box, the Captain's panel and the palette keep theirs.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (!matches(e, 'home-captain') || covered || !crewOn) return
+      if (!matches(e, 'home-captain') || shut || !crewOn) return
       const at = document.activeElement
       if (at?.closest?.('[data-box], .router-panel, .palette-field')) return
       e.preventDefault()
@@ -112,16 +116,30 @@ export function ProjectHome({
     }
     window.addEventListener('keydown', on, true)
     return () => window.removeEventListener('keydown', on, true)
-  }, [covered, crewOn])
+  }, [shut, crewOn])
   const said = chat.lines ? [...new Set(chat.lines.filter((l) => l.role === 'owner').map((l) => l.text).reverse())].slice(0, 50) : []
 
   // ⌥1–6 while the home has the keyboard: the bar's ⌥digit answers a question, so the home takes it only here (D2).
+  // ? opens the keys sheet; the arrows, J and K walk the tab's list and Enter opens the row (H9).
   const onKeyDown = (e: ReactKeyboardEvent) => {
-    if ((e.target as HTMLElement).closest('input, textarea, select')) return
-    const i = keyIndex(e.nativeEvent, 'home-tab')
-    if (i < 0) return
+    if (keys || (e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return
+    const n = e.nativeEvent
+    const i = keyIndex(n, 'home-tab')
+    const step = keyIndex(n, 'home-move')
+    if (i >= 0) go(HOME_TABS[i]!)
+    else if (matches(n, 'keys-sheet')) setKeys(true)
+    else if (step >= 0) moveRow(root.current, step % 2 ? 1 : -1)
+    else if (!(matches(n, 'home-open') && openRow())) return
     e.preventDefault()
-    go(HOME_TABS[i]!)
+  }
+  // Enter on a row: a run in the strip opens its detail (C6), any other row does what its click does.
+  const openRow = () => {
+    const row = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-row]')
+    if (!row || !root.current?.contains(row)) return false
+    // The detail takes the strip's place, so the keyboard goes back to the home for its Esc and list keys.
+    if (row.dataset.run) void bridge.showCrew(row.dataset.run).then(() => root.current?.focus())
+    else row.click()
+    return true
   }
 
   // Where it runs, the branch its first repository is on, its worktrees, and the crew (H1).
@@ -229,6 +247,7 @@ export function ProjectHome({
           {tab === 'map' && <span className="home-tabs-note dim">{t('Who works each stage, and where work goes next')}</span>}
         </nav>
       </header>
+      {keys && <KeysSheet close={() => (setKeys(false), root.current?.focus())} />}
       <div className="home-body">
         {tab === 'activity' ? (
           <HomeActivity bridge={bridge} state={state} workspace={workspace} />
@@ -373,4 +392,18 @@ function RunCrumb({ bridge, workspace, run }: { bridge: Bridge; workspace: numbe
     return () => void (live = false)
   }, [bridge, workspace, run])
   return <span className="home-tabs-note home-run-crumb dim">{tx('{tab} › {run} · esc back', { tab: homeTabName('graph'), run: <span className="ink">{tag}</span> })}</span>
+}
+
+/**
+ * The list keys (H9): the next or the previous row of the tab's list, with
+ * the keyboard on it. A row marked `data-row="pick"` (a run in the strip) is
+ * picked as the keyboard lands on it, as a click would.
+ */
+function moveRow(home: HTMLElement | null, by: 1 | -1) {
+  const rows = [...(home?.querySelectorAll<HTMLElement>('.home-body [data-row]') ?? [])]
+  if (!rows.length) return
+  const at = rows.findIndex((r) => r.contains(document.activeElement))
+  const next = rows[at < 0 ? (by > 0 ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, at + by))]!
+  next.focus()
+  if (next.dataset.row === 'pick') next.click()
 }

@@ -79,7 +79,7 @@ import { label, type DaemonState } from '../lib/store.ts'
 import type { FeedItem, MateView, RouterView } from '../lib/types.ts'
 import { tintVar } from '../lib/glyphs.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
-import { hint } from '../lib/keys.ts'
+import { hint, keyIndex, matches } from '../lib/keys.ts'
 
 const two = (n: number) => String(n).padStart(2, '0')
 
@@ -1612,16 +1612,27 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
   // What moved along the graph's lines, and the mates waiting on you.
   const flows = board?.crew ? crewFlows(events, board) : []
   const asking = (state.approvals ?? []).map((a) => a.mate_id)
-  const home = hint('project-view')
+  const home = hint('drawer-home')
   const retry = () => (retryEvents(), retryBoard())
   const down = view === 'graph' ? boardError : error
   const problems = view === 'graph' ? mapProblems(board) : []
+  const toHome = () => void (view === 'graph' || view === 'lanes' ? bridge.showCrew(null, view) : bridge.showCrew()).catch(() => {})
+  // With the keyboard in the drawer, ⌥1–4 switch its views and Mod+P opens this view on the home (H9).
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return
+    const i = keyIndex(e.nativeEvent, 'drawer-view')
+    if (i >= 0) setView(CREW_VIEWS[i]!)
+    else if (matches(e.nativeEvent, 'drawer-home')) toHome()
+    else return
+    e.preventDefault()
+    e.stopPropagation()
+  }
   return (
-    <div className="side-crew">
+    <div className="side-crew" onKeyDown={onKeyDown}>
       <div className="crew-head">
         <div className="crew-seg" role="tablist" aria-label={t('Crew views')}>
           {CREW_VIEWS.map((v) => (
-            <button key={v} role="tab" aria-selected={v === view} className={v === view ? 'on' : ''} onClick={() => setView(v)}>
+            <button key={v} role="tab" aria-selected={v === view} className={v === view ? 'on' : ''} title={hint('drawer-view', CREW_VIEWS.indexOf(v))} onClick={() => setView(v)}>
               {viewName(v)}
             </button>
           ))}
@@ -1636,7 +1647,7 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
           className="crew-expand"
           aria-label={home ? t('Open on the project home, {key}', { key: home }) : t('Open on the project home')}
           title={t('Open on the project home')}
-          onClick={() => void (view === 'graph' || view === 'lanes' ? bridge.showCrew(null, view) : bridge.showCrew()).catch(() => {})}
+          onClick={toHome}
         >
           <svg aria-hidden width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
             <path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />

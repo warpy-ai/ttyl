@@ -66,7 +66,7 @@ export function Threads({ bridge, state, workspace }: { bridge: Bridge; state: D
               {threadGroupName(g)} <span className="dim">{rows.length}</span>
             </h3>
             {shown.map((th) => (
-              <button key={th.id} type="button" className="thread-row" onClick={() => void open(th)}>
+              <button key={th.id} type="button" className="thread-row" data-row onClick={() => void open(th)}>
                 <span className="thread-face">{th.mate && <Tile mate={th.mate} n={workspace} emoji={false} host={hostTag(hosts, th.mate)} />}</span>
                 <span className="thread-text">
                   <span className="thread-title">{th.title}</span>
