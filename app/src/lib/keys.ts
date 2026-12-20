@@ -9,6 +9,7 @@
 // other file spells ⌘ or reads `metaKey`.
 
 import { t } from './i18n/index.ts'
+import { HOME_TABS, homeTabName } from './home.ts'
 
 /** The desktop ttyl runs on. */
 export type Platform = 'mac' | 'linux' | 'windows'
@@ -75,6 +76,7 @@ export const SCOPES = {
   'sheet:setup': { parent: 'window', where: 'Setup' },
   'sheet:project': { parent: 'window', where: 'The project view' },
   home: { parent: 'window', where: 'The Project home' },
+  'sheet:keys': { parent: 'window', where: 'The keys sheet' },
   drawer: { parent: 'box', where: 'A Crew drawer, with the keyboard in it' },
 } as const satisfies Record<string, { parent: string | null; where: string }>
 
@@ -197,6 +199,8 @@ export const KEYS = [
   { id: 'home-move', scope: 'home', keys: ['↑', '↓', 'K', 'J'], label: 'Move through the tab’s list: Threads’ rows, Activity’s mates, the Board’s tasks, the runs under Graph and Lanes' },
   { id: 'home-open', scope: 'home', keys: ['Enter'], label: 'Open the row: a thread or a mate in its box, a run in its detail' },
   { id: 'home-back', scope: 'home', keys: ['Esc'], label: 'From a run’s detail, back to its tab; else close the Project home' },
+  { id: 'keys-sheet', scope: 'home', keys: ['?'], label: 'The keys sheet, outside a text field' },
+  { id: 'keys-close', scope: 'sheet:keys', keys: ['Esc', '?'], label: 'Close the keys sheet' },
   { id: 'drawer-view', scope: 'drawer', keys: ['Alt+1', 'Alt+2', 'Alt+3', 'Alt+4'], shadows: 'box-option', label: 'Go to that view of the drawer: Graph, Lanes, Stream, Feed' },
   { id: 'drawer-home', scope: 'drawer', keys: ['Mod+P'], shadows: 'project-view', label: 'The drawer’s view on the Project home' },
   { id: 'project-column', scope: 'sheet:project', keys: ['Tab', 'Shift+Tab'], label: 'The next or the previous column' },
@@ -294,9 +298,13 @@ export type KeyPress = Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'altKey'
   getModifierState?(key: string): boolean
 }
 
+const symbolAlone = (c: Chord) => !c.mod && !c.ctrl && !c.alt && !c.shift && c.key !== undefined && c.key.length === 1 && c.key !== ' '
+
 function pressed(e: KeyPress, c: Chord): boolean {
   const h = held(c)
-  if (e.metaKey !== h.meta || e.ctrlKey !== h.ctrl || e.altKey !== c.alt || e.shiftKey !== c.shift) return false
+  // A symbol alone, like ?, is the character typed, whatever Shift the layout needs for it.
+  const shift = symbolAlone(c) ? e.shiftKey : c.shift
+  if (e.metaKey !== h.meta || e.ctrlKey !== h.ctrl || e.altKey !== c.alt || e.shiftKey !== shift) return false
   // On Windows AltGr holds Ctrl and Alt down to type @, € or ą: that is typing.
   if (platform !== 'mac' && e.getModifierState?.('AltGraph')) return false
   if (c.key !== undefined) return e.key === c.key
@@ -318,7 +326,7 @@ export function hint(id: KeyId, i = 0): string | undefined {
   return k === undefined ? undefined : keyLabel(k)
 }
 
-const CODES: Record<string, string> = { ' ': 'Space', '.': 'Period', ',': 'Comma', '/': 'Slash', '[': 'BracketLeft', ']': 'BracketRight' }
+const CODES: Record<string, string> = { '?': 'Slash', ' ': 'Space', '.': 'Period', ',': 'Comma', '/': 'Slash', '[': 'BracketLeft', ']': 'BracketRight' }
 
 /** What a keydown of `k` carries on this platform: for replaying a menu's key, and for tests. */
 export function pressOf(k: string): KeyPress {
@@ -404,6 +412,79 @@ export function shownLabel(def: KeyDef): string {
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/\b(?:(?:Mod|Ctrl|Alt|Shift)\+)+[A-Z0-9]\b|\bMod\b/g, (k) => keyLabel(k))
+}
+
+/** A key as the keys sheet draws it, one cap per modifier then the key: ⌘ ⇧ K, or Ctrl Shift K. */
+function capsOf(k: string): string[] {
+  const label = keyLabel(k)
+  if (platform !== 'mac') return label.split('+')
+  const mods = k.split('+').length - 1
+  return [...[...label.slice(0, mods)], label.slice(mods)]
+}
+
+/** The entry's first `n` keys as caps; a run of digits shares its modifiers: ⌥ 1–6. */
+export function keyCaps(id: KeyId, n?: number): string[] {
+  return keyRuns(liveKeys(keyDef(id)).slice(0, n)).flatMap(([a, b]) => {
+    const caps = capsOf(a)
+    if (b) caps[caps.length - 1] += `–${capsOf(b).at(-1)}`
+    return caps
+  })
+}
+
+/** The entry's keys in one word, for a line of text: ⌥1–6, or Alt+1–6. */
+export const keyRange = (id: KeyId) => keyCaps(id).join(platform === 'mac' ? '' : '+')
+
+/** A row of the keys sheet: the entry, how many of its keys show as caps, its words there and a dimmer note. */
+export interface SheetRow {
+  id: KeyId
+  caps?: number
+  text: string
+  note?: string
+}
+
+/**
+ * The keys sheet (docs/DESKTOP-DESIGN-PLAN.md, H9; canvas frame H12), in
+ * H12's order. Every cap comes from KEYS, so the sheet shows what the
+ * handlers match.
+ */
+export function keySheet(): { note: string; groups: { title: string; rows: SheetRow[] }[]; moved: string[] } {
+  return {
+    note: t('The crew views now live on the home, so they moved off {mod} digits', { mod: keyLabel('Mod') }),
+    groups: [
+      {
+        title: t('Everywhere'),
+        rows: [
+          { id: 'project-view', text: t('Project home'), note: t('every panel steps aside') },
+          { id: 'mate', text: t('Open thread 1 to 9') },
+          { id: 'home-captain', text: t('Ask the Captain'), note: t('inline on the home') },
+          { id: 'router', text: t('The Captain panel') },
+          { id: 'keys-sheet', text: t('These keys') },
+        ],
+      },
+      {
+        title: t('On the home'),
+        rows: [
+          { id: 'home-tab', text: HOME_TABS.map(homeTabName).join(', ') },
+          { id: 'home-tab-step', caps: 1, text: t('Next tab'), note: t('{key} goes back', { key: hint('home-tab-step', 1) ?? '' }) },
+          { id: 'home-move', caps: 2, text: t('Move through threads, runs or tasks'), note: t('{j} and {k} too', { j: hint('home-move', 3) ?? '', k: hint('home-move', 2) ?? '' }) },
+          { id: 'home-open', text: t('Open it'), note: t('a thread in its panel, a run in its detail') },
+          { id: 'home-back', text: t('Back from a run to its tab') },
+        ],
+      },
+      {
+        title: t('In a thread’s Crew drawer'),
+        rows: [
+          { id: 'drawer-view', text: t('Graph, Lanes, Stream, Feed') },
+          { id: 'drawer-home', text: t('The same view on the home') },
+        ],
+      },
+    ],
+    moved: [
+      t('Home tabs: {tabs}, so {mates} stay on threads.', { tabs: keyRange('home-tab'), mates: keyRange('mate') }),
+      t('Crew in the main area: the home, {key}.', { key: keyRange('project-view') }),
+      t('The Captain panel stays on {key}.', { key: keyRange('router') }),
+    ],
+  }
 }
 
 /** docs/SPEC.md's "Keyboard shortcuts" table. */

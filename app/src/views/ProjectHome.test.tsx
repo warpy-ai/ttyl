@@ -211,6 +211,43 @@ test('the Lanes tab says its window and runs right of the tabs, and follows the 
   done()
 })
 
+test('? opens the keys sheet, its caps from the key table; Esc closes it and keeps the home', async () => {
+  const { el, calls, done } = await mount('threads')
+  await key(el.querySelector('.project-home')!, { key: '?', code: 'Slash', shiftKey: true })
+  const sheet = el.querySelector('.keys-sheet')!
+  expect(document.activeElement).toBe(sheet)
+  expect([...sheet.querySelectorAll('.keys-group')].map((h) => h.textContent)).toEqual(['Everywhere', 'On the home', 'In a thread’s Crew drawer'])
+  const rows = [...sheet.querySelectorAll('li')].map((li) => `${[...li.querySelectorAll('.keys-cap')].map((c) => c.textContent).join(' ')} ${li.querySelector('.keys-text')!.textContent}`)
+  // D1: the home is ⌘P and the Captain stays on ⌘0.
+  expect(rows).toEqual([
+    '⌘ P Project home · every panel steps aside',
+    '⌘ 1–9 Open thread 1 to 9',
+    '⌘ K Ask the Captain · inline on the home',
+    '⌘ 0 The Captain panel',
+    '? These keys',
+    '⌥ 1–6 Activity, Threads, Graph, Lanes, Board, Map',
+    '⌃ ⇥ Next tab · ⌃⇧⇥ goes back',
+    '↑ ↓ Move through threads, runs or tasks · J and K too',
+    '⏎ Open it · a thread in its panel, a run in its detail',
+    'Esc Back from a run to its tab',
+    '⌥ 1–4 Graph, Lanes, Stream, Feed',
+    '⌘ P The same view on the home',
+  ])
+  // The home's own keys wait while the sheet is up.
+  await key(sheet, { key: '3', code: 'Digit3', altKey: true })
+  expect(calls).toEqual([])
+  await key(sheet, { key: 'Escape', code: 'Escape' })
+  expect([el.querySelector('.keys-sheet'), document.activeElement?.className, calls]).toEqual([null, 'project-home', []])
+  done()
+})
+
+test('? in a text field is typing, not the sheet', async () => {
+  const { el, done } = await mount('threads')
+  await key(captainLine(el), { key: '?', code: 'Slash', shiftKey: true })
+  expect(el.querySelector('.keys-sheet')).toBeNull()
+  done()
+})
+
 test('J and K walk the Threads rows, the arrows too, and Enter opens the row', async () => {
   const { el, calls, done } = await mount('threads')
   const home = el.querySelector('.project-home')!

@@ -241,6 +241,28 @@ for (const p of PLATFORMS)
     })
   })
 
+test('the keys sheet lists every key of the Project home and the Crew drawer', () => {
+  const shown = new Set(keys.keySheet().groups.flatMap((g) => g.rows.map((r) => r.id)))
+  expect(ALL.filter((k) => (k.scope === 'home' || k.scope === 'drawer') && !shown.has(k.id as KeyId)).map((k) => k.id)).toEqual([])
+})
+
+test('the sheet draws a key one cap per modifier, a run of digits sharing them', () => {
+  setPlatformForTests('mac')
+  expect([keys.keyCaps('router'), keys.keyCaps('home-tab'), keys.keyCaps('home-move', 2), keys.keyCaps('home-captain')]).toEqual([['⌘', '0'], ['⌥', '1–6'], ['↑', '↓'], ['⌘', 'K']])
+  expect([keys.keyRange('mate'), keys.keyRange('project-view')]).toEqual(['⌘1–9', '⌘P'])
+  setPlatformForTests('linux')
+  expect([keys.keyCaps('router'), keys.keyCaps('home-tab'), keys.keyCaps('chat-with')]).toEqual([['Ctrl', '0'], ['Alt', '1–6'], ['Ctrl', 'Shift', '0']])
+  expect(keys.keyRange('mate')).toBe('Ctrl+1–9')
+})
+
+test('? is the character typed, whatever Shift the layout needs for it', () => {
+  for (const p of PLATFORMS) {
+    setPlatformForTests(p)
+    expect([keys.matches(press('Slash', '?', { shiftKey: true }), 'keys-sheet'), keys.matches(press('Minus', '?'), 'keys-sheet')]).toEqual([true, true])
+    expect(keys.matches(press('Slash', '?', { altKey: true, shiftKey: true }), 'keys-sheet')).toBe(false)
+  }
+})
+
 test('the shell registers the global keys, as a Mac spells them', async () => {
   const rs = await Bun.file(new URL('../../src-tauri/src/hotkeys.rs', import.meta.url)).text()
   setPlatformForTests('mac')
@@ -462,6 +484,12 @@ for (const platform of ['mac', 'linux'] as const)
           if (!$('.project-home')) await act(async () => void (await bridge.showCrew(null, 'threads')))
           await settle()
           return $('.project-home')!
+        }
+        case 'sheet:keys': {
+          // ? in the Project home opens it.
+          const home = await enter('home')
+          if (!$('.keys-sheet')) await press(home, '?')
+          return $('.keys-sheet')!
         }
       }
     }

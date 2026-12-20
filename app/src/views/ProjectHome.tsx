@@ -11,6 +11,7 @@ import { CrewFull } from '../components/CrewFull.tsx'
 import { CrewMap } from '../components/CrewMap.tsx'
 import { HomeActivity } from '../components/HomeActivity.tsx'
 import { HomeBoard } from '../components/HomeBoard.tsx'
+import { KeysSheet } from '../components/KeysSheet.tsx'
 import { CrewOff, LanesShown, mateAvatar } from '../components/Crew.tsx'
 import { Threads } from '../components/Threads.tsx'
 import { RouterMark } from '../components/TalkIcon.tsx'
@@ -70,11 +71,14 @@ export function ProjectHome({
     void bridge.showCrew(null, to)
   }
   const close = () => void bridge.hideCrew().then(() => bridge.focusBar())
+  // The keys sheet (H9), over the home: while it is up the home's keys are its.
+  const [keys, setKeys] = useState(false)
+  const shut = covered || keys
 
   // ⌃Tab steps the tabs wherever the keyboard is; Esc leaves a run, then the home. A field keeps its Esc.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || covered) return
+      if (e.defaultPrevented || shut) return
       if (matches(e, 'home-tab-step')) {
         e.preventDefault()
         go(stepTab(tab, keyIndex(e, 'home-tab-step') === 0 ? 1 : -1))
@@ -89,7 +93,7 @@ export function ProjectHome({
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
-  }, [tab, run, resting, covered])
+  }, [tab, run, resting, shut])
   useEffect(() => void (resting || root.current?.focus()), [])
 
   // The Captain, inline above the tabs (H3, H4): its chat, said from the shared panel line, answered here.
@@ -99,7 +103,7 @@ export function ProjectHome({
   // From its own line Mod+K opens the palette; a box, the Captain's panel and the palette keep theirs.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (!matches(e, 'home-captain') || covered || !crewOn) return
+      if (!matches(e, 'home-captain') || shut || !crewOn) return
       const at = document.activeElement
       if (at?.closest?.('[data-box], .router-panel, .palette-field')) return
       e.preventDefault()
@@ -109,17 +113,18 @@ export function ProjectHome({
     }
     window.addEventListener('keydown', on, true)
     return () => window.removeEventListener('keydown', on, true)
-  }, [covered, crewOn])
+  }, [shut, crewOn])
   const said = chat.lines ? [...new Set(chat.lines.filter((l) => l.role === 'owner').map((l) => l.text).reverse())].slice(0, 50) : []
 
   // ⌥1–6 while the home has the keyboard: the bar's ⌥digit answers a question, so the home takes it only here (D2).
-  // The arrows, J and K walk the tab's list and Enter opens the row (H9).
+  // ? opens the keys sheet; the arrows, J and K walk the tab's list and Enter opens the row (H9).
   const onKeyDown = (e: ReactKeyboardEvent) => {
-    if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return
+    if (keys || (e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return
     const n = e.nativeEvent
     const i = keyIndex(n, 'home-tab')
     const step = keyIndex(n, 'home-move')
     if (i >= 0) go(HOME_TABS[i]!)
+    else if (matches(n, 'keys-sheet')) setKeys(true)
     else if (step >= 0) moveRow(root.current, step % 2 ? 1 : -1)
     else if (!(matches(n, 'home-open') && openRow())) return
     e.preventDefault()
@@ -220,6 +225,7 @@ export function ProjectHome({
           {tab === 'map' && <span className="home-tabs-note dim">{t('Who works each stage, and where work goes next')}</span>}
         </nav>
       </header>
+      {keys && <KeysSheet close={() => (setKeys(false), root.current?.focus())} />}
       <div className="home-body">
         {tab === 'activity' ? (
           <HomeActivity bridge={bridge} state={state} workspace={workspace} />
