@@ -1,11 +1,13 @@
 /* ---- the shared browser panel (views/BrowserPanel.tsx) ---------------- */
 
-.browser-pane { --mate: var(--text); --browser-well: color-mix(in srgb, var(--solid) 55%, black); }
+/* The well sits under the card: the ground in light, the card shaded toward black in dark. */
+.browser-pane { --mate: var(--text); --browser-well: var(--window-bg); }
+:root.dark .browser-pane { --browser-well: color-mix(in srgb, var(--solid) 55%, black); }
 .browser-head { min-height: 48px; height: auto; gap: 10px; padding: 0 16px; font-size: 13px; }
 .browser-head .title { font-size: 15px; font-weight: 600; }
 .browser-globe {
   width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 999px;
-  background: color-mix(in srgb, var(--solid) 80%, black); box-shadow: inset 0 0 0 1.5px var(--edge-strong); color: var(--text);
+  background: var(--browser-well); box-shadow: inset 0 0 0 1.5px var(--edge-strong); color: var(--text);
 }
 .browser-sub { color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
