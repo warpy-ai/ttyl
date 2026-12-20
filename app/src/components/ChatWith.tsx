@@ -21,43 +21,61 @@ const words = (m: ChatWith, compact: boolean) =>
       ? t('One chat. The Captain delegates; mates sit in a rail.')
       : t('One chat. The Captain hands work to mates and brings back what needs you. Mates sit in a rail; peek into any box.')
 
-/** A window at thumbnail size: the router's panel and four boxes, or a rail and one chat. */
-function Drawing({ mode }: { mode: ChatWith }) {
+type Box = readonly [x: number, y: number, w: number, h: number]
+
+/**
+ * The drawing at its two sizes, as R6 (card, 168 × 92) and R6b (row, 96 × 56)
+ * draw them: the lead panel (the Captain's, or the one chat), the mates'
+ * boxes or the rail's rows, and the chat's lines.
+ */
+const SIZES = {
+  card: {
+    w: 168, h: 92,
+    mates: { lead: [4, 12, 50, 76], boxes: [[57, 12, 52, 40], [112, 12, 52, 40], [57, 55, 52, 33], [112, 55, 52, 33]] },
+    rail: { rail: [4, 12, 37, 76], marks: [17, 30, 43, 57, 70], dash: [18, 32, 45, 58, 71], dashW: 18, lead: [44, 12, 120, 76], lines: [[64, 39, 50], [64, 48, 38], [64, 57, 59]] },
+  },
+  row: {
+    w: 96, h: 56,
+    mates: { lead: [4, 12, 29, 40], boxes: [[36, 12, 27, 20], [65, 12, 27, 20], [36, 35, 27, 17], [65, 35, 27, 17]] },
+    rail: { rail: [4, 12, 21, 40], marks: [17, 23, 29, 35, 41], dash: [18, 24, 30, 36, 42], dashW: 2, lead: [28, 12, 64, 40], lines: [[48, 24, 17], [48, 29, 13], [48, 35, 20]] },
+  },
+} as const
+
+/** The mates' marks in the boxes' order; the rail lists them m2, m0, m3, m1, m4. */
+const RAIL = [2, 0, 3, 1, 4]
+
+const rect = ([x, y, width, height]: Box, className: string, rx = 4) => <rect x={x} y={y} width={width} height={height} rx={rx} className={className} />
+
+/** A window at thumbnail size: the Captain's panel and four boxes, or a rail and one chat. */
+function Drawing({ mode, compact }: { mode: ChatWith; compact: boolean }) {
+  const z = SIZES[compact ? 'row' : 'card']
+  const lead = mode === 'mates' ? z.mates.lead : z.rail.lead
   return (
-    <svg className="chat-with-drawing" viewBox="0 0 96 56" aria-hidden>
-      <rect x="0.5" y="0.5" width="95" height="55" rx="4" className="frame" />
-      <circle cx="5" cy="4" r="1" className="dots" />
-      <circle cx="8.5" cy="4" r="1" className="dots" />
-      <circle cx="12" cy="4" r="1" className="dots" />
-      {mode === 'mates' ? (
+    <svg className="chat-with-drawing" width={z.w} height={z.h} viewBox={`0 0 ${z.w} ${z.h}`} aria-hidden>
+      {[8, 13, 18].map((cx) => (
+        <circle key={cx} cx={cx} cy={6} r={1.6} className="dots" />
+      ))}
+      {mode === 'router' ? (
         <>
-          <rect x="4" y="8" width="30" height="44" rx="2" className="pane" />
-          <circle cx="8" cy="12" r="1.6" className="router" />
-          {[0, 1].map((r) =>
-            [0, 1].map((c) => (
-              <g key={`${r}${c}`}>
-                <rect x={37 + c * 28} y={8 + r * 23} width={26} height={21} rx="2" className="pane" />
-                <circle cx={41 + c * 28} cy={12 + r * 23} r="1.4" className={`mate m${r * 2 + c}`} />
-              </g>
-            )),
-          )}
-        </>
-      ) : (
-        <>
-          <rect x="4" y="8" width="20" height="44" rx="2" className="pane" />
-          {[0, 1, 2, 3, 4].map((i) => (
-            <g key={i}>
-              <circle cx="8" cy={14 + i * 8} r="1.4" className={`mate m${i % 4}`} />
-              <rect x="11" y={13.4 + i * 8} width="9" height="1.2" rx="0.6" className="line" />
+          {rect(z.rail.rail, 'pane')}
+          {z.rail.marks.map((y, i) => (
+            <g key={y}>
+              {rect([9, y, 5, 5], `tint m${RAIL[i]}`, 1.5)}
+              {rect([17, z.rail.dash[i]!, z.rail.dashW, 2], 'line', 1)}
             </g>
           ))}
-          <rect x="27" y="8" width="65" height="44" rx="2" className="pane" />
-          <circle cx="31" cy="12" r="1.6" className="router" />
-          <rect x="44" y="24" width="30" height="1.6" rx="0.8" className="line" />
-          <rect x="44" y="29" width="22" height="1.6" rx="0.8" className="line" />
-          <rect x="44" y="34" width="26" height="1.6" rx="0.8" className="line" />
         </>
+      ) : (
+        z.mates.boxes.map((b, i) => (
+          <g key={i}>
+            {rect(b, 'pane')}
+            {rect([b[0] + 4, b[1] + 4, 6, 6], `tint m${i}`, 2)}
+          </g>
+        ))
       )}
+      {rect(lead, 'lead')}
+      <circle cx={lead[0] + 8} cy={20} r={3} className="captain" />
+      {mode === 'router' && z.rail.lines.map(([x, y, w]) => <rect key={y} x={x} y={y} width={w} height={3} rx={1.5} className="line" />)}
     </svg>
   )
 }
@@ -69,7 +87,7 @@ export function ChatWithChoice({ value, onChange, compact = false }: { value: Ch
       {MODES.map((m) => (
         <label key={m} className={`chat-with-opt${value === m ? ' on' : ''}`}>
           <input type="radio" name="chat-with" value={m} checked={value === m} onChange={() => onChange(m)} />
-          <Drawing mode={m} />
+          <Drawing mode={m} compact={compact} />
           <span className="chat-with-words">
             <span className="chat-with-title">
               <b>{title(m)}</b>

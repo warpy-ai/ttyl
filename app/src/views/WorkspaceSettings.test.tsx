@@ -4,10 +4,11 @@ import { act } from 'react'
 import { createRoot, isolate } from '../lib/testing.ts'
 import type { Bridge } from '../lib/bridge.ts'
 import type { WorkspaceView } from '../lib/types.ts'
+import { ChatWithChoice } from '../components/ChatWith.tsx'
 import { WorkspaceSettings } from './WorkspaceSettings.tsx'
 
 // Settings › Workspaces as QSetWorkspaces and R6 draw it: the tabs head the
-// card they switch.
+// card they switch, and the Chat with drawings keep the artboards' sizes.
 
 beforeAll(() => {
   GlobalRegistrator.register()
@@ -45,4 +46,18 @@ test('on every tab the tabs sit at the top of the card they switch', async () =>
     expect(card().firstElementChild!.contains(host.querySelector('[role="tablist"]'))).toBe(true)
     expect(card().textContent).toContain(inside)
   }
+})
+
+test('the Chat with drawing is 168 × 92 on the cards (R6) and 96 × 56 on the rows (R6b)', async () => {
+  const host = document.body.appendChild(document.createElement('div'))
+  await act(async () =>
+    createRoot(host).render(
+      <>
+        <ChatWithChoice value="mates" onChange={() => {}} />
+        <ChatWithChoice compact value="mates" onChange={() => {}} />
+      </>,
+    ),
+  )
+  const sizes = [...host.querySelectorAll('svg.chat-with-drawing')].map((s) => s.getAttribute('viewBox'))
+  expect(sizes).toEqual(['0 0 168 92', '0 0 168 92', '0 0 96 56', '0 0 96 56'])
 })
