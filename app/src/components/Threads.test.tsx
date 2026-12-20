@@ -3,7 +3,6 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Bridge } from '../lib/bridge.ts'
-import { setPlatformForTests } from '../lib/keys.ts'
 import type { DaemonState } from '../lib/store.ts'
 import type { SessionView } from '../lib/types.ts'
 import { Threads } from './Threads.tsx'
@@ -14,7 +13,6 @@ import { Threads } from './Threads.tsx'
 beforeAll(() => {
   GlobalRegistrator.register({ url: 'http://localhost:5173/' })
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-  setPlatformForTests('mac')
 })
 afterAll(() => GlobalRegistrator.unregister())
 
