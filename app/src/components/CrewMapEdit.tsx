@@ -1,10 +1,11 @@
 // The crew map editor (C9, #873): a stage at a time as a form, and the file
 // it writes beside it with line numbers, the bad line marked. Either side
 // edits the same draft; ttyld checks it as it changes and refuses to save a
-// broken one. A guard that is one slip from a real check (`ci_pass`) is
-// flagged on its field, since ttyld would read it as prose and enforce nothing.
+// broken one. A guard that is one slip from a real check (`ci_pass`) is a
+// problem to fix before saving (C9): ttyld would read it as prose and enforce
+// nothing, so the field offers the check it was meant to be.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { railModel } from '../lib/agents.ts'
 import { END, type CrewBoard } from '../lib/crew.ts'
 import {
@@ -26,12 +27,33 @@ import {
   type GuardProblem,
 } from '../lib/crewMap.ts'
 import type { MateView } from '../lib/types.ts'
-import { t, tn } from '../lib/i18n/index.ts'
+import { Tile } from './Tile.tsx'
+import { t, tn, tx } from '../lib/i18n/index.ts'
 
 const CHECK_MS = 300
 const BOUNCES = [1, 2, 3] as const
-/** The raw file's line height, in px: the gutter and the marked line follow it. */
-const LINE = 20
+
+/** C9's small marks, drawn in the text colour around them. */
+const Chevron = () => (
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="m6 9 6 6 6-6" />
+  </svg>
+)
+const Grip = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01" />
+  </svg>
+)
+const Cross = () => (
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M6 6l12 12M18 6L6 18" />
+  </svg>
+)
+const Warn = () => (
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M12 8v5M12 16.5v.5M12 3l9.5 17h-19z" />
+  </svg>
+)
 
 const splitName = (k: (typeof SPLITS)[number]) => (k === 'subagent' ? t('Subagent') : k === 'helper' ? t('Helper') : t('Another mate'))
 
@@ -55,7 +77,7 @@ export function Problems({ error, warnings }: { error: string | null; warnings: 
 /** A row of choices where one holds: bounces 1/2/3, stuck after 30m/1h/4h/Off. */
 function Choice<T extends string | number>({ label, value, options, name, disabled, pick }: { label: string; value: T | null; options: readonly T[]; name: (v: T) => string; disabled?: boolean; pick: (v: T) => void }) {
   return (
-    <div className="crew-seg" role="radiogroup" aria-label={label}>
+    <div className="crew-edit-seg" role="radiogroup" aria-label={label}>
       {options.map((o) => (
         <button key={String(o)} type="button" role="radio" aria-checked={value === o} className={value === o ? 'on' : ''} disabled={disabled} onClick={() => pick(o)}>
           {name(o)}
@@ -65,33 +87,37 @@ function Choice<T extends string | number>({ label, value, options, name, disabl
   )
 }
 
-/** One labelled row of the form: the label on the left, the field on the right. */
-function Row({ label, children, top = false, inline = false }: { label: string; children: ReactNode; top?: boolean; inline?: boolean }) {
+/** One labelled row of the form (C9): the label on the left, level with the field's first line, the field on the right. */
+function Row({ label, children, inline = false }: { label: string; children: ReactNode; inline?: boolean }) {
   return (
-    <div className={`crew-fr${top ? ' top' : ''}`}>
+    <div className="crew-fr">
       <span className="crew-fr-label">{label}</span>
       <div className={`crew-fr-field${inline ? ' inline' : ''}`}>{children}</div>
     </div>
   )
 }
 
-/** What a role has behind it: how many mates and the model the first runs. */
+/** The mates a role has behind it, in the board's order. */
+function roleMates(role: string, board: CrewBoard | null): string[] {
+  return [...new Set((board?.stages ?? []).filter((s) => s.role === role).flatMap((s) => s.mates.map((m) => m.mate_id)))]
+}
+
+/** What a role has behind it (C9): how many mates, and the model and agent the first runs. */
 function roleLine(role: string, board: CrewBoard | null, mates: Map<string, MateView>): string {
-  const ids = [...new Set((board?.stages ?? []).filter((s) => s.role === role).flatMap((s) => s.mates.map((m) => m.mate_id)))]
+  const ids = roleMates(role, board)
   if (ids.length === 0) return t('no mate yet')
   const model = railModel(mates.get(ids[0]!) ?? {})?.name
   return [tn(ids.length, '{n} mate', '{n} mates'), model].filter(Boolean).join(' · ')
 }
 
-/** The role field: the role with its mates and model, over a native picker. */
+/** The role field (C9): the first mate's tile, the role, its mates and model, over a native picker. */
 function RolePick({ s, roles, board, mates, set }: { s: CrewMapStage; roles: string[]; board: CrewBoard | null; mates: Map<string, MateView>; set: (role: string) => void }) {
   const list = roles.includes(s.role) || !s.role ? roles : [s.role, ...roles]
+  const first = mates.get(roleMates(s.role, board)[0] ?? '')
   return (
-    <label className="crew-role">
-      <i className="crew-role-badge" aria-hidden>
-        {s.role.slice(0, 1)}
-      </i>
-      <b>{s.role}</b>
+    <label className="crew-role crew-fld">
+      {first && <Tile mate={first} emoji={false} />}
+      <span>{s.role}</span>
       <span className="dim">{roleLine(s.role, board, mates)}</span>
       <select aria-label={t('Role')} value={s.role} onChange={(e) => set(e.target.value)}>
         {list.map((r) => (
@@ -100,9 +126,9 @@ function RolePick({ s, roles, board, mates, set }: { s: CrewMapStage; roles: str
           </option>
         ))}
       </select>
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-        <path d="m6 9 6 6 6-6" />
-      </svg>
+      <span className="crew-role-chev">
+        <Chevron />
+      </span>
     </label>
   )
 }
@@ -149,18 +175,18 @@ function StageForm({
   return (
     <div className="crew-edit-stage">
       <Row label={t('Name')}>
-        <input className="mono" aria-label={t('Stage name')} value={s.stage} onChange={(e) => set(renameStage(stages, i, e.target.value.replace(/[^\p{L}\p{N}_-]/gu, '')))} />
+        <input className="crew-fld mono" aria-label={t('Stage name')} value={s.stage} onChange={(e) => set(renameStage(stages, i, e.target.value.replace(/[^\p{L}\p{N}_-]/gu, '')))} />
       </Row>
       <Row label={t('Role')}>
         <RolePick s={s} roles={roles} board={board} mates={mates} set={(role) => put({ role })} />
       </Row>
       <Row label={t('Takes in')}>
-        <input aria-label={t('Takes in')} value={s.in ?? ''} onChange={(e) => put({ in: e.target.value || null })} />
+        <input className="crew-fld" aria-label={t('Takes in')} value={s.in ?? ''} onChange={(e) => put({ in: e.target.value || null })} />
       </Row>
       <Row label={t('Hands out')}>
-        <input aria-label={t('Hands out')} value={s.out ?? ''} onChange={(e) => put({ out: e.target.value || null })} />
+        <input className="crew-fld" aria-label={t('Hands out')} value={s.out ?? ''} onChange={(e) => put({ out: e.target.value || null })} />
       </Row>
-      <Row label={t('Next')} top>
+      <Row label={t('Next')}>
         <div ref={grips} style={{ display: 'contents' }}>
         <p className="dim crew-edit-hint">{t('Read top to bottom. The first match wins. Drag to reorder.')}</p>
         {s.to.map((e, k) => {
@@ -192,15 +218,13 @@ function StageForm({
                     }
                   }}
                 >
-                  ⋮⋮
+                  <Grip />
                 </button>
-                <span className="dim">{k + 1}</span>
+                <span className="crew-edge-n">{k + 1}</span>
                 <span className="dim">{t('to')}</span>
                 <label className="crew-edge-pill">
                   {e.stage === END ? t('Done') : e.stage}
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
+                  <Chevron />
                   <select aria-label={t('Next stage')} value={e.stage} onChange={(ev) => patchEdge(k, { stage: ev.target.value })}>
                     {(targets.includes(e.stage) ? targets : [e.stage, ...targets]).map((n) => (
                       <option key={n} value={n}>
@@ -210,25 +234,28 @@ function StageForm({
                   </select>
                 </label>
                 <button type="button" className="crew-x" aria-label={t('Remove rule')} disabled={s.to.length === 1} onClick={() => edges(s.to.filter((_, j) => j !== k))}>
-                  ×
+                  <Cross />
                 </button>
               </div>
-              <div className="crew-fr small">
-                <span className="crew-fr-label">{t('when')}</span>
-                <input aria-label={t('When')} value={e.when ?? ''} onChange={(ev) => patchEdge(k, { when: ev.target.value || null })} />
-              </div>
-              <div className="crew-fr small">
-                <span className="crew-fr-label">{t('guard')}</span>
-                <input className={`mono${bad ? ' bad' : ''}`} aria-label={t('Guard')} aria-invalid={!!bad} placeholder={t('none, prose only')} value={e.guard ?? ''} onChange={(ev) => patchEdge(k, { guard: ev.target.value || null })} />
+              <div className="crew-edge-grid">
+                <span className="dim">{t('when')}</span>
+                <input className="crew-fld" aria-label={t('When')} value={e.when ?? ''} onChange={(ev) => patchEdge(k, { when: ev.target.value || null })} />
+                <span className="dim">{t('guard')}</span>
+                <input className={`crew-fld mono${bad ? ' bad' : ''}`} aria-label={t('Guard')} aria-invalid={!!bad} placeholder={t('none, prose only')} value={e.guard ?? ''} onChange={(ev) => patchEdge(k, { guard: ev.target.value || null })} />
               </div>
               {bad && (
                 <p className="crew-guard-error" role="alert">
-                  <span aria-hidden>⚠ </span>
-                  {t("{word} isn't a guard. Did you mean", { word: bad.word })}{' '}
-                  <button type="button" className="link" onClick={() => patchEdge(k, { guard: bad.fix ?? (e.guard ?? '').split(/([\s,]+)/).map((w) => (w === bad.word ? bad.suggest : w)).join('') })}>
-                    {bad.suggest}
-                  </button>
-                  {t('? Guards: pr_open, ci_green, needs_done, or a command. Leave it to keep it as prose.')}
+                  <Warn />
+                  <span>
+                    {tx("{word} isn't a guard. Did you mean {fix}? Guards: pr_open, ci_green, needs_done, or a command.", {
+                      word: <span className="mono">{bad.word}</span>,
+                      fix: (
+                        <button type="button" className="link mono" onClick={() => patchEdge(k, { guard: bad.fix ?? (e.guard ?? '').split(/([\s,]+)/).map((w) => (w === bad.word ? bad.suggest : w)).join('') })}>
+                          {bad.suggest}
+                        </button>
+                      ),
+                    })}
+                  </span>
                 </p>
               )}
             </div>
@@ -239,13 +266,15 @@ function StageForm({
         </button>
         </div>
       </Row>
-      <Row label={t('Split')} top>
-        {SPLITS.map((k) => (
-          <div key={k} className="crew-fr small">
-            <span className="crew-fr-label">{k === 'subagent' ? t('subagent') : k === 'helper' ? t('helper') : t('mate')}</span>
-            <input aria-label={splitName(k)} value={s.split[k] ?? ''} onChange={(e) => put({ split: { ...s.split, [k]: e.target.value || null } })} />
-          </div>
-        ))}
+      <Row label={t('Split')}>
+        <div className="crew-split-grid">
+          {SPLITS.map((k) => (
+            <Fragment key={k}>
+              <span className="dim">{k === 'subagent' ? t('subagent') : k === 'helper' ? t('helper') : t('mate')}</span>
+              <input className="crew-fld" aria-label={splitName(k)} value={s.split[k] ?? ''} onChange={(e) => put({ split: { ...s.split, [k]: e.target.value || null } })} />
+            </Fragment>
+          ))}
+        </div>
       </Row>
       <Row label={t('Bounces')} inline>
         <Choice label={t('Bounces')} value={stageBounces(stages, i)} options={BOUNCES} name={String} disabled={back.length === 0} pick={(n) => set(setStageBounces(stages, i, n === stageBounces(stages, i) ? null : n))} />
@@ -253,32 +282,41 @@ function StageForm({
       </Row>
       <Row label={t('Stuck after')} inline>
         <Choice label={t('Stuck after')} value={stuck} options={STUCK_AFTER} name={(v) => (v === 'off' ? t('Off') : v)} pick={(v) => set(stages, v)} />
-        <span className="dim">{t('In any stage, then the Captain tells you')}</span>
+        <span className="dim">{t('in any stage, then the Captain tells you')}</span>
       </Row>
     </div>
   )
 }
 
-/** The raw file with line numbers; the line ttyld names (or a near-miss guard sits on) is marked. */
+/** A line that names a section: a top-level key (`stages:`) or a stage (`  review:`), set brighter as C9 sets its headings. */
+const heading = (line: string) => /^( {2})?[\w-]+:\s*$/.test(line)
+
+/**
+ * The raw file (C9): numbered lines that never wrap, the line ttyld names (or
+ * a near-miss guard sits on) marked with a dot. The text is drawn line by line
+ * and a clear textarea over it takes the typing; the block grows with the
+ * file and scrolls sideways.
+ */
 function RawFile({ text, bad, onChange, focus }: { text: string; bad: number | null; onChange: (v: string) => void; focus: boolean }) {
-  const [top, setTop] = useState(0)
   const area = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     if (focus) area.current?.focus()
   }, [focus])
-  const n = text.split('\n').length
+  const lines = text.split('\n')
   return (
-    <div className="crew-raw" style={{ height: Math.min(n * LINE + 16, 680) }}>
-      <div className="crew-raw-lines" aria-hidden style={{ transform: `translateY(${-top}px)` }}>
-        {bad && <span className="crew-raw-hl" style={{ top: 8 + (bad - 1) * LINE, height: LINE }} />}
-        {Array.from({ length: n }, (_, i) => (
-          <div key={i} className={bad === i + 1 ? 'bad' : ''}>
-            {bad === i + 1 && <i />}
-            {i + 1}
-          </div>
-        ))}
+    <div className="crew-raw">
+      <div className="crew-raw-body">
+        <div className="crew-raw-lines" aria-hidden>
+          {lines.map((line, i) => (
+            <div key={i} className={bad === i + 1 ? 'bad' : undefined}>
+              {/* The newline that ends the file opens no numbered line. */}
+              <span className="crew-raw-n">{i === lines.length - 1 && i > 0 && !line ? '' : i + 1}</span>
+              <span className={heading(line) ? 'crew-raw-h' : undefined}>{line || ' '}</span>
+            </div>
+          ))}
+        </div>
+        <textarea ref={area} className="mono" aria-label={t('Crew map file')} spellCheck={false} wrap="off" value={text} onChange={(e) => onChange(e.target.value)} />
       </div>
-      <textarea ref={area} className="mono" aria-label={t('Crew map file')} spellCheck={false} wrap="off" value={text} onScroll={(e) => setTop(e.currentTarget.scrollTop)} onChange={(e) => onChange(e.target.value)} />
     </div>
   )
 }
@@ -289,8 +327,10 @@ function RawFile({ text, bad, onChange, focus }: { text: string; bad: number | n
  */
 export function MapEdit({
   file,
+  source,
   check,
   save,
+  reset,
   done,
   raw = false,
   card,
@@ -299,8 +339,12 @@ export function MapEdit({
   onDirty,
 }: {
   file: CrewMapFile
+  /** The file's line (`crew-map.md · edited 2 days ago · live`), left of Discard and Save. */
+  source?: ReactNode
   check: (text: string) => Promise<CrewMapFile>
   save: (text: string, card?: string) => Promise<CrewMapFile>
+  /** Drops the saved file for the default map; only where there is one. */
+  reset?: () => Promise<void>
   done: () => void
   /** Opened from "Raw file": the file has the caret. */
   raw?: boolean
@@ -322,6 +366,7 @@ export function MapEdit({
   const [checking, setChecking] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [confirmReset, setConfirmReset] = useState(false)
   const seq = useRef(0)
   // The last edit was typed in the file, so a good check rebuilds the form from it.
   const fromRaw = useRef(false)
@@ -376,8 +421,8 @@ export function MapEdit({
   const at = Math.min(sel, Math.max(0, stages.length - 1))
   const lint = guardProblems(form ?? result.stages, text)
   const changed = text !== file.text || !!card
-  // A guard that looks like a typo is a warning: ttyld reads it as prose and saves it, and it may be meant.
-  const problems = result.error ? 1 : 0
+  // A guard one slip from a real check is a problem too (C9): ttyld would read it as prose and enforce nothing.
+  const problems = (result.error ? 1 : 0) + lint.length
   const dirty = text !== file.text
   useEffect(() => {
     onDirty?.(dirty)
@@ -396,32 +441,42 @@ export function MapEdit({
       setSaving(false)
     }
   }
+  const onReset = async () => {
+    if (!reset) return
+    if (!confirmReset) return setConfirmReset(true)
+    setConfirmReset(false)
+    try {
+      await reset()
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : String(e))
+    }
+  }
+  // C9's header: the problems, then Discard and Save, at the top right, where Raw file, Rescan and Edit map were.
   const head = (
-    <div className="crew-edit-actions">
-      {problems > 0 ? (
-        <span className="crew-edit-problems" role="status">
-          {tn(problems, '{n} problem to fix before saving', '{n} problems to fix before saving')}
-        </span>
-      ) : lint.length > 0 ? (
-        <span className="crew-edit-warn" role="status">
-          {tn(lint.length, '{n} guard reads as prose', '{n} guards read as prose')}
-        </span>
-      ) : (
-        <span className="dim">{checking ? t('Checking…') : changed ? t('Looks good.') : ''}</span>
-      )}
-      <button type="button" className="btn" onClick={done}>
-        {t('Discard')}
-      </button>
-      <button type="button" className="btn pri" disabled={!canSave} onClick={onSave}>
-        {saving ? t('Saving…') : t('Save')}
-      </button>
+    <div className="crew-map-top crew-edit-top">
+      {source}
+      <span className="crew-edit-actions">
+        {problems > 0 ? (
+          <span className="crew-edit-problems" role="status">
+            {tn(problems, '{n} problem to fix before saving', '{n} problems to fix before saving')}
+          </span>
+        ) : (
+          <span className="dim crew-edit-state">{checking ? t('Checking…') : changed ? t('Looks good.') : ''}</span>
+        )}
+        <button type="button" className="btn" onClick={done}>
+          {t('Discard')}
+        </button>
+        <button type="button" className="btn pri" disabled={!canSave} onClick={onSave}>
+          {saving ? t('Saving…') : t('Save')}
+        </button>
+      </span>
     </div>
   )
   return (
     <div className="crew-map-edit crew-edit">
       {head}
       <div className={`crew-edit-grid${showRaw ? '' : ' one'}`}>
-        <section className="set-card crew-edit-form" aria-label={t('Edit as a form')}>
+        <section className="crew-edit-card crew-edit-form" aria-label={t('Edit as a form')}>
           {(hasComments(file.text) || hasComments(text)) && <p className="dim crew-empty">{t('Saving from the form drops the comments in the file.')}</p>}
           {form ? (
             <>
@@ -461,11 +516,18 @@ export function MapEdit({
                 />
                 </fieldset>
               )}
-              {stages.length > 1 && (
+              {(stages.length > 1 || reset) && (
                 <div className="crew-edit-foot">
-                  <button type="button" className="btn" aria-label={t('Remove stage')} disabled={ahead} onClick={() => (fromForm(stages.filter((_, j) => j !== at)), setSel(Math.max(0, at - 1)))}>
-                    {t('Remove stage')}
-                  </button>
+                  {reset && (
+                    <button type="button" className="btn" onClick={() => void onReset()} onBlur={() => setConfirmReset(false)}>
+                      {confirmReset ? t('Click again to reset') : t('Reset to default')}
+                    </button>
+                  )}
+                  {stages.length > 1 && (
+                    <button type="button" className="btn" aria-label={t('Remove stage')} disabled={ahead} onClick={() => (fromForm(stages.filter((_, j) => j !== at)), setSel(Math.max(0, at - 1)))}>
+                      {t('Remove stage')}
+                    </button>
+                  )}
                 </div>
               )}
             </>
@@ -474,13 +536,13 @@ export function MapEdit({
           )}
         </section>
         {showRaw && (
-          <section className="set-card crew-edit-raw" aria-label={t('Raw file')}>
+          <section className="crew-edit-card crew-edit-raw" aria-label={t('Raw file')}>
             <div className="crew-edit-rawhead">
-              <code>crew-map.md</code>
+              <span className="mono">crew-map.md</span>
               <span className="dim">· {t('the file mates read')}</span>
               <label className="crew-edit-toggle">
                 <input type="checkbox" role="switch" checked aria-label={t('Raw file')} onChange={() => setShowRaw(false)} />
-                <span className="sw" aria-hidden />
+                <span className="crew-sw" aria-hidden />
                 {t('Raw file')}
               </label>
             </div>

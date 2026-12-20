@@ -562,25 +562,6 @@
 .host-row .set-menu { flex: 0 0 150px; }
 .host-row .set-actions { flex-wrap: nowrap; align-items: center; }
 
-/* Crew map tab (#785): mode, pins, the scan's reason and the proposal's change. */
-.crew-map-top { align-items: center; }
-.crew-more { position: relative; flex: none; }
-.crew-more .menu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 210px; }
-.crew-more .menu button { font-weight: 400; }
-.crew-mode { gap: 10px; }
-.crew-mode .dim { flex: 1 1 240px; min-width: 0; font-size: 12px; }
-.crew-map-reason { font-size: 12px; font-style: italic; }
-.crew-pin { display: inline-flex; align-items: center; margin-left: 6px; padding: 0; border: 0; background: none; color: var(--text-dim); vertical-align: -1px; cursor: pointer; opacity: 0.8; }
-.crew-pin:hover { color: var(--text); opacity: 1; }
-.crew-pin:focus-visible { outline: 1.5px solid var(--ring); border-radius: 3px; }
-.crew-proposal { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--fill-soft); border: 1px solid var(--edge); }
-.crew-proposal-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font: var(--t-small) var(--font); }
-.crew-proposal-why { flex: 1 1 240px; min-width: 0; }
-.crew-proposal-head .btn { height: 26px; padding: 0 11px; border-radius: 999px; }
-.crew-proposal-head b { font-weight: 600; }
-.crew-diff { margin: 0; max-height: 240px; overflow: auto; padding: 4px 0; font: 11px/1.55 var(--mono); white-space: pre; box-shadow: inset 0 1px 0 var(--set-line), inset 0 -1px 0 var(--set-line); }
-.crew-diff .add { display: block; color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
-.crew-diff .del { display: block; color: var(--error); background: color-mix(in srgb, var(--error) 10%, transparent); }
 
 /* Settings › Workspaces › General: the router's model, and the way to its settings (R6). */
 .set-router-row { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 36px; }

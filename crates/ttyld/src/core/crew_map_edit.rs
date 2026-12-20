@@ -55,6 +55,13 @@ fn stage_view(s: &crew::Stage) -> CrewMapStage {
     }
 }
 
+/// When the file at `path` last changed, in ms since the epoch.
+fn edited_at(path: &Path) -> Option<i64> {
+    let at = std::fs::metadata(path).ok()?.modified().ok()?;
+    let ms = at.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+    i64::try_from(ms).ok()
+}
+
 /// Writes `text` next to its final place and renames it over, so a reader
 /// never sees half a map.
 fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
@@ -74,7 +81,10 @@ impl Core {
         let roles = factory::known_roles(&inner.db, n);
         let path = crew::map_path(&inner.data_dir, n);
         match std::fs::read_to_string(&path) {
-            Ok(text) => Ok(view(n, text, true, roles)),
+            Ok(text) => Ok(CrewMapFile {
+                edited_at: edited_at(&path),
+                ..view(n, text, true, roles)
+            }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 Ok(view(n, crew::DEFAULT_MAP.to_string(), false, roles))
             }
@@ -155,6 +165,10 @@ impl Core {
         }
         let path = crew::map_path(&inner.data_dir, n);
         write_atomic(&path, text).map_err(|e| CoreError::Internal(e.into()))?;
+        let out = CrewMapFile {
+            edited_at: edited_at(&path),
+            ..out
+        };
         super::crew_map_apply::settle_after_write(&inner.db, n);
         Self::audit(&inner, "crew_map", None, &n.to_string());
         Self::resend_context(&mut inner, n);

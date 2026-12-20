@@ -1,6 +1,7 @@
 // The demo's crew map (`/v1/workspaces/{n}/crew/map…`, the Project home's
 // Map tab and its editor, H8 and C9): one map per workspace, read back from
-// the layout `mapText` writes, with a proposal from the Captain waiting.
+// the layout `mapText` writes: H8's five stages, saved two days ago, with a
+// proposal from the Captain waiting.
 
 import { END } from './crew.ts'
 import { mapText, SPLITS, type CrewMapFile, type CrewMapPin, type CrewMapScan, type CrewMapSettings, type CrewMapStage, type MapMode, type RescanOutcome } from './crewMap.ts'
@@ -14,33 +15,50 @@ const stage = (name: string, role: string, to: CrewMapStage['to'], io: { in?: st
   split: { subagent: null, helper: null, mate: null },
 })
 
-/** The stages the demo's crew board runs (triage, implement, review), so the live counts line up. */
+/** H8's map, which the demo's crew board runs (triage, plan, implement, review, qa), so the live counts line up. */
 const DEFAULT: CrewMapStage[] = [
-  stage('triage', 'research', [
-    { stage: 'implement', when: 'small and well understood', guard: null },
-    { stage: END, when: 'the answer is the deliverable', guard: null },
-  ]),
-  stage('implement', 'code', [{ stage: 'review', when: null, guard: 'pr_open, ci_green' }], { in: 'a task with its acceptance', out: 'a PR with CI green' }),
-  stage('review', 'inbox', [
-    { stage: 'implement', when: 'changes are asked', guard: null },
-    { stage: END, when: null, guard: 'approved' },
-  ]),
+  stage(
+    'triage',
+    'pm',
+    [
+      { stage: 'plan', when: 'it touches 2+ services', guard: null },
+      { stage: 'implement', when: 'small and well understood', guard: null },
+      { stage: END, when: 'the answer is the deliverable', guard: null },
+    ],
+    { in: 'an issue, a message or a routine', out: 'a spec, or an answer' },
+  ),
+  stage('plan', 'pm', [{ stage: 'implement', when: 'the spec is agreed', guard: null }], { in: 'a spec', out: 'a plan with its slices' }),
+  {
+    ...stage('implement', 'eng', [{ stage: 'review', when: null, guard: 'pr_open, ci_green' }], { in: 'a task with its acceptance', out: 'a PR with CI green' }),
+    split: { subagent: 'quick read-only lookups', helper: 'long work the owner may watch', mate: null },
+  },
+  stage(
+    'review',
+    'review',
+    [
+      { stage: 'implement', when: 'changes are asked', guard: null, bounces: 2 },
+      { stage: 'qa', when: null, guard: 'approved' },
+    ],
+    { in: 'a PR that is open, with CI green', out: 'approval, or changes asked with a reason' },
+  ),
+  stage(
+    'qa',
+    'qa',
+    [
+      { stage: 'implement', when: 'checks fail', guard: null },
+      { stage: END, when: null, guard: 'ci_green' },
+    ],
+    { in: 'an approved PR', out: 'a merge, or the failing check' },
+  ),
 ]
 
-/** What the Captain proposes: a qa stage after review. */
-const PROPOSED: CrewMapStage[] = [
-  ...DEFAULT.slice(0, 2),
-  stage('review', 'inbox', [
-    { stage: 'implement', when: 'changes are asked', guard: null },
-    { stage: 'qa', when: null, guard: 'approved' },
-  ]),
-  stage('qa', 'research', [
-    { stage: 'implement', when: 'checks fail', guard: null },
-    { stage: END, when: null, guard: 'ci_green' },
-  ]),
-]
+/** What the Captain proposes (H8): a second review lane, a mate review hands to while two PRs wait. */
+const PROPOSED: CrewMapStage[] = DEFAULT.map((s) => (s.stage === 'review' ? { ...s, split: { ...s.split, mate: 'a second reviewer while two PRs wait' } } : s))
 
-const ROLES = ['research', 'code', 'inbox', 'design', 'scout']
+/** Why the scan proposes it, the card's line (H8). */
+const NOTE = 'a second review lane: review waited 38 min twice today.'
+
+const ROLES = ['pm', 'eng', 'review', 'qa', 'research', 'design']
 
 /** Reads the map back from the layout `mapText` writes; an error says what is wrong, as ttyld would. */
 export function readMap(text: string): { stages: CrewMapStage[]; error: string | null } {
@@ -90,17 +108,19 @@ export function readMap(text: string): { stages: CrewMapStage[]; error: string |
   return { stages, error: null }
 }
 
-type Held = { text: string | null; mode: MapMode; pins: CrewMapPin[]; scannedAt: number; proposal: { card: string; text: string } | null; undo?: { text: string | null } }
+type Held = { text: string | null; editedAt: number | null; mode: MapMode; pins: CrewMapPin[]; scannedAt: number; proposal: { card: string; text: string } | null; undo?: { text: string | null } }
 
 export function createDemoCrewMap() {
   const held = new Map<number, Held>()
   const of = (n: number): Held => {
     let h = held.get(n)
     if (!h) {
+      // The owner's own map, edited two days ago (H8), with nothing pinned.
       h = {
-        text: null,
+        text: mapText(DEFAULT),
+        editedAt: Date.now() - 2 * 86_400_000,
         mode: 'propose',
-        pins: [{ key: 'implement.in', stage: 'implement', line: 'in: a task with its acceptance' }],
+        pins: [],
         scannedAt: Date.now() - 2 * 86_400_000,
         proposal: { card: `rc_map${n}`, text: mapText(PROPOSED) },
       }
@@ -108,13 +128,19 @@ export function createDemoCrewMap() {
     }
     return h
   }
-  const file = (n: number, text: string, stored: boolean): CrewMapFile => {
+  const file = (n: number, text: string, stored: boolean, editedAt: number | null = null): CrewMapFile => {
     const r = readMap(text)
-    return { workspace: n, text, stored, stages: r.stages, error: r.error, warnings: [], roles: ROLES }
+    return { workspace: n, text, stored, stages: r.stages, error: r.error, warnings: [], roles: ROLES, ...(editedAt ? { edited_at: editedAt } : {}) }
   }
+  /** The map in use; with no file, ttyld's default, which is H8's map here too. */
   const current = (n: number) => {
     const h = of(n)
-    return file(n, h.text ?? mapText(DEFAULT), h.text !== null)
+    return file(n, h.text ?? mapText(DEFAULT), h.text !== null, h.text !== null ? h.editedAt : null)
+  }
+  /** Writes the file, as a save or an accepted proposal does. */
+  const write = (h: Held, text: string | null) => {
+    h.text = text
+    h.editedAt = text === null ? null : Date.now()
   }
   const settings = (n: number): CrewMapSettings => {
     const h = of(n)
@@ -126,13 +152,13 @@ export function createDemoCrewMap() {
     const h = of(n)
     if (!route) {
       if (method === 'GET') return current(n)
-      if (method === 'DELETE') return ((h.text = null), current(n))
+      if (method === 'DELETE') return (write(h, null), current(n))
       const b = body as { text: string; base_card?: string }
       const f = file(n, b.text, true)
       if (f.error) throw new Error(f.error)
-      h.text = b.text
+      write(h, b.text)
       if (b.base_card) h.proposal = null
-      return f
+      return current(n)
     }
     if (route === 'check') return file(n, (body as { text: string }).text, true)
     if (route === 'settings') {
@@ -146,25 +172,25 @@ export function createDemoCrewMap() {
     if (route === 'scan') {
       const text = h.proposal?.text ?? current(n).text
       const r = readMap(text)
-      return { text, changed: !!h.proposal, valid: !r.error, error: r.error, stages: r.stages, reasons: [{ stage: 'review', reason: 'Review waited 38 min twice today.' }], pinned: h.pins } satisfies CrewMapScan
+      return { text, changed: !!h.proposal, valid: !r.error, error: r.error, stages: r.stages, reasons: [{ stage: 'review', reason: 'Review waited 38 min twice today.' }], pinned: h.pins, note: h.proposal ? NOTE : null } satisfies CrewMapScan
     }
     if (route === 'rescan') {
       h.scannedAt = Date.now()
-      // The scan finds the qa stage until the map has it; a card already open stays the one waiting.
+      // The scan finds the second review lane until the map has it; a card already open stays the one waiting.
       const outcome: RescanOutcome = current(n).text === mapText(PROPOSED) ? 'unchanged' : h.mode === 'auto' ? 'applied' : 'proposed'
-      if (outcome === 'applied') ((h.undo = { text: h.text }), (h.text = mapText(PROPOSED)), (h.proposal = null))
+      if (outcome === 'applied') ((h.undo = { text: h.text }), write(h, mapText(PROPOSED)), (h.proposal = null))
       if (outcome === 'proposed') h.proposal ??= { card: `rc_map${n}_${h.scannedAt}`, text: mapText(PROPOSED) }
       return { outcome, ...(h.proposal ? { card: h.proposal.card } : {}) }
     }
     if (route === 'answer') {
       const a = (body as { answer: string }).answer
-      if (a === 'accept' && h.proposal) ((h.undo = { text: h.text }), (h.text = h.proposal.text))
+      if (a === 'accept' && h.proposal) ((h.undo = { text: h.text }), write(h, h.proposal.text))
       h.proposal = null
       return { state: a === 'accept' ? 'map_accepted' : 'map_not_now', map: current(n) }
     }
     if (route === 'undo') {
       if (!h.undo) throw new Error('nothing to undo')
-      h.text = h.undo.text
+      write(h, h.undo.text)
       h.undo = undefined
       return current(n)
     }

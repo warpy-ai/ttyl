@@ -4808,6 +4808,10 @@ pub struct CrewMapFile {
     /// When the router posts a stuck note: `30m`, `1h`, `4h` or `off`.
     #[serde(default)]
     pub stuck_after: String,
+    /// When the stored file last changed, in ms since the epoch; none for
+    /// the default map or a draft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edited_at: Option<i64>,
 }
 
 /// A crew map's text, to check or save.

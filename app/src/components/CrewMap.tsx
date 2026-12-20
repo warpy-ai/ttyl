@@ -5,7 +5,7 @@
 // Each stage carries its live counts (#580): runs being worked, runs queued,
 // rework marked, from the same board the Graph polls.
 
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { END, stageCounts, type CrewBoard, type StageCount } from '../lib/crew.ts'
 import { MAP_MODES, SPLITS, lineDiff, useCrewMap, useCrewMapPlan, type CrewMapFile, type CrewMapPin, type CrewMapStage, type MapMode } from '../lib/crewMap.ts'
@@ -62,14 +62,12 @@ function MapRead({
   board,
   mates,
   pins,
-  reasons,
   unpin,
 }: {
   stages: CrewMapStage[]
   board: CrewBoard | null
   mates: Map<string, MateView>
   pins: Map<string, CrewMapPin>
-  reasons: Map<string, string>
   unpin: (keys: string[]) => void
 }) {
   const counts = stageCounts(board)
@@ -106,7 +104,6 @@ function MapRead({
           </span>
           <Counts c={counts.get(s.stage)} />
           <div className="crew-map-flow">
-            {reasons.get(s.stage) && <div className="dim crew-map-reason">{reasons.get(s.stage)}</div>}
             {/* What goes in and out shows only where the owner pinned it; the editor has it all. */}
             {s.in && pins.has(`${s.stage}.in`) && (
               <div className="dim">
@@ -122,19 +119,27 @@ function MapRead({
             )}
             <ol className="crew-map-edges">
               {s.to.map((e, i) => (
-                <li key={i} className="dim">
-                  → {e.stage === END ? t('Done') : e.stage}
-                  {e.when && t(', when {text}', { text: e.when })}
-                  {e.guard && (
-                    <>
-                      {' · '}
-                      {t('guard')}{' '}
-                      {guards(e.guard).map((g) => (
-                        <code key={g}>{g}</code>
-                      ))}
-                    </>
-                  )}
-                  {pin(`${s.stage}.to.${e.stage}.when`, `${s.stage}.to.${e.stage}.guard`, `${s.stage}.to.${e.stage}.bounces`)}
+                <li key={i}>
+                  <span className="dim" aria-hidden>
+                    →
+                  </span>
+                  <span>
+                    {e.stage === END ? t('Done') : e.stage}
+                    {e.when && t(', when {text}', { text: e.when })}
+                    {e.guard && (
+                      <>
+                        {' · '}
+                        {t('guard')}
+                        {guards(e.guard).map((g) => (
+                          <Fragment key={g}>
+                            {' '}
+                            <code>{g}</code>
+                          </Fragment>
+                        ))}
+                      </>
+                    )}
+                    {pin(`${s.stage}.to.${e.stage}.when`, `${s.stage}.to.${e.stage}.guard`, `${s.stage}.to.${e.stage}.bounces`)}
+                  </span>
                 </li>
               ))}
             </ol>
@@ -159,16 +164,38 @@ const modeHint = (m: MapMode) =>
       ? t('A scan that finds a better map shows you the change: Accept, Edit or Not now.')
       : t('Nothing scans on its own. Rescan still does.')
 
-/** Where the map came from, in one line: the scan and its date, or a default that is still provisional. */
-function sourceLine(file: CrewMapFile, scannedAt: number | undefined, pins: number): string {
-  const kept = pins > 0 ? ` · ${tn(pins, '{n} pinned line', '{n} pinned lines')}` : ''
-  if (!file.stored) return t('Default, provisional') + kept
-  if (scannedAt) return t('From scan, {date}', { date: new Date(scannedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) }) + kept
-  return t("This project's own map.") + kept
+/** How long ago, as the map's line says it: "2 days ago". */
+export function ago(ms: number): string {
+  const m = Math.round(ms / 60_000)
+  if (m < 1) return t('just now')
+  if (m < 60) return t('{n} min ago', { n: m })
+  const h = Math.round(m / 60)
+  if (h < 24) return tn(h, '{n} hour ago', '{n} hours ago')
+  return tn(Math.round(h / 24), '{n} day ago', '{n} days ago')
+}
+
+/** Where the map came from, in one line (H8): when the file was last edited, or a default that is still provisional. */
+export function sourceLine(file: Pick<CrewMapFile, 'stored' | 'edited_at'>, now = Date.now()): string {
+  if (!file.stored) return t('Default, provisional')
+  return file.edited_at ? t('edited {when}', { when: ago(now - file.edited_at) }) : t("This project's own map")
+}
+
+/** The map's file and where it came from (H8): `crew-map.md · edited 2 days ago · live`. */
+function MapSource({ file, live }: { file: CrewMapFile; live: boolean }) {
+  return (
+    <span className="crew-map-source">
+      <code>crew-map.md</code>
+      <span className="dim">
+        {'· '}
+        {sourceLine(file)}
+        {live && ` · ${t('live')}`}
+      </span>
+    </span>
+  )
 }
 
 /** The Captain's proposal, in one line (H8): why, then its change behind See the diff, where Accept and Edit wait. */
-function ProposalCard({ from, to, why, kept, busy, answer }: { from: string; to: string; why: string | null; kept: number; busy: boolean; answer: (a: 'accept' | 'edit' | 'not_now') => void }) {
+function ProposalCard({ from, to, why, busy, answer }: { from: string; to: string; why: string | null; busy: boolean; answer: (a: 'accept' | 'edit' | 'not_now') => void }) {
   const diff = lineDiff(from, to)
   const [open, setOpen] = useState(false)
   return (
@@ -177,14 +204,15 @@ function ProposalCard({ from, to, why, kept, busy, answer }: { from: string; to:
         <RouterMark size={18} />
         <span className="crew-proposal-why">
           <b>{t('Captain proposes')}</b> <span className="dim">{why ?? t('a better map for this project.')}</span>
-          {kept > 0 && <span className="dim"> {tn(kept, '{n} pinned line kept', '{n} pinned lines kept')}</span>}
         </span>
-        <button className="btn" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? t('Hide the diff') : t('See the diff')}
-        </button>
-        <button className="btn" disabled={busy} onClick={() => answer('not_now')}>
-          {t('Not now')}
-        </button>
+        <span className="crew-proposal-acts">
+          <button className="btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? t('Hide the diff') : t('See the diff')}
+          </button>
+          <button className="btn" disabled={busy} onClick={() => answer('not_now')}>
+            {t('Not now')}
+          </button>
+        </span>
       </div>
       {open && diff.length > 0 && (
         <pre className="crew-diff mono" aria-label={t('The change')}>
@@ -207,46 +235,6 @@ function ProposalCard({ from, to, why, kept, busy, answer }: { from: string; to:
         </div>
       )}
     </div>
-  )
-}
-
-/** The … menu: what is rare or heavy sits behind it, not beside Rescan. */
-function MoreMenu({ items, onClose }: { items: { label: string; run: () => void; stay?: boolean }[]; onClose: () => void }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLSpanElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const away = (e: Event) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false)
-    document.addEventListener('pointerdown', away)
-    // Closing the menu, however it closes, disarms what it left armed.
-    return () => {
-      document.removeEventListener('pointerdown', away)
-      onClose()
-    }
-  }, [open])
-  return (
-    <span className="crew-more" ref={ref}>
-      <button className="btn" aria-haspopup="menu" aria-expanded={open} aria-label={t('More')} onClick={() => setOpen(!open)}>
-        …
-      </button>
-      {open && (
-        <div className="menu glass" role="menu">
-          {items.map((it) => (
-            <button
-              key={it.label}
-              role="menuitem"
-              className="menu-item"
-              onClick={() => {
-                if (!it.stay) setOpen(false)
-                it.run()
-              }}
-            >
-              {it.label}
-            </button>
-          ))}
-        </div>
-      )}
-    </span>
   )
 }
 
@@ -276,7 +264,6 @@ export function CrewMap({
   const { file, error, check, save, reset, reload, setFile } = useCrewMap(bridge, workspace)
   const plan = useCrewMapPlan(bridge, workspace)
   const [editing, setEditing] = useState<{ kind: 'form' | 'raw'; file?: CrewMapFile; card?: string } | null>(null)
-  const [confirmReset, setConfirmReset] = useState(false)
   const [failed, setFailed] = useState(false)
   // What is in flight: a Rescan says so on its own button; anything else only holds the controls.
   const [busy, setBusy] = useState<'scan' | 'other' | null>(null)
@@ -292,7 +279,30 @@ export function CrewMap({
     setEditing(null)
     void plan.refresh()
   }
-  if (editing) return <MapEdit file={editing.file ?? file} check={check} save={save} raw={editing.kind === 'raw'} card={editing.card} done={stop} board={board} mates={new Map(mates.map((m) => [m.id, m]))} onDirty={onDirty} />
+  const source = <MapSource file={file} live={!!board?.crew} />
+  if (editing)
+    return (
+      <MapEdit
+        file={editing.file ?? file}
+        source={source}
+        check={check}
+        save={save}
+        reset={
+          file.stored
+            ? async () => {
+                await reset()
+                stop()
+              }
+            : undefined
+        }
+        raw={editing.kind === 'raw'}
+        card={editing.card}
+        done={stop}
+        board={board}
+        mates={new Map(mates.map((m) => [m.id, m]))}
+        onDirty={onDirty}
+      />
+    )
   const run = async (f: () => Promise<void>, as: 'scan' | 'other' = 'other') => {
     setBusy(as)
     setFailed(false)
@@ -330,44 +340,18 @@ export function CrewMap({
       if (a === 'accept') setFile(r.map)
       await plan.refresh()
     })
-  const onReset = () => {
-    if (!confirmReset) return setConfirmReset(true)
-    setConfirmReset(false)
+  const pins = new Map((plan.settings?.pins ?? []).map((p) => [p.key, p]))
+  const mode = plan.settings?.mode ?? 'propose'
+  const undo = () =>
     void run(async () => {
-      await reset()
+      setFile(await plan.undo())
+      setNote(t('Put back the map from before the last automatic change.'))
       await plan.refresh()
     })
-  }
-  const pins = new Map((plan.settings?.pins ?? []).map((p) => [p.key, p]))
-  const reasons = new Map((plan.scan?.reasons ?? []).map((r) => [r.stage, r.reason]))
-  const mode = plan.settings?.mode ?? 'propose'
-  const menu = [
-    ...(plan.canUndo
-      ? [
-          {
-            label: t('Undo the last automatic change'),
-            run: () =>
-              void run(async () => {
-                setFile(await plan.undo())
-                setNote(t('Put back the map from before the last automatic change.'))
-                await plan.refresh()
-              }),
-          },
-        ]
-      : []),
-    ...(file.stored ? [{ label: confirmReset ? t('Click again to reset') : t('Reset to default'), run: onReset, stay: !confirmReset }] : []),
-  ]
   return (
     <div className="crew-map">
       <div className="crew-map-row crew-map-top">
-        <span className="crew-map-source">
-          <code>crew-map.md</code>
-          <span className="dim">
-            {' · '}
-            {sourceLine(file, plan.settings?.scanned_at, plan.settings?.pins.length ?? 0)}
-            {board?.crew && ` · ${t('live')}`}
-          </span>
-        </span>
+        {source}
         <button className="btn" onClick={() => setEditing({ kind: 'raw' })}>
           {t('Raw file')}
         </button>
@@ -377,19 +361,23 @@ export function CrewMap({
         <button className="btn pri" onClick={() => setEditing({ kind: 'form' })}>
           {t('Edit map')}
         </button>
-        {menu.length > 0 && <MoreMenu items={menu} onClose={() => setConfirmReset(false)} />}
+        {plan.canUndo && (
+          <button className="btn" title={t('Undo the last automatic change')} disabled={busy !== null} onClick={undo}>
+            {t('Undo')}
+          </button>
+        )}
       </div>
       {note && (
         <p className="dim crew-empty" role="status">
           {note}
         </p>
       )}
-      {proposal && <ProposalCard from={file.text} to={proposal.text} why={plan.scan?.note ?? null} kept={plan.settings?.pins.length ?? 0} busy={busy !== null} answer={(a) => void answer(a)} />}
+      {proposal && <ProposalCard from={file.text} to={proposal.text} why={plan.scan?.note ?? null} busy={busy !== null} answer={(a) => void answer(a)} />}
       {file.error && <p className="crew-map-error">{t('The saved map is broken, so the default map runs instead: {error}', { error: file.error })}</p>}
       {file.warnings.length > 0 && <Problems error={null} warnings={file.warnings} />}
       {failed && <p className="crew-map-error">{t("Can't reach ttyld.")}</p>}
       {file.stages.length > 0 && (
-        <MapRead stages={file.stages} board={board} mates={new Map(mates.map((m) => [m.id, m]))} pins={pins} reasons={reasons} unpin={(keys) => void run(() => plan.putSettings({ unpin: keys }))} />
+        <MapRead stages={file.stages} board={board} mates={new Map(mates.map((m) => [m.id, m]))} pins={pins} unpin={(keys) => void run(() => plan.putSettings({ unpin: keys }))} />
       )}
       <div className="crew-map-row crew-mode">
         <div className="crew-seg" role="radiogroup" aria-label={t('When a scan finds a better map')}>
@@ -401,7 +389,6 @@ export function CrewMap({
         </div>
         <span className="dim crew-mode-hint">{modeHint(mode)}</span>
       </div>
-      <p className="dim crew-map-foot">{t('Every mate here reads this map. Edges read top to bottom and the first match wins; a guard is a check ttyld runs before a run may enter.')}</p>
     </div>
   )
 }
