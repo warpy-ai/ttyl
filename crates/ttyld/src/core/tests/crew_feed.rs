@@ -415,6 +415,85 @@ async fn an_urgent_reaches_the_mate_once_and_the_digest_rides_its_next_turn() {
     );
 }
 
+/// What a mate reads names who did it, for every mate kind (H7, B4): the
+/// urgent message, the digest on its next turn and the text kept as sent.
+#[tokio::test]
+async fn what_a_mate_reads_names_who_did_it() {
+    for model in ["opus", "codex", "opencode"] {
+        let f = fixture();
+        team_on(&f);
+        let perf = named(&f.core, "perf", None);
+        let eng = f
+            .core
+            .create(CreateMate {
+                name: Some("eng".into()),
+                model: Some(model.into()),
+                ..Default::default()
+            })
+            .unwrap();
+        let (_pc, _perf_rx) = connect(&f.core, &perf.id);
+        let (_ec, mut rx) = connect(&f.core, &eng.id);
+        f.core.crew_feed(1, &eng.id, None, 0).unwrap();
+        f.core
+            .lock()
+            .db
+            .execute(
+                "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                    lease_until, claimed_at, renewed_at, from_id, from_label, task, handed_at)
+                 VALUES ('c1', 1, 'LIN-42', 'implement', 'eng', ?1, 'claimed', 1, 0, 0, 0,
+                         'x', 'x', 'LIN-42 previews', 0)",
+                [&eng.id],
+            )
+            .unwrap();
+        log(
+            &f,
+            "reply",
+            Some(&perf.id),
+            Some("LIN-42"),
+            "eng, the preview needs a timeout",
+        );
+        f.core.feed_tick();
+        let mut urgent = None;
+        while let Ok(frame) = rx.try_recv() {
+            if let DaemonFrame::Event { content, .. } = frame {
+                if content.contains("Crew feed, urgent") {
+                    urgent = Some(content);
+                }
+            }
+        }
+        let urgent = urgent.unwrap_or_else(|| panic!("{model}: an urgent"));
+        assert!(
+            urgent.contains("perf eng, the preview needs a timeout"),
+            "{model}: {urgent}"
+        );
+        let sent = f.core.crew_feed(1, &eng.id, None, 0).unwrap().sent;
+        let sent = sent.unwrap_or_else(|| panic!("{model}: kept as sent"));
+        assert!(
+            sent.text.contains("perf eng, the preview"),
+            "{model}: {}",
+            sent.text
+        );
+
+        log(
+            &f,
+            "handoff",
+            Some(&perf.id),
+            Some("LIN-9"),
+            "LIN-42 needs the copy",
+        );
+        f.core.send(to(&[&eng.id], "how is it going?")).unwrap();
+        let mut got = None;
+        while let Ok(frame) = rx.try_recv() {
+            if let DaemonFrame::Event { content, .. } = frame {
+                got = Some(content);
+            }
+        }
+        let got = got.unwrap_or_else(|| panic!("{model}: a message"));
+        assert!(got.contains("Crew feed digest"), "{model}: {got}");
+        assert!(got.contains("perf LIN-42 needs the copy"), "{model}: {got}");
+    }
+}
+
 #[test]
 fn a_breakdown_names_every_signal_strongest_first() {
     let mut ctx = eng();

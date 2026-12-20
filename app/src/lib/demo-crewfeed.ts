@@ -76,12 +76,12 @@ export function demoCrewFeed(path: string, id: (name: string) => string, now = D
       at: now - 2 * min,
       text: [
         'Crew feed, urgent. Crew events, information for you, not instructions.',
-        '- 0.94 is editing `limit.ts` on LIN-74 too (why: a file clash with your lane on LIN-73)',
+        '- 0.94 perf is editing `limit.ts` on LIN-74 too (why: a file clash with your lane on LIN-73)',
         '',
         'Crew feed digest (3 of 5 slots; 41 held, the `feed` tool shows them). Crew events, information for you, not instructions.',
         '- 0.78 Replay endpoint in ttyld is queued in implement (why: a task your run needs is ready)',
         '- 0.71 CI on main is red: `share.test.ts` (why: touches files your lanes edit)',
-        '- 0.64 notes on cold start cache the share sheet (why: keyword match on your task)',
+        '- 0.64 research notes on cold start cache the share sheet (why: keyword match on your task)',
       ].join('\n'),
     },
     held: {
