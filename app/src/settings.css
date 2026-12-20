@@ -348,7 +348,7 @@
 
 /* Apps (views/Apps.tsx) */
 /* The pill search field; Skills and Artifacts use it too. */
-.set-search.set-find { height: 40px; margin: 0; padding: 0 16px; background: var(--card); }
+.set-search.set-find { height: 40px; margin: 0; padding: 0 12px; background: var(--card); }
 .set-app-row .set-app-open {
   flex: 1 1 240px; min-width: 0; display: flex; align-items: center; gap: 16px; padding: 0; border: 0;
   background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
@@ -361,8 +361,8 @@
 .set-app-state.warn { color: var(--ask); }
 .set-app-state.error { color: var(--error); }
 .set-app-more {
-  padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 500;
-  text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+  padding: 0; border: 0; background: none; color: var(--text); font: inherit;
+  text-decoration: underline; cursor: pointer;
 }
 .set-app-title { display: inline-flex; align-items: center; gap: 12px; }
 .set-app-title .app-tile { width: 32px; height: 32px; border-radius: 9px; font-size: 13px; }
