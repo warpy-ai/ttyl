@@ -72,7 +72,7 @@ That corner is getting busier, and that is a good sign. Companions are learning 
 
 ## Where it falls short today {#where-it-falls-short}
 
-Being honest about the gaps: the iPhone app is on its way, though pairing works in the desktop app today. Windows and Linux builds are newer than the macOS one and not signed yet. Claude mates are the most complete; the other agents get the same input bar, status and asks, but fewer of the extras. It's early software, and it moves fast.
+Being honest about the gaps: the iPhone app is on its way, though pairing works in the desktop app today. The Windows installer is not signed yet. Claude mates are the most complete; the other agents get the same input bar, status and asks, but fewer of the extras. It's early software, and it moves fast.
 
 ## Why "talk to you later" {#why-the-name}
 
