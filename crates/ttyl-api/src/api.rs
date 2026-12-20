@@ -4962,6 +4962,12 @@ pub struct CrewLease {
     pub epoch: i64,
     /// When the lease runs out (ms), if nothing renews it.
     pub lease_until: i64,
+    /// The task the mate holds, as handed off.
+    #[serde(default)]
+    pub task: String,
+    /// When the mate took the claim (ms).
+    #[serde(default)]
+    pub claimed_at: i64,
 }
 
 /// A task of a stage handoff (#562), for `ttyl crew debug`: one that waits
