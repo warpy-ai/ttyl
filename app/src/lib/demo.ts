@@ -47,6 +47,7 @@ import type {
   HandoffView,
   MergeView,
   TalkView,
+  LiveTalk,
   RunView,
   IntegrationView,
   ProfileMode,
@@ -71,7 +72,6 @@ import type {
   LaterReq,
   SubagentDetail,
   TurnView,
-  LiveTalk,
 } from './types.ts'
 
 type Listener<T> = (v: T) => void
@@ -410,6 +410,13 @@ export function createDemoBridge(): Shell {
       [4, 'handoff', 'inbox', 'r_77', 'to stage implement, queued: Rework: tidy the share sheet errors'],
       [3, 'merge', 'code', null, 'merged: warpy-ai/ttyl#71'],
       [2, 'handoff', null, 'r_82', 'router to stage triage, queued: Faster cold start on battery'],
+      // What the mates said while they held one run (H7, B1): ttyld logs replies and statuses with no run, and the Board files them under the one run the mate held.
+      [10, 'status', 'code', null, 'started helper #14 for limiter fixtures'],
+      [1, 'reply', 'code', null, 'The bucket is in, with a test for a burst of 40. Opening the PR when CI is green.'],
+      [5, 'reply', 'perf', null, 'started helper #15 for fixtures'],
+      [60, 'ask', 'code', 'r_69', 'approval_request: may it retry a POST without an idempotency key?'],
+      [64, 'handoff', null, 'r_69', 'router to stage implement, queued: Retry share uploads on 5xx'],
+      [80, 'handoff', null, 'r_75', 'router to stage implement, queued: Replay endpoint in ttyld'],
       // A second implementer and a qa stage, so the mates graph (H7) has a stage with two mates and a run past review.
       [110, 'handoff', null, 'r_604', 'router to stage triage, queued: Share sheet copy'],
       [109, 'claim', 'research', 'r_604', 'took stage triage, epoch 1'],
@@ -450,6 +457,52 @@ export function createDemoBridge(): Shell {
   /** The Captain's consult under `?crew` (R2, K2): open from the chat's first load until it is stopped. */
   let crewConsult: LiveTalk | null = null
   const shortName = (label: string) => label.replace(/^#\d+\s+(?=\S)/, '')
+  /**
+   * Who talked to whom under `?crew` (H7, B1 and B3): consults, box reads and
+   * recalls across the hour, most between code and inbox on LIN-73, newest last.
+   */
+  const crewTalksDemo = (): TalkView[] => {
+    const t = now()
+    const min = 60_000
+    const raw: [number, TalkView['kind'], string, string | null, string, string | null, boolean?][] = [
+      [58, 'consult', 'research', 'code', 'Is the 429 limit per device or per token?', 'r_73'],
+      [52, 'read_box', 'inbox', 'code', 'LIN-73', 'r_73'],
+      [47, 'consult', 'code', 'inbox', 'Does a test for the burst count as enough?', 'r_73'],
+      [44, 'recall', 'perf', null, 'cold start traces', 'r_74'],
+      [41, 'consult', 'perf', 'code', 'Which file owns the share limiter?', 'r_74'],
+      [36, 'read_box', 'release', 'inbox', '#604', 'r_604'],
+      [33, 'consult', 'inbox', 'code', 'Why is the bucket shared across tokens?', 'r_73'],
+      [29, 'consult', 'code', 'research', 'Is Friday the deadline for the limit?', 'r_73'],
+      [26, 'read_box', 'code', 'perf', 'LIN-74', 'r_73'],
+      [22, 'consult', 'inbox', 'release', 'Does qa run the share tests on device?', 'r_613'],
+      [18, 'recall', 'code', null, 'Retry-After in TtylKit', 'r_73'],
+      [15, 'consult', 'perf', 'inbox', 'Will review take LIN-74 before LIN-73?', 'r_74', false],
+      [11, 'read_box', 'research', 'inbox', '#613', 'r_83'],
+      [9, 'consult', 'code', 'inbox', 'Does TtylKit already back off on 429, or do I need to change the client too?', 'r_73'],
+      [8, 'consult', 'inbox', 'code', 'Yes. TtylKit honours Retry-After since #588, so the server change is enough.', 'r_73'],
+      [3, 'read_box', 'inbox', 'code', 'LIN-73', 'r_73'],
+    ]
+    return raw.map(([ago, kind, from, to, summary, run, ok], i) => {
+      const f = mate(from)
+      const to_ = to ? mate(to) : undefined
+      return {
+        id: `tk_crew${i}`,
+        kind,
+        workspace: 1,
+        from_id: f?.id ?? from,
+        from_label: f ? labelOf(f) : from,
+        ...(to ? { to_id: to_?.id ?? to, to_label: to_ ? labelOf(to_) : to } : {}),
+        summary,
+        ...(run ? { run } : {}),
+        ok: ok ?? true,
+        at: t - ago * min,
+      }
+    })
+  }
+  /** The consult in flight under `?crew`: code asks inbox on LIN-73, so the Board's thread and the Talk graph light it. */
+  const crewLiveDemo = (t: number, who: (name: string) => string): LiveTalk[] => [
+    { id: 'lt_crew', kind: 'consult', workspace: 1, from_id: who('code'), from_label: 'code', to_id: who('inbox'), to_label: 'inbox', summary: 'Is the limiter test enough for review?', run: 'r_73', run_tag: 'LIN-73', started_at: t - 40_000 },
+  ]
   /** The bounce `?crew` shows in the Captain (C7): its state follows what the owner does with it. */
   const crewBounce: RouterChatLine = {
     id: 'rcb57', role: 'router', text: 'LIN-57 went review → implement 3 times. Limit is 2.', tasks: [], created_at: Date.now() - 4 * 60_000, kind: 'bounce',
@@ -481,18 +534,19 @@ export function createDemoBridge(): Shell {
       ],
       leases: [
         { stage: 'implement', run: 'r_73', run_tag: 'LIN-73', mate_id: who('code'), epoch: 3, lease_until: t + 221_000, task: 'Rate limit the share endpoint', claimed_at: t - 25 * 60_000 },
-        { stage: 'implement', run: 'r_51', run_tag: 'LIN-51', mate_id: who('code'), epoch: 1, lease_until: t + 240_000, task: 'Replay endpoint in ttyld', claimed_at: t - 41 * 60_000 },
+        { stage: 'implement', run: 'r_51', run_tag: 'LIN-51', mate_id: who('code'), epoch: 1, lease_until: t + 240_000, task: 'Offline queue in TtylKit', claimed_at: t - 41 * 60_000 },
         { stage: 'review', run: 'r_613', run_tag: '#613', mate_id: who('inbox'), epoch: 2, lease_until: t + 69_000, task: 'Share links: 3 s timeout', claimed_at: t - 125 * 60_000 },
         { stage: 'implement', run: 'r_74', run_tag: 'LIN-74', mate_id: who('perf'), epoch: 1, lease_until: t + 300_000, task: 'Link previews in the bar', claimed_at: t - 84 * 60_000 },
         { stage: 'triage', run: 'r_83', run_tag: 'LIN-83', mate_id: who('research'), epoch: 1, lease_until: t + 180_000, task: 'Crash on wake from sleep', claimed_at: t - 6 * 60_000 },
         { stage: 'plan', run: 'r_79', run_tag: 'LIN-79', mate_id: who('research'), epoch: 1, lease_until: t + 200_000, task: 'Spec: offline drafts', claimed_at: t - 18 * 60_000 },
       ],
       tasks: [
-        { id: 'k_73', run: 'r_73', stage: 'implement', state: 'claimed', needs: [], task: 'Rate limit the share endpoint' },
-        { id: 'k_75', run: 'r_73', stage: 'implement', state: 'waiting', needs: ['k_73'], task: 'Replay endpoint in ttyld' },
-        { id: 'k_60', run: 'r_60', stage: 'implement', state: 'blocked', needs: [], block_kind: 'needs_failed', block_reason: 'A slice failed CI twice; the merge step waits.', task: 'Wake handler in ttyld' },
+        { id: 'k_73', run: 'r_73', run_tag: 'LIN-73', stage: 'implement', state: 'claimed', needs: [], task: 'Rate limit the share endpoint' },
+        { id: 'k_75', run: 'r_75', run_tag: 'LIN-75', stage: 'implement', state: 'waiting', needs: ['k_73'], task: 'Replay endpoint in ttyld' },
+        { id: 'k_69', run: 'r_69', run_tag: 'LIN-69', stage: 'implement', state: 'blocked', needs: [], block_kind: 'blocked', block_reason: 'Needs you: may it retry a POST without an idempotency key?', task: 'Retry share uploads on 5xx' },
+        { id: 'k_60', run: 'r_60', run_tag: 'LIN-60', stage: 'implement', state: 'blocked', needs: [], block_kind: 'needs_failed', block_reason: 'CI failed twice. The fanout is blocked until you pick', task: 'Wake handler in ttyld' },
       ],
-      talking: [],
+      talking: crewLiveDemo(t, who),
       claims: [],
       events: crewEventsDemo(t, who),
       last_seq: crewEventsDemo(t, who).length,
@@ -2387,7 +2441,8 @@ export function createDemoBridge(): Shell {
       const q = new URLSearchParams(path.split('?')[1] ?? '')
       const n = Number(q.get('workspace') ?? 1)
       const who = q.get('mate')
-      const list = talks.filter((x) => (x.workspace ?? 1) === n && (!who || x.from_id === who || x.to_id === who))
+      const all = !team && n === 1 && crewOn() ? [...crewTalksDemo(), ...talks] : talks
+      const list = all.filter((x) => (x.workspace ?? 1) === n && (!who || x.from_id === who || x.to_id === who))
       return { talks: list.slice().reverse().slice(0, Number(q.get('limit') ?? 100)) } as T
     }
     if (res === 'workspaces' && sub === 'call') return demoCall.api(method, parts, body) as T

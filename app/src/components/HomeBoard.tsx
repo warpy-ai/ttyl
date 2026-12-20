@@ -1,5 +1,5 @@
-// The Project home's Board tab (H7; frame B2): a switch between Channels,
-// Tasks, Talk and For You. Tasks lays every run out by its claim state from
+// The Project home's Board tab (H7; frames B1–B5): Channels, Tasks, Talk
+// and For You, switched from the right of the home's tab row. Tasks lays every run out by its claim state from
 // `GET /v1/crew/debug`: Waiting (tasks that need another), Ready (the queue
 // in drain order), Claimed (the leases, ticking down) and Blocked, then the
 // crew log below. A Claimed card opens the mate that holds it. Channels,
@@ -9,17 +9,19 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { useCrewBoard, useCrewEvents, type CrewBoard, type CrewLease, type CrewQueued, type CrewTask } from '../lib/crew.ts'
 import { label, type DaemonState } from '../lib/store.ts'
+import { BoardChannels } from './BoardChannels.tsx'
+import { BoardTalk } from './BoardTalk.tsx'
+import { BoardForYou } from './BoardForYou.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
 import { CrewOff, Stream, Unreachable } from './Crew.tsx'
 import { RouterMark } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
 
-type BoardView = 'channels' | 'tasks' | 'talk' | 'you'
-const VIEWS: BoardView[] = ['channels', 'tasks', 'talk', 'you']
+export const BOARD_VIEWS = ['channels', 'tasks', 'talk', 'you'] as const
+export type BoardView = (typeof BOARD_VIEWS)[number]
+const BOARD_KEY = 'ttyl.home.board'
 
 const viewName = (v: BoardView) => (v === 'channels' ? t('Channels') : v === 'tasks' ? t('Tasks') : v === 'talk' ? t('Talk') : t('For You'))
-const viewNext = (v: BoardView) =>
-  v === 'channels' ? t('A channel per stage, with what its mates post there.') : v === 'talk' ? t('Who talks to whom, as it happens.') : t('What waits on you: asks, merges and blocked work.')
 
 const HOUR = 3_600_000
 const mins = (ms: number) => Math.max(1, Math.round(ms / 60_000))
@@ -31,26 +33,57 @@ const clock = (ms: number) => {
 }
 const hours = (ms: number) => `${Math.floor(ms / HOUR)}h ${two(Math.floor((ms % HOUR) / 60_000))}m`
 
-export function HomeBoard({ bridge, state, workspace, crewOn }: { bridge: Bridge; state: DaemonState; workspace: number; crewOn: boolean }) {
-  const [view, setView] = useState<BoardView>('tasks')
+/** The Board's view, kept across visits: Channels the first time. */
+export function useBoardView(): [BoardView, (v: BoardView) => void] {
+  const [view, setView] = useState<BoardView>(() => {
+    try {
+      const v = localStorage.getItem(BOARD_KEY)
+      return (BOARD_VIEWS as readonly string[]).includes(v ?? '') ? (v as BoardView) : 'channels'
+    } catch {
+      return 'channels'
+    }
+  })
+  return [
+    view,
+    (v) => {
+      setView(v)
+      try {
+        localStorage.setItem(BOARD_KEY, v)
+      } catch {
+        // No storage: the pick lasts until the home closes.
+      }
+    },
+  ]
+}
+
+/** The Board's views, at the right of the home's tab row (B1–B5). */
+export function BoardSwitch({ view, onView }: { view: BoardView; onView(v: BoardView): void }) {
   return (
-    <div className="home-board">
-      <div className="crew-seg home-board-seg" role="tablist" aria-label={t('Board view')}>
-        {VIEWS.map((v) => (
-          <button key={v} type="button" role="tab" aria-selected={v === view} className={v === view ? 'on' : ''} onClick={() => setView(v)}>
-            {viewName(v)}
-          </button>
-        ))}
-      </div>
+    <span className="crew-seg home-board-seg" role="group" aria-label={t('Board views')}>
+      {BOARD_VIEWS.map((v) => (
+        <button key={v} type="button" aria-pressed={v === view} className={v === view ? 'on' : ''} onClick={() => onView(v)}>
+          {viewName(v)}
+        </button>
+      ))}
+    </span>
+  )
+}
+
+export function HomeBoard({ bridge, state, workspace, crewOn, view, onView }: { bridge: Bridge; state: DaemonState; workspace: number; crewOn: boolean; view: BoardView; onView?(v: BoardView): void }) {
+  // A run opened from Talk (an edge's row): Channels shows its thread.
+  const [focus, setFocus] = useState<string | null>(null)
+  return (
+    <div className={`home-board${crewOn && view !== 'tasks' ? ' full' : ''}`}>
       {!crewOn ? (
         <CrewOff bridge={bridge} workspace={workspace} on={() => {}} />
       ) : view === 'tasks' ? (
         <Tasks bridge={bridge} state={state} workspace={workspace} />
+      ) : view === 'channels' ? (
+        <BoardChannels bridge={bridge} state={state} workspace={workspace} focus={focus} />
+      ) : view === 'talk' ? (
+        <BoardTalk bridge={bridge} state={state} workspace={workspace} onOpen={(run) => (setFocus(run), onView?.('channels'))} />
       ) : (
-        <div className="home-board-next">
-          <b>{t('Coming next')}</b>
-          <p className="dim">{viewNext(view)}</p>
-        </div>
+        <BoardForYou bridge={bridge} state={state} workspace={workspace} />
       )}
     </div>
   )

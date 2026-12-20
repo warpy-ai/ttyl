@@ -667,6 +667,19 @@ export interface CrewFeed {
   digest: { of: number; used: number; items: FeedItem[] }
   /** `items` is empty unless asked for with `held=N`, and always on the stream. */
   held: { total: number; by_reason: FeedHeldCount[]; items: FeedItem[] }
+  /** What the top item scored on, strongest first. */
+  why_top?: FeedSignal[]
+  /** The last crew event seq the feed has read for this mate. */
+  read_to?: number
+  /** The last crew feed text that reached the mate, as sent. */
+  sent?: { at: number; text: string }
+}
+
+/** One signal behind a feed score: `factor` is `file`, `run`, `mention`, `reference`, `stage`, `words` or `owner`. */
+export interface FeedSignal {
+  factor: string
+  code: string
+  weight: number
 }
 
 export type MergeState = 'open' | 'merging' | 'merged' | 'declined'

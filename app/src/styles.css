@@ -4228,11 +4228,16 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
   .crew-map-stage > :nth-child(n + 4) { grid-column: 1 / -1; }
 }
 .home-map.editing { max-width: 1174px; }
-.home-board { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; width: 100%; box-sizing: border-box; padding: 12px 24px 24px; text-align: left; }
-.home-board-seg { align-self: flex-start; flex: none; }
-.home-board-seg button { font: var(--t-small) var(--font); }
-.home-board-next { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 20px 0; }
-.home-board-next p { margin: 0; }
+/* Under the header's 18px, a rule the window's width (B1–B5), as the Graph has. */
+.home-board { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; width: 100%; box-sizing: border-box; margin-top: 18px; padding: 12px 24px 24px; box-shadow: inset 0 1px 0 var(--edge); text-align: left; }
+/* The Board's views sit at the right of the tab row (B1–B5); the row's own button rules give way. */
+/* The tabs' words sit 3px under their box's middle (their 6px top); the switch centres on them. */
+.home-tabs .home-board-seg { position: relative; top: 3px; margin-left: auto; align-self: center; flex: none; }
+/* The views switch takes its own line, right, when the tab row runs out. */
+.home-tabs:has(.home-board-seg) { flex-wrap: wrap; row-gap: 8px; }
+.home-tabs .home-board-seg button { all: unset; display: flex; align-items: center; height: 26px; padding: 0 11px; border-radius: 999px; color: var(--text-dim); font: var(--t-small) var(--font); font-weight: 500; white-space: nowrap; cursor: pointer; }
+.home-tabs .home-board-seg button.on { background: var(--p-active); color: var(--text); font-weight: 500; }
+.home-tabs .home-board-seg button:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: -1px; }
 .home-board-tasks { display: flex; flex-direction: column; gap: 12px; }
 .home-board-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .home-board-head h3, .home-board-sub { margin: 0 auto 0 0; font: var(--t-ui) var(--font); font-weight: 600; }

@@ -4729,6 +4729,37 @@ pub struct CrewFeed {
     pub urgent: Vec<FeedItem>,
     pub digest: FeedDigest,
     pub held: FeedHeld,
+    /// What the top item (the first urgent, else the first of the digest)
+    /// scored on, one signal each, as the mate's context reads it now. Empty
+    /// with nothing on top.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub why_top: Vec<FeedSignal>,
+    /// The last crew event seq the feed has read for this mate.
+    #[serde(default)]
+    pub read_to: i64,
+    /// The last crew feed text that reached the mate: an urgent message, or
+    /// the digest that rode a turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent: Option<FeedSent>,
+}
+
+/// One signal behind a feed score. `factor` groups the codes for a person:
+/// `file`, `run`, `mention`, `reference`, `stage`, `words`, or `owner` on
+/// the owner's own feed (`@you`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FeedSignal {
+    pub factor: String,
+    /// The reason code it scored with (`file_clash`, `on_run` …).
+    pub code: String,
+    /// 0 to 1.
+    pub weight: f64,
+}
+
+/// A crew feed message that reached a mate, as it was sent.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FeedSent {
+    pub at: i64,
+    pub text: String,
 }
 
 /// One piece of work waiting in a stage queue (`ttyl crew debug`, #565).
@@ -5033,6 +5064,9 @@ pub struct CrewLease {
 pub struct CrewTask {
     pub id: String,
     pub run: String,
+    /// `run` as a person reads it (see `RouterChatMessage.run_tag`).
+    #[serde(default)]
+    pub run_tag: String,
     pub stage: String,
     /// `waiting`, `ready`, `claimed`, `completed`, `failed`, `blocked` or
     /// `canceled`.

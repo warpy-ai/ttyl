@@ -321,6 +321,15 @@ CREATE TABLE IF NOT EXISTS crew_feed_cursor (
     seq        INTEGER NOT NULL,
     PRIMARY KEY (workspace, mate_id)
 );
+-- The last crew feed text that reached each mate (an urgent message or a
+-- digest), as sent, for the Board's For You (H7, B4).
+CREATE TABLE IF NOT EXISTS crew_feed_sent (
+    workspace  INTEGER NOT NULL,
+    mate_id    TEXT NOT NULL,
+    at         INTEGER NOT NULL,
+    text       TEXT NOT NULL,
+    PRIMARY KEY (workspace, mate_id)
+);
 
 -- The 0 to 1 grade of a finished run by the workspace's rubrics (core/
 -- crew_run_scores.rs, #592). One row per run the scorer has looked at:

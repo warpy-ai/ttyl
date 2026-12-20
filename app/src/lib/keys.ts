@@ -77,6 +77,7 @@ export const SCOPES = {
   'sheet:project': { parent: 'window', where: 'The project view' },
   home: { parent: 'window', where: 'The Project home' },
   'sheet:keys': { parent: 'window', where: 'The keys sheet' },
+  board: { parent: 'home', where: 'A thread on the Project home’s Board, with the keyboard on its row' },
   drawer: { parent: 'box', where: 'A Crew drawer, with the keyboard in it' },
 } as const satisfies Record<string, { parent: string | null; where: string }>
 
@@ -201,6 +202,7 @@ export const KEYS = [
   { id: 'home-open', scope: 'home', keys: ['Enter'], label: 'Open the row: a thread or a mate in its box, a run in its detail' },
   { id: 'home-back', scope: 'home', keys: ['Esc'], label: 'From a run’s detail, back to its tab; else close the Project home' },
   { id: 'keys-sheet', scope: 'home', keys: ['?'], label: 'The keys sheet, outside a text field' },
+  { id: 'board-action', scope: 'board', keys: ['Alt+1', 'Alt+2', 'Alt+3'], shadows: 'home-tab', label: 'The picked Board thread’s actions, in the order its pills show them: Peek and Release on a claim; Retry, Continue without it and Cancel the run on a blocked task' },
   { id: 'keys-close', scope: 'sheet:keys', keys: ['Esc', '?'], label: 'Close the keys sheet' },
   { id: 'drawer-view', scope: 'drawer', keys: ['Alt+1', 'Alt+2', 'Alt+3', 'Alt+4'], shadows: 'box-option', label: 'Go to that view of the drawer: Graph, Lanes, Stream, Feed' },
   { id: 'drawer-home', scope: 'drawer', keys: ['Mod+P'], shadows: 'project-view', label: 'The drawer’s view on the Project home' },
@@ -470,6 +472,7 @@ export function keySheet(): { note: string; groups: { title: string; rows: Sheet
           { id: 'home-move', caps: 2, text: t('Move through threads, runs or tasks'), note: t('{j} and {k} too', { j: hint('home-move', 3) ?? '', k: hint('home-move', 2) ?? '' }) },
           { id: 'home-open', text: t('Open it'), note: t('a thread in its panel, a run in its detail') },
           { id: 'home-back', text: t('Back from a run to its tab') },
+          { id: 'board-action', text: t('A Board thread’s actions'), note: t('in place of the tabs, on its row') },
         ],
       },
       {

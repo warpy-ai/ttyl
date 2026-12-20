@@ -444,6 +444,7 @@ for (const platform of ['mac', 'linux'] as const)
           return $('.switcher input')!
         case 'captain':
         case 'drawer':
+        case 'board':
           // Crew only: not pressed here (see CREW_ONLY below).
           return document.body
         case 'card':
@@ -706,9 +707,9 @@ for (const platform of ['mac', 'linux'] as const)
     }, 20_000)
     // The shell's own keys never reach the window (the test above checks lib.rs).
     const SHELL_ONLY = new Set(['summon', 'talk'])
-    // The Captain panel and the Crew drawer show only with Crew on, which this
-    // window's demo is not: RouterChat.test.tsx and Crew.test.tsx press their keys there.
-    const CREW_ONLY = new Set<Scope>(['captain', 'drawer'])
+    // The Captain panel, the Crew drawer and the Board show only with Crew on, which this
+    // window's demo is not: RouterChat.test.tsx, Crew.test.tsx and BoardChannels.test.tsx press their keys there.
+    const CREW_ONLY = new Set<Scope>(['captain', 'drawer', 'board'])
     // Alt+Mod+V leaves the demo's bar transcribing for a while, so global goes last.
     // A routed send's Mod+R comes before the card's for 30 seconds, so the
     // proposal goes before the bar sends anything.
