@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test'
 import { act, createElement } from 'react'
-import { createRoot } from 'react-dom/client'
+import { createRoot, isolate } from '../lib/testing.ts'
 import type { Shell } from '../lib/bridge.ts'
 
 // The router panel (#663): the owner's line shows at once with the Captain
@@ -14,6 +14,7 @@ beforeAll(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 })
 afterAll(() => GlobalRegistrator.unregister())
+isolate()
 
 const tick = () => act(async () => void (await new Promise((r) => setTimeout(r, 10))))
 

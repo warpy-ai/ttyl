@@ -505,6 +505,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const away = !summoned && !palette && !prompt
   awayRef.current = away
   setBarAway(away)
+  // A bar that is gone is out of sight too: drops and snapshots go back to the panels.
+  useEffect(() => () => setBarAway(true), [])
   const wrap = useRef<HTMLDivElement>(null)
   // Coming up it takes the keyboard (unless a prompt's own field did);
   // going away it lets go first, so with no line to take it (no box, the
