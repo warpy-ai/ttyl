@@ -274,6 +274,7 @@ test('? opens the keys sheet, its caps from the key table; Esc closes it and kee
     '↑ ↓ Move through threads, runs or tasks · J and K too',
     '⏎ Open it · a thread in its panel, a run in its detail',
     'Esc Back from a run to its tab',
+    '⌥ 1–3 A Board thread’s actions · in place of the tabs, on its row',
     '⌥ 1–4 Graph, Lanes, Stream, Feed',
     '⌘ P The same view on the home',
   ])
