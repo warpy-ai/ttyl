@@ -713,7 +713,7 @@ export function Graph({
               <button
                 type="button"
                 className="btn"
-                disabled={holding.has(sel.stage)}
+                disabled={holding.has(sel.stage) || stale}
                 title={sel.held ? t('Hand out queued runs again') : t('Stop handing out runs; claims already held carry on')}
                 onClick={() => {
                   const stage = sel.stage

@@ -603,3 +603,84 @@ test('A failed hold shows on its own stage only, and a deferred board read keeps
   expect(btn().disabled).toBe(false)
   await done()
 })
+
+function holdBridge() {
+  const s = { held: false, readFails: false, defer: false, gates: [] as (() => void)[], listeners: [] as ((e: unknown) => void)[], posts: 0 }
+  const bridge = {
+    api: async (method: string, path: string, body?: unknown) => {
+      if (method === 'POST') {
+        s.posts++
+        s.held = (body as { held: boolean }).held
+        return {}
+      }
+      if (!path.startsWith('/v1/crew/debug')) return { events: [], cursor: 0, more: false }
+      if (s.readFails) throw new Error('down')
+      // The snapshot is taken when the read starts, as ttyld would answer it.
+      const snap = { crew: true, events: [], last_seq: 0, stages: [{ stage: 'build', role: 'eng', mates: [], queued: 0, ...(s.held ? { held: true } : {}) }], queue: [], warnings: [] }
+      return s.defer ? new Promise((r) => s.gates.push(() => r(snap))) : snap
+    },
+    onEvent: (cb: (e: unknown) => void) => (s.listeners.push(cb), () => {}),
+  } as unknown as Bridge
+  return { s, bridge }
+}
+
+async function openBuild(el: HTMLElement) {
+  await act(async () => {
+    el.querySelector<HTMLElement>('.crew-node[role="button"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, 20))
+  })
+  const btn = () => el.querySelector<HTMLButtonElement>('.crew-stage-head .btn')!
+  const wait = (ms: number) => act(async () => void (await new Promise((r) => setTimeout(r, ms))))
+  return { btn, wait }
+}
+
+test('A hold written while an older board read is in flight ends on the new state, not the old snapshot', async () => {
+  const { s, bridge } = holdBridge()
+  const { el, done } = await mount(bridge)
+  await tab(el, 'Graph')
+  const { btn, wait } = await openBuild(el)
+  expect(btn().textContent).toBe('Hold')
+  // A handoff nudges a read; hold it open with its pre-write snapshot (held: false).
+  s.defer = true
+  await act(async () => s.listeners.forEach((l) => l({ type: 'handoff' })))
+  await wait(300)
+  expect(s.gates).toHaveLength(1)
+  s.defer = false
+  await act(async () => {
+    btn().click()
+    await new Promise((r) => setTimeout(r, 30))
+  })
+  expect(s.posts).toBe(1)
+  expect(btn().disabled).toBe(true)
+  // The old read lands after the write; a second read, taken after it, follows.
+  await act(async () => {
+    s.gates.splice(0).forEach((g) => g())
+    await new Promise((r) => setTimeout(r, 30))
+  })
+  expect(btn().textContent).toBe('Release')
+  expect(btn().disabled).toBe(false)
+  await done()
+})
+
+test('The action stays off while the board is stale: write ok, read fails, retry lands', async () => {
+  const { s, bridge } = holdBridge()
+  const { el, done } = await mount(bridge)
+  await tab(el, 'Graph')
+  const { btn, wait } = await openBuild(el)
+  s.readFails = true
+  await act(async () => {
+    btn().click()
+    await new Promise((r) => setTimeout(r, 30))
+  })
+  expect(s.posts).toBe(1)
+  // The write landed but the board can't be read: the card is greyed and offers nothing to click.
+  expect(el.querySelector('.crew-graph.stale')).not.toBeNull()
+  expect(btn().disabled).toBe(true)
+  s.readFails = false
+  const retry = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /retry/i.test(b.textContent ?? ''))
+  if (retry) await act(async () => void (retry.click(), await new Promise((r) => setTimeout(r, 30))))
+  else await wait(3500)
+  expect(btn().textContent).toBe('Release')
+  expect(btn().disabled).toBe(false)
+  await done()
+})
