@@ -66,12 +66,15 @@ export interface TalkSide {
 /** "#3 review" reads as "review" on a chip; a bare "#3" stays. */
 export const shortLabel = (label: string) => label.replace(/^#\d+\s+(?=\S)/, '')
 
+/** A talk's end by name: the Captain by its own name, whatever ttyld stored for it ("Router"); a mate by its short label. */
+export const partyName = (id: string | undefined, label: string | undefined) => (id === 'router' ? t('Captain') : shortLabel(label ?? ''))
+
 /** A stored talk has ended: done, or failed when it failed. Live is ttyld's (a `LiveTalk` still open). */
 export const talkState = (talk: TalkView): TalkState => (talk.ok ? 'done' : 'failed')
 
 export function talkSide(talk: TalkView, mateId: string): TalkSide {
   const out = talk.from_id === mateId
-  const party = talk.kind === 'recall' ? `“${talk.summary}”` : shortLabel((out ? talk.to_label : talk.from_label) ?? '')
+  const party = talk.kind === 'recall' ? `“${talk.summary}”` : out ? partyName(talk.to_id, talk.to_label) : partyName(talk.from_id, talk.from_label)
   return { kind: talk.kind, state: talkState(talk), dir: out ? 'out' : 'in', party }
 }
 
@@ -82,6 +85,8 @@ export interface TalkRow extends TalkSide {
   pair: string
   /** The other mate, for a click to open; none for a recall or the router. */
   other?: string
+  /** The other end is the Captain: the chip shows its mark. */
+  captain?: boolean
   title: string
   at: number
 }
@@ -89,14 +94,14 @@ export interface TalkRow extends TalkSide {
 const storedRow = (x: TalkView, mateId: string): TalkRow => {
   const side = talkSide(x, mateId)
   const other = side.dir === 'out' ? x.to_id : x.from_id
-  return { ...side, id: x.id, pair: x.id, other: other && other !== 'router' ? other : undefined, title: noteText(x, mateId), at: x.at }
+  return { ...side, id: x.id, pair: x.id, other: other && other !== 'router' ? other : undefined, captain: other === 'router', title: noteText(x, mateId), at: x.at }
 }
 
 /** A live talk this mate is part of (open, or ended a moment ago); null for someone else's. */
 export function liveRow(x: LiveTalk, mateId: string): TalkRow | null {
   if (x.from_id !== mateId && x.to_id !== mateId) return null
   const out = x.from_id === mateId
-  const named = shortLabel((out ? x.to_label : x.from_label) ?? '')
+  const named = out ? partyName(x.to_id, x.to_label) : partyName(x.from_id, x.from_label)
   const state: TalkState = x.ended_at === undefined ? 'live' : x.ok === false ? 'failed' : 'done'
   const other = out ? x.to_id : x.from_id
   return {
@@ -107,6 +112,7 @@ export function liveRow(x: LiveTalk, mateId: string): TalkRow | null {
     party: x.kind === 'handoff' ? x.run_tag || named : named,
     pair: x.talk_id ?? x.id,
     other: other && other !== 'router' ? other : undefined,
+    captain: other === 'router',
     title: x.summary ? `${named}: ${x.summary}` : named,
     at: x.started_at,
   }
@@ -134,8 +140,8 @@ export function panelTalks(rows: TalkRow[]): { header: TalkRow[] } {
 /** The inline note's words, from this box's side. */
 export function noteText(talk: TalkView, mateId: string): string {
   const out = talk.from_id === mateId
-  const from = shortLabel(talk.from_label)
-  const to = shortLabel(talk.to_label ?? '')
+  const from = partyName(talk.from_id, talk.from_label)
+  const to = partyName(talk.to_id, talk.to_label)
   let text: string
   switch (talk.kind) {
     case 'consult':

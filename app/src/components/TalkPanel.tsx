@@ -8,7 +8,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import { t } from '../lib/i18n/index.ts'
 import { hoverTalk, panelTalks, shortLabel, talkRows, talkSide, useHoveredTalk, type TalkRow } from '../lib/talks.ts'
 import type { LiveTalk, MateView, TalkView } from '../lib/types.ts'
-import { TalkChip, TalkIcon } from './TalkIcon.tsx'
+import { RouterMark, TalkChip, TalkIcon } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
 
 /**
@@ -33,7 +33,7 @@ export function TalkHeader({ bridge, rows, mates }: { bridge: Bridge; rows: Talk
             kind={x.kind}
             state={x.state}
             dir={x.dir}
-            party={other ? <Tile mate={other} emoji={false} /> : x.party}
+            party={other ? <Tile mate={other} emoji={false} /> : x.captain ? <RouterMark size={14} /> : x.party}
             paired={hovered === x.pair}
             title={x.title}
             onPair={(on) => hoverTalk(on ? x.pair : null)}
