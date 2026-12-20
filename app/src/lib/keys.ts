@@ -73,6 +73,7 @@ export const SCOPES = {
   'sheet:manage': { parent: 'window', where: 'Settings' },
   'sheet:setup': { parent: 'window', where: 'Setup' },
   'sheet:project': { parent: 'window', where: 'The project view' },
+  home: { parent: 'window', where: 'The Project home' },
 } as const satisfies Record<string, { parent: string | null; where: string }>
 
 export type Scope = keyof typeof SCOPES
@@ -186,7 +187,9 @@ export const KEYS = [
   { id: 'setup-page', scope: 'sheet:setup', keys: ['←', '→'], label: 'The previous or the next page' },
 
   // ---- the project view (docs/PROJECTS-PHASE-6.md, 6.3) ----
-  { id: 'project-view', scope: 'window', keys: ['Mod+P'], label: 'The project view: the current project’s roster, backlog and sessions, as a sheet', palette: 'project' },
+  { id: 'project-view', scope: 'window', keys: ['Mod+P'], label: 'The Project home: the project’s header and Captain line, then Activity, Threads, Graph, Lanes, Board and Map', palette: 'home' },
+  { id: 'home-tab', scope: 'home', keys: ['Alt+1', 'Alt+2', 'Alt+3', 'Alt+4', 'Alt+5', 'Alt+6'], label: 'Go to that tab of the Project home, in order' },
+  { id: 'home-tab-step', scope: 'home', keys: ['Ctrl+Tab', 'Ctrl+Shift+Tab'], label: 'The next or the previous tab of the Project home' },
   { id: 'project-column', scope: 'sheet:project', keys: ['Tab', 'Shift+Tab'], label: 'The next or the previous column' },
   { id: 'project-move', scope: 'sheet:project', keys: ['↑', '↓'], label: 'Move between rows. Typing filters the column: every word must match the title, the agent or the mate' },
   { id: 'project-enter', scope: 'sheet:project', keys: ['Enter'], label: 'Roster: open the mate’s box. Backlog: pick the mate that picks it up (1–9 or a name). Sessions: open it in its mate’s box, resuming it' },

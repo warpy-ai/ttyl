@@ -37,9 +37,9 @@ export function useWindowShortcuts(bridge: Bridge) {
         e.preventDefault()
         bridge.palette()
       } else if (matches(e, 'project-view')) {
-        // Mod+P: the current project's view, as a sheet.
+        // Mod+P: the current project's home (H0), in place of the boxes.
         e.preventDefault()
-        void bridge.showProject()
+        void bridge.showCrew(null)
       } else if (matches(e, 'focus-bar')) {
         // Mod+L: back to the input bar from a box, the dock or the huddle.
         e.preventDefault()

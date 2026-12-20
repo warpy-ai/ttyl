@@ -38,7 +38,8 @@ import { CrewOff, Feed, Graph, Lanes, Stream, Unreachable, codeSpans, mateAvatar
 
 /** The full view's tabs: the side tab's, less Chat, which has its own panel. */
 const TABS = ['graph', 'lanes', 'stream', 'feed'] as const
-type Tab = (typeof TABS)[number]
+export type CrewFullTab = (typeof TABS)[number]
+type Tab = CrewFullTab
 
 function tabName(v: Tab): string {
   switch (v) {
@@ -485,6 +486,8 @@ export function CrewFull({
   style,
   repos = 1,
   covered = false,
+  tab: shown,
+  bare = false,
 }: {
   bridge: Bridge
   state: DaemonState
@@ -496,8 +499,13 @@ export function CrewFull({
   repos?: number
   /** A sheet is over the view: Esc is the sheet's. */
   covered?: boolean
+  /** The Project home holds the tabs: this view shows `tab` and draws no header. */
+  tab?: Tab
+  /** Inside the Project home: no header, no autofocus, and Esc is the home's. */
+  bare?: boolean
 }) {
-  const [tab, setTab] = useState<Tab>('graph')
+  const [own, setTab] = useState<Tab>('graph')
+  const tab = shown ?? own
   const [picked, setPicked] = useState<string | null>(null)
   const [gen, setGen] = useState(0)
   const { events, crew, error, retry: retryEvents } = useCrewEvents(bridge, workspace, true)
@@ -555,7 +563,7 @@ export function CrewFull({
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       // A sheet over the view (Project, Settings…) takes Esc first.
-      if (e.key !== 'Escape' || e.defaultPrevented || covered) return
+      if (e.key !== 'Escape' || e.defaultPrevented || covered || bare) return
       const el = e.target as HTMLElement | null
       if (el?.closest?.('input, textarea, select, [contenteditable="true"]')) return
       e.preventDefault()
@@ -564,12 +572,12 @@ export function CrewFull({
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
-  }, [run, covered])
-  useEffect(() => root.current?.focus(), [])
+  }, [run, covered, bare])
+  useEffect(() => void (bare || root.current?.focus()), [])
 
   return (
-    <div className="crew-full" style={style} ref={root} tabIndex={-1} role="region" aria-label={t('Crew, full view')}>
-      <header className="crew-full-head">
+    <div className={`crew-full${bare ? ' bare' : ''}`} style={style} ref={root} tabIndex={-1} role="region" aria-label={t('Crew, full view')}>
+      {!bare && <header className="crew-full-head">
         <nav className="crew-crumbs" aria-label={t('Where you are')}>
           {run ? (
             <>
@@ -600,8 +608,8 @@ export function CrewFull({
             <path d="M12 4v16" />
           </svg>
         </button>
-        <kbd className="crew-full-key dim">{keyLabel('Mod+0')}</kbd>
-      </header>
+        <kbd className="crew-full-key dim">{keyLabel('Mod+P')}</kbd>
+      </header>}
       {crew === false ? (
         <CrewOff key={gen} bridge={bridge} workspace={workspace} on={() => (setGen((g) => g + 1), retry())} />
       ) : (

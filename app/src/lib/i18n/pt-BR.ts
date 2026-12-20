@@ -1442,7 +1442,6 @@ const ptBR: Record<string, string> = {
   'Opens Tailscale. Turn it on from its menu bar icon.': 'Abre o Tailscale. Ligue pelo ícone na barra de menus.',
   'Waiting for Tailscale… this page checks again on its own.': 'Esperando o Tailscale… esta página confere de novo sozinha.',
   // The one window and session tabs.
-  'No boxes open': 'Nenhuma caixa aberta',
   'Opened by the mate': 'Aberta pelo parça',
   'New terminal': 'Novo terminal',
   'More': 'Mais',
@@ -1796,7 +1795,6 @@ const ptBR: Record<string, string> = {
   "Add to {name}'s turn": 'Acrescente ao turno de {name}',
   'Attach files': 'Anexar arquivos',
   '{key} the workspace': '{key} o workspace',
-  'Click a mate above, press {key}–9, or {palette} to start one.': 'Clique num parça acima, aperte {key}–9, ou {palette} para chamar um.',
   'How mates sit in the window. You can also switch from the title bar.': 'Como os parças ficam na janela. Você também troca pela barra de título.',
   'Seamless splits': 'Divisões contínuas',
   'Soft cards': 'Cartões suaves',
@@ -2466,7 +2464,6 @@ const ptBR: Record<string, string> = {
   '{n} guards refused': '{n} guards recusados',
   '{n} run live': '{n} run ativa',
   '{n} runs live': '{n} runs ativas',
-  "the map with every edge rule, and a run's way through it": 'o mapa com a regra de cada seta, e o caminho de uma run',
   // Chat with (R6, R6b) and the Router only rail (R2), #668
   'Mates and router': 'Parças e roteador',
   'Router only': 'Só o roteador',
@@ -2621,6 +2618,22 @@ const ptBR: Record<string, string> = {
   'the file mates read': 'o arquivo que os mates leem',
   '{n} problem to fix before saving': '{n} problema para corrigir antes de salvar',
   '{n} problems to fix before saving': '{n} problemas para corrigir antes de salvar',
+  // The Project home (views/ProjectHome.tsx, lib/home.ts, H0).
+  'Project home': 'Início do projeto',
+  'Activity, Threads, Graph, Lanes, Board and Map': 'Atividade, Conversas, Grafo, Raias, Quadro e Mapa',
+  'Threads': 'Conversas',
+  'Board': 'Quadro',
+  'Map': 'Mapa',
+  'Crew off': 'Crew desligado',
+  'Ask the Captain about {name}, or give the crew work': 'Pergunte ao Capitão sobre {name}, ou dê trabalho ao Crew',
+  'Talk to the Captain': 'Falar com o Capitão',
+  'To the Captain': 'Para o Capitão',
+  'Project views': 'Visões do projeto',
+  'A year of runs, the busiest day and this week by mate.': 'Um ano de runs, o dia mais cheio e esta semana por parça.',
+  'Every session in this project, grouped by what it needs from you.': 'Cada sessão deste projeto, agrupada pelo que precisa de você.',
+  'Channels, tasks, who talks to whom, and what is for you.': 'Canais, tarefas, quem fala com quem, e o que é para você.',
+  'Coming next': 'Vem a seguir',
+  'Roster, backlog and sessions': 'Time, backlog e sessões',
 }
 
 export default ptBR
