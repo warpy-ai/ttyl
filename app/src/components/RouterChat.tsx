@@ -961,9 +961,12 @@ export function RouterPanel({
           <span className="router-watch dim">{runs > 0 ? tn(runs, 'Watching {n} run', 'Watching {n} runs') : ''}</span>
         )}
         <kbd className="router-key">{keyLabel('Mod+0')}</kbd>
-        {sideBtn}
-        {expandBtn}
-        {moreMenu}
+        {/* R1 and R2 draw a bare header: its buttons show on hover, on focus, or while a menu is open. */}
+        <span className="router-tools">
+          {sideBtn}
+          {expandBtn}
+          {moreMenu}
+        </span>
       </header>
       {lines === null ? (
         <p className="dim router-empty">{error ? t("Can't reach ttyld.") : ''}</p>

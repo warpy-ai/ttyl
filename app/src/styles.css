@@ -3760,6 +3760,14 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-details-state.error, .router-details-state.unreachable { color: var(--ask); }
 .router-head { flex: none; display: flex; align-items: center; gap: 9px; height: 40px; box-sizing: border-box; padding: 0 12px 0 16px; font-size: 13px; }
 .router-head b { color: var(--text); font-weight: 600; }
+.router-tools { display: contents; }
+.router-tools > * { opacity: 0; transition: opacity 120ms ease; }
+.router-head:hover .router-tools > *,
+.router-head:focus-within .router-tools > *,
+.router-tools > :has([aria-expanded='true']),
+.router-tools > [aria-expanded='true'],
+.router-tools > [aria-pressed='true'] { opacity: 1; }
+@media (hover: none) { .router-tools > * { opacity: 1; } }
 .router-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .router-watch { margin-left: auto; white-space: nowrap; font-size: 12px; }
 .router-empty { margin: 0; padding: 8px 14px; font-size: 13px; }
