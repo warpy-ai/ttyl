@@ -9,6 +9,7 @@ import { useEffect, useRef, type CSSProperties, type KeyboardEvent as ReactKeybo
 import type { Bridge } from '../lib/bridge.ts'
 import { CrewFull } from '../components/CrewFull.tsx'
 import { CrewMap } from '../components/CrewMap.tsx'
+import { HomeActivity } from '../components/HomeActivity.tsx'
 import { CrewOff, mateAvatar } from '../components/Crew.tsx'
 import { Threads } from '../components/Threads.tsx'
 import { HOME_TABS, homeTabName, stepTab, type HomeTab } from '../lib/home.ts'
@@ -141,7 +142,9 @@ export function ProjectHome({
         </nav>
       </header>
       <div className="home-body">
-        {tab === 'graph' || tab === 'lanes' ? (
+        {tab === 'activity' ? (
+          <HomeActivity bridge={bridge} state={state} workspace={workspace} />
+        ) : tab === 'graph' || tab === 'lanes' ? (
           <CrewFull bridge={bridge} state={state} workspace={workspace} run={run} name={name} repos={ws?.github?.length ?? 1} covered={covered} tab={tab} bare />
         ) : tab === 'threads' ? (
           <Threads bridge={bridge} state={state} workspace={workspace} />
