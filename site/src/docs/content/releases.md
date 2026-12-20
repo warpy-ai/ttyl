@@ -12,13 +12,12 @@ git tag v0.1.0-beta.2
 git push origin v0.1.0-beta.2
 ```
 
-The Release workflow (`.github/workflows/release.yml`) builds on `macos-15` (Apple Silicon) and `macos-15-intel`, then attaches to that tag's GitHub release:
+The Release workflow (`.github/workflows/release.yml`) builds on `macos-15` and `macos-15-intel` (macOS), `ubuntu-22.04` and `ubuntu-22.04-arm` (Linux), and `windows-latest` and `windows-11-arm` (Windows), then attaches to that tag's GitHub release:
 
 | File | What |
 | --- | --- |
-| `ttyl_<version>_aarch64.dmg`, `ttyl_<version>_x64.dmg` | The app |
-| `ttyl_<version>_<arch>.app.zip` | The app, zipped |
-| `ttyl-cli_<version>_<target>.tar.gz` | `ttyl` and `ttyld` on their own |
+| `.dmg`, `.app.zip` (macOS), `-setup.exe` (Windows), `.deb`, `.AppImage` (Linux), `.pkg.tar.zst` (Arch) | The app. Exact names are in the [installation table](/docs/installation/) |
+| `ttyl-cli_<version>_<target>.tar.gz` (`.zip` on Windows) | `ttyl` and `ttyld` on their own |
 | `SHA256SUMS.txt` | Checksums |
 
 - The version comes from the tag.
@@ -35,6 +34,8 @@ ls dist/release/
 
 ## What's in the bundle
 
+The macOS bundle:
+
 ```text
 ttyl.app/Contents/
   MacOS/ttyl                    the app
@@ -42,7 +43,7 @@ ttyl.app/Contents/
   MacOS/ttyl-worker             the mate worker, compiled with Bun
 ```
 
-Claude Code and the other coding agents come from the user's Mac, not the bundle. The user doesn't need Bun.
+Claude Code and the other coding agents come from the user's machine, not the bundle. The user doesn't need Bun.
 
 ## Signing and notarization
 

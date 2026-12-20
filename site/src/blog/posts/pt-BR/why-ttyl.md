@@ -72,7 +72,7 @@ Esse canto está ficando mais cheio, e isso é um bom sinal. Os companheiros est
 
 ## Onde ele ainda deixa a desejar {#where-it-falls-short}
 
-Sendo honesto sobre as lacunas: o app de iPhone está a caminho, mas o pareamento já funciona no app de desktop. O instalador do Windows ainda não é assinado. Os parças com Claude são os mais completos; os outros agentes têm a mesma barra, os mesmos status e as mesmas perguntas, mas menos extras. É software novo, e ele muda rápido.
+Sendo honesto sobre as lacunas: o app de iPhone está a caminho, mas o pareamento já funciona no app do Mac. O instalador do Windows ainda não é assinado. Os parças com Claude são os mais completos; os outros agentes têm a mesma barra, os mesmos status e as mesmas perguntas, mas menos extras. É software novo, e ele muda rápido.
 
 ## Por que "talk to you later" {#why-the-name}
 

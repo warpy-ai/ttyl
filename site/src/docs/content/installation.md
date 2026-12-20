@@ -7,7 +7,7 @@ description: Download the desktop app for macOS, Windows or Linux, install the c
 
 | What | Why |
 | --- | --- |
-| macOS 13 or later (Apple Silicon or Intel), Windows 10 or 11 (x64 or arm64), or Linux (x86_64 or aarch64) | ttyl is a native desktop app (Tauri). |
+| macOS 13 or later (Apple Silicon or Intel), Windows 10 or 11 (x64) or Windows 11 (arm64), or Linux (x86_64 or aarch64) | ttyl is a native desktop app (Tauri). |
 | At least one coding agent | Every mate drives an agent CLI you installed and signed in to. [Claude Code](https://code.claude.com) is the default and the one setup checks; Codex, Gemini CLI, Cursor, OpenCode, GitHub Copilot, Goose, Qwen Code and Kimi Code work too. |
 | Your agents' own plans | Mates use each agent's own subscription limits. Claude mates can also bill per token on a Console API key. |
 
@@ -42,14 +42,13 @@ Builds are attached to each [GitHub release](https://github.com/warpy-ai/ttyl/re
 | `ttyl_<version>_x64-setup.exe`, `ttyl_<version>_arm64-setup.exe` | Windows 10 or 11 (x64), Windows 11 (arm64) |
 | `ttyl_<version>_amd64.deb`, `ttyl_<version>_arm64.deb` | Debian and Ubuntu (x86_64, arm64) |
 | `ttyl_<version>_x86_64.AppImage`, `ttyl_<version>_aarch64.AppImage` | Other Linux distributions |
+| `ttyl-bin-<version>-1-x86_64.pkg.tar.zst` | Arch Linux (x86_64), install with `pacman -U` |
 | `ttyl-cli_<version>_<target>.tar.gz` (`.zip` on Windows) | The `ttyl` and `ttyld` command-line tools on their own |
 | `SHA256SUMS.txt` | Checksums for all of the above |
 
 On macOS, open the `.dmg` and drag **ttyl** to Applications. On Windows, run the installer: it installs for your user only and needs no administrator. On Linux, install the `.deb` with your package manager, or make the AppImage executable and run it.
 
 > [!WARNING]
-> **macOS:** beta builds are not notarized yet. The first time, right-click **ttyl** in Applications and choose **Open**, or run `xattr -dr com.apple.quarantine /Applications/ttyl.app`.
->
 > **Windows:** the installer is not signed yet, so SmartScreen warns the first time. Choose **More info**, then **Run anyway**.
 
 Verify a download if you like:
