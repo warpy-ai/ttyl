@@ -992,7 +992,7 @@ export function createDemoBridge(): Shell {
   const modes = new Map<string, ProfileMode>([['code', 'api_key'], ['codex', 'codex']])
   /** Profiles whose Console key was saved in Settings → Profiles (ttyld keeps it in the Keychain). */
   const savedKeys = new Set<string>(['code'])
-  // A year of made-up team activity, quieter at weekends, and workspace n's last 7 days by mate.
+  // A year of made-up team activity, quieter at weekends, workspace n's last 7 days by mate, and each mate's share of the year.
   const activityView = (n: number): ActivityView => {
     const days: ActivityView['days'] = []
     const today = new Date()
@@ -1006,7 +1006,16 @@ export function createDemoBridge(): Shell {
     }
     const roster = [...mates.values()].filter((c) => !c.parent && inRoster(c, n)).sort((a, b) => a.number - b.number)
     const byMate = [...roster.slice(0, 5).map((c, i) => ({ mate_id: c.id, count: [29, 23, 21, 14, 9][i]! })), { mate_id: 'router', count: 6 }]
-    return { days, repos: [{ repo: REPO, merged: 41 }, { repo: 'acme/api', merged: 17 }, { repo: 'acme/docs', merged: 6 }], mates: byMate.sort((a, b) => b.count - a.count) }
+    // Each day's count split over the same mates, the first ones busiest, for By mate.
+    const mate_days = days.flatMap(({ date, count }, i) => {
+      const split = new Map<string, number>()
+      for (let k = 0; k < count; k++) {
+        const who = byMate[(i * 7 + k * k) % (k % 3 === 0 ? 2 : byMate.length)]!.mate_id
+        split.set(who, (split.get(who) ?? 0) + 1)
+      }
+      return [...split].map(([mate_id, n]) => ({ mate_id, date, count: n }))
+    })
+    return { days, repos: [{ repo: REPO, merged: 41 }, { repo: 'acme/api', merged: 17 }, { repo: 'acme/docs', merged: 6 }], mates: [...byMate].sort((a, b) => b.count - a.count), mate_days }
   }
   const factoryView = (n: number): FactoryView => {
     const issues = teamIssues.get(n) ?? 'linear'

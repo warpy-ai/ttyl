@@ -2635,6 +2635,10 @@ const ptBR: Record<string, string> = {
   'Load older': 'Carregar mais antigas',
   'Earlier': 'Antes',
   'Asks you': 'Pergunta a você',
+  'Activity view': 'Visão da atividade',
+  'All': 'Tudo',
+  'By mate': 'Por parça',
+  'Nothing by mate yet. Each mate gets its own year here as the crew works.': 'Nada por parça ainda. Cada parça ganha seu próprio ano aqui conforme a equipe trabalha.',
 }
 
 export default ptBR

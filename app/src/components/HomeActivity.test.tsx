@@ -44,6 +44,12 @@ const busy: ActivityView = {
     { mate_id: 'router', count: 4 },
     { mate_id: 'review', count: 2 },
   ],
+  mate_days: [
+    { mate_id: 'review', date: ymd(ago(10)), count: 5 },
+    { mate_id: 'gone', date: ymd(ago(10)), count: 2 },
+    { mate_id: 'eng', date: ymd(ago(3)), count: 3 },
+    { mate_id: 'router', date: ymd(ago(3)), count: 2 },
+  ],
 }
 
 async function mount(view: ActivityView) {
@@ -107,5 +113,23 @@ test('with nothing yet, it says so instead of an empty graph', async () => {
   expect(el.querySelector('.home-activity-empty')).not.toBeNull()
   expect(el.querySelector('.home-activity-total')).toBeNull()
   expect(el.querySelector('.home-activity-row')).toBeNull()
+  await done()
+})
+
+test('By mate gives each mate its own year, busiest first, and a row opens the mate', async () => {
+  const { el, calls, done } = await mount(busy)
+  const tabs = [...el.querySelectorAll<HTMLElement>('.home-activity-seg [role="tab"]')]
+  expect(tabs.map((b) => [b.textContent, b.getAttribute('aria-selected')])).toEqual([
+    ['All', 'true'],
+    ['By mate', 'false'],
+  ])
+  await act(async () => tabs[1]!.click())
+  expect(tabs[1]!.getAttribute('aria-selected')).toBe('true')
+  expect(el.querySelector('.home-activity-row')).toBeNull()
+  expect(texts(el, '.home-activity-year .home-activity-name')).toEqual(['#2 review', '#1 eng', 'Captain'])
+  expect(texts(el, '.home-activity-year .home-activity-count')).toEqual(['5handoffs and merges', '3handoffs and merges', '2handoffs and merges'])
+  calls.length = 0
+  await act(async () => el.querySelector<HTMLElement>('.home-activity-year')!.click())
+  expect(calls).toEqual(['hide', 'target review', 'open review'])
   await done()
 })

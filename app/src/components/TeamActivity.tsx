@@ -14,8 +14,8 @@ function level(count: number): ContributionLevel {
 }
 
 /** Every day from the Sunday `weeks` weeks back to today, zeros included. */
-export function toContributions(activity: ActivityView, today = new Date(), weeks = WEEKS): Contribution[] {
-  const counts = new Map(activity.days.map((d) => [d.date, d.count]))
+export function toContributions(days: ActivityView['days'], today = new Date(), weeks = WEEKS): Contribution[] {
+  const counts = new Map(days.map((d) => [d.date, d.count]))
   const out: Contribution[] = []
   for (const d = firstDay(today, weeks); d <= today; d.setDate(d.getDate() + 1)) {
     const date = ymd(d)
@@ -37,7 +37,7 @@ export function TeamActivity({ bridge, version, workspace }: { bridge: Bridge; v
   return (
     <GitHubActivity
       className="team-activity"
-      contributions={toContributions(activity)}
+      contributions={toContributions(activity.days)}
       repos={activity.repos.map((r) => ({ name: r.repo.split('/').pop() || r.repo, count: r.merged }))}
       months={12}
       showMonths

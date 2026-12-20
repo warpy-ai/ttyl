@@ -25,6 +25,21 @@ export interface ActivitySummary {
   mates: { mate_id: string; count: number; share: number }[]
 }
 
+/** Each mate's year: its days and their sum, busiest mate first, for the By mate view. */
+export function mateYears(view: ActivityView, today: Date): { mate_id: string; total: number; days: ActivityView['days'] }[] {
+  const from = ymd(firstDay(today))
+  const by = new Map<string, ActivityView['days']>()
+  for (const { mate_id, date, count } of view.mate_days ?? []) {
+    if (date < from) continue
+    const days = by.get(mate_id) ?? []
+    days.push({ date, count })
+    by.set(mate_id, days)
+  }
+  return [...by]
+    .map(([mate_id, days]) => ({ mate_id, days, total: days.reduce((n, d) => n + d.count, 0) }))
+    .sort((a, b) => b.total - a.total || a.mate_id.localeCompare(b.mate_id))
+}
+
 export function activitySummary(view: ActivityView, today: Date): ActivitySummary {
   const from = ymd(firstDay(today))
   let total = 0
