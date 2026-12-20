@@ -4780,8 +4780,8 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
             "UPDATE messages SET delivered_at = ?2 WHERE id = ?1",
             params![id, now],
         )?;
-        if let Some((_, n, seqs)) = digest {
-            crew_feed::delivered(&inner.db, n, mate_id, &seqs);
+        if let Some((text, n, seqs)) = digest {
+            crew_feed::delivered(&inner.db, n, mate_id, &seqs, &text);
             fed = true;
         }
         if !told.is_empty() {

@@ -10,7 +10,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import { CrewFull } from '../components/CrewFull.tsx'
 import { CrewMap } from '../components/CrewMap.tsx'
 import { HomeActivity } from '../components/HomeActivity.tsx'
-import { HomeBoard } from '../components/HomeBoard.tsx'
+import { BoardSwitch, HomeBoard, useBoardView } from '../components/HomeBoard.tsx'
 import { KeysSheet } from '../components/KeysSheet.tsx'
 import { CrewOff, LanesShown, mateAvatar } from '../components/Crew.tsx'
 import { Threads } from '../components/Threads.tsx'
@@ -64,6 +64,8 @@ export function ProjectHome({
   const { board } = useCrewBoard(bridge, workspace, tab === 'map')
   // The Graph tab draws mates (H7) or the map's stages; the pick is kept.
   const [graph, setGraph] = useGraphMode()
+  // The Board's view (B1–B5), switched from the tab row.
+  const [boardView, setBoardView] = useBoardView()
   // The run picked on the mates graph (C2), held here for the tab row.
   const [picked, setPicked] = useState<{ run: string; tag: string } | null>(null)
   // The map editor's draft (C9): it takes the tab's width, and leaving it unsaved asks first.
@@ -244,6 +246,7 @@ export function ProjectHome({
             </span>
           )}
           {tab === 'lanes' && crewOn && <LanesShown />}
+          {tab === 'board' && crewOn && <BoardSwitch view={boardView} onView={setBoardView} />}
           {tab === 'map' && <span className="home-tabs-note dim">{t('Who works each stage, and where work goes next')}</span>}
         </nav>
       </header>
@@ -262,7 +265,7 @@ export function ProjectHome({
             <CrewMap bridge={bridge} workspace={workspace} board={board} mates={mates} onEditing={setMapEditing} onDirty={(d) => (mapDirty.current = d)} />
           </div>
         ) : (
-          <HomeBoard bridge={bridge} state={state} workspace={workspace} crewOn={crewOn} />
+          <HomeBoard bridge={bridge} state={state} workspace={workspace} crewOn={crewOn} view={boardView} onView={setBoardView} />
         )}
       </div>
     </div>
