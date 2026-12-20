@@ -2630,10 +2630,8 @@ const ptBR: Record<string, string> = {
   'To the Captain': 'Para o Capitão',
   'Project views': 'Visões do projeto',
   'A year of runs, the busiest day and this week by mate.': 'Um ano de runs, o dia mais cheio e esta semana por parça.',
-  'Every session in this project, grouped by what it needs from you.': 'Cada sessão deste projeto, agrupada pelo que precisa de você.',
   'Channels, tasks, who talks to whom, and what is for you.': 'Canais, tarefas, quem fala com quem, e o que é para você.',
   'Coming next': 'Vem a seguir',
-  'Roster, backlog and sessions': 'Time, backlog e sessões',
   // The Threads tab (components/Threads.tsx, lib/threads.ts, H2).
   'No threads yet. Ask the Captain, or press {key} to start a mate.': 'Nenhuma conversa ainda. Pergunte ao Capitão, ou aperte {key} para começar um parça.',
   'Show {n} more': 'Mostrar mais {n}',

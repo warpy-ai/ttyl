@@ -10,6 +10,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import { CrewFull } from '../components/CrewFull.tsx'
 import { CrewMap } from '../components/CrewMap.tsx'
 import { CrewOff, mateAvatar } from '../components/Crew.tsx'
+import { Threads } from '../components/Threads.tsx'
 import { HOME_TABS, homeTabName, stepTab, type HomeTab } from '../lib/home.ts'
 import { hint, keyIndex, matches } from '../lib/keys.ts'
 import { useCrewBoard } from '../lib/crew.ts'
@@ -142,6 +143,8 @@ export function ProjectHome({
       <div className="home-body">
         {tab === 'graph' || tab === 'lanes' ? (
           <CrewFull bridge={bridge} state={state} workspace={workspace} run={run} name={name} repos={ws?.github?.length ?? 1} covered={covered} tab={tab} bare />
+        ) : tab === 'threads' ? (
+          <Threads bridge={bridge} state={state} workspace={workspace} />
         ) : tab === 'map' && !crewOn ? (
           <CrewOff bridge={bridge} workspace={workspace} on={() => {}} />
         ) : tab === 'map' ? (
@@ -149,7 +152,7 @@ export function ProjectHome({
             <CrewMap bridge={bridge} workspace={workspace} board={board} mates={mates} />
           </div>
         ) : (
-          <Next tab={tab} onProject={() => void bridge.showProject(workspace)} />
+          <Next tab={tab} />
         )}
       </div>
     </div>
@@ -157,22 +160,12 @@ export function ProjectHome({
 }
 
 /** A tab whose unit hasn't landed: what it will show, and where that lives today. */
-function Next({ tab, onProject }: { tab: 'activity' | 'threads' | 'board'; onProject(): void }) {
-  const what =
-    tab === 'activity'
-      ? t('A year of runs, the busiest day and this week by mate.')
-      : tab === 'threads'
-        ? t('Every session in this project, grouped by what it needs from you.')
-        : t('Channels, tasks, who talks to whom, and what is for you.')
+function Next({ tab }: { tab: 'activity' | 'board' }) {
+  const what = tab === 'activity' ? t('A year of runs, the busiest day and this week by mate.') : t('Channels, tasks, who talks to whom, and what is for you.')
   return (
     <div className="home-next">
       <b>{t('Coming next')}</b>
       <p className="dim">{what}</p>
-      {tab === 'threads' && (
-        <button type="button" className="btn" onClick={onProject}>
-          {t('Roster, backlog and sessions')}
-        </button>
-      )}
     </div>
   )
 }
