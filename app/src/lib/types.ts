@@ -805,6 +805,8 @@ export type StreamEvent =
   | { type: 'integration_removed'; id: string }
   | { type: 'handoff'; handoff: HandoffView }
   | { type: 'merge'; merge: MergeView }
+  /** A merge card is gone (the demo replays its story): drop it, do not mark it resolved. */
+  | { type: 'merge_removed'; id: string }
   /** A router chat line is new, or a task line's state changed (same `id`: replace it). */
   | { type: 'router_chat'; workspace: number; message: RouterChatLine }
   /** A mate consulted another, read its box or searched memory (R4). */

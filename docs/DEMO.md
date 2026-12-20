@@ -21,6 +21,21 @@ This is the browser demo daemon (`app/src/lib/demo.ts`): every workspace, mate, 
 
 Open the router panel, the feed and the Crew view and look for anything real: none should show a name, path or workspace that is yours. The fixtures were swept for this in #928 (`lucas` became `sam`).
 
-## What is not seeded yet
+## The scripted story
 
-The scripted story (one goal → crew map lights up → three parallel lanes → an ask → a scored PR) has no fixture: the demo daemon has no `crew/map`, `crew/debug` or `crew/events` data, and the router chat is static. Until that lands, record the story against a real sandbox (`cd app && bun run tauri:sandbox`, its own temp profile) or add the fixtures first.
+`scripts/demo.sh` opens `?crew&team&story`. The page starts at rest: six idle mates, an empty router, an empty crew board, no merge cards. Reload the page to reset it; saying a new goal also starts over. Source: `app/src/lib/demo-story.ts`.
+
+Before you hit record: open the side panel (the button in the router header) on the Crew tab, and pick **Last 30 min** in Lanes so the bars use the width.
+
+| Beat | You do | What happens |
+| --- | --- | --- |
+| 0s | Type a goal in the router, for example `Rate limit /share to stop abuse, document it, and add tests` | The router splits it into three lanes: LIN-81 limiter, LIN-82 docs, LIN-83 tests. Crew Graph shows `implement` queued, then busy. |
+| ~2-5s | Switch the side panel between Graph and Lanes | Three mates (`eng`, `eng-2`, `eng-3`) claim a lane each and run in parallel. |
+| ~14s | Click `Per user` (or `Per IP`) on the ask | LIN-81 asks which key to limit by and waits for you, as a blocked lane. The other two lanes keep going. |
+| ~19s, ~25s | | LIN-82 (docs) and LIN-83 (tests) finish. |
+| after your answer, +3 to +12s | | LIN-81 opens PR #58, CI goes running then passing, review reads the diff and scores it 0.86 (passing 0.70). |
+| ~+12s | Click `Merge` on the card | `acme/web#58` merges; the router says it is live; the Stream tab has the `merged` event. |
+
+The story waits for your answer however long you take, so a 60-90 s cut is: goal (0-8 s), Graph then Lanes while the lanes run (8-25 s), answer (25-30 s), PR, CI and score (30-45 s), merge (45-55 s).
+
+Everything in it is invented: repo `acme/web`, PR #58, the run ids `r_81` to `r_83`. The video and GIF are recorded by the owner.

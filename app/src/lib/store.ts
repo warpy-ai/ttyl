@@ -85,6 +85,13 @@ export function useDaemon(bridge: Shell): DaemonState {
         case 'merge':
           setMerges((m) => new Map(m).set(ev.merge.id, ev.merge))
           break
+        case 'merge_removed':
+          setMerges((m) => {
+            const n = new Map(m)
+            n.delete(ev.id)
+            return n
+          })
+          break
       }
     })
     return () => {
