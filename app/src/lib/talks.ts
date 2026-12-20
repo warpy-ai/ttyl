@@ -17,8 +17,6 @@ import type { LiveTalk, MessageView, TalkView } from './types.ts'
 
 /** At most this many chips in the header. */
 export const HEADER_MAX = 2
-/** The strip under the header shows this many of the latest talks (R4). */
-export const STRIP_MAX = 4
 /** Talks loaded per box. */
 const PAGE = 50
 /** A consult's system line within this of its talk is the same event: the note replaces it. */
@@ -140,9 +138,9 @@ export function talkRows(talks: TalkView[], live: LiveTalk[], mateId: string): T
   return rows.sort((a, b) => b.at - a.at)
 }
 
-/** The header's live talks (at most 2) and the strip of the latest four (R4). */
-export function panelTalks(rows: TalkRow[]): { header: TalkRow[]; strip: TalkRow[] } {
-  return { header: rows.filter((x) => x.state === 'live').slice(0, HEADER_MAX), strip: rows.slice(0, STRIP_MAX) }
+/** The header's live talks (at most 2). */
+export function panelTalks(rows: TalkRow[]): { header: TalkRow[] } {
+  return { header: rows.filter((x) => x.state === 'live').slice(0, HEADER_MAX),  }
 }
 
 /** The inline note's words, from this box's side. */

@@ -2361,7 +2361,6 @@ const ptBR: Record<string, string> = {
   '{stage} queue': 'fila de {stage}',
   '{from} handed {run} to {stage}': '{from} passou {run} para {stage}',
   'Per {mate}:': 'Segundo {mate}:',
-  'Talk': 'Conversa',
   'Switch Chat with': 'Trocar com quem você conversa',
   'Mates and Captain, or Captain only': 'Parças e capitão, ou só o Capitão',
   'Settings › Captain': 'Ajustes › Capitão',
