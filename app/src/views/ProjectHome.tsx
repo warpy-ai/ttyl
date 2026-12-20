@@ -11,7 +11,7 @@ import { CrewFull } from '../components/CrewFull.tsx'
 import { CrewMap } from '../components/CrewMap.tsx'
 import { HomeActivity } from '../components/HomeActivity.tsx'
 import { HomeBoard } from '../components/HomeBoard.tsx'
-import { CrewOff, mateAvatar } from '../components/Crew.tsx'
+import { CrewOff, LanesShown, mateAvatar } from '../components/Crew.tsx'
 import { Threads } from '../components/Threads.tsx'
 import { RouterMark } from '../components/TalkIcon.tsx'
 import { InlineComposer, PanelCorner } from './InlineComposer.tsx'
@@ -191,6 +191,7 @@ export function ProjectHome({
               </button>
             </span>
           )}
+          {tab === 'lanes' && crewOn && <LanesShown />}
           {tab === 'map' && <span className="home-tabs-note dim">{t('Who works each stage, and where work goes next')}</span>}
         </nav>
       </header>

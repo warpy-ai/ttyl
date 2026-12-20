@@ -873,7 +873,7 @@ export function CrewFull({
             </div>
           ) : (
             <div className="crew-full-body one">
-              {tab === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={handle} avatar={avatar} board={board} modelOf={(id) => railModel(all.get(id) ?? {})} openMates={(ids) => ids.forEach(openMate)} />}
+              {tab === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={handle} mateOf={(id) => all.get(id)} board={board} openMates={(ids) => ids.forEach(openMate)} />}
               {tab === 'stream' && <Stream events={events} who={who} />}
               {tab === 'feed' && <Feed key={workspace} bridge={bridge} workspace={workspace} events={events} roster={roster} who={who} handle={handle} avatar={avatar} />}
             </div>

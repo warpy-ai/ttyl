@@ -2,7 +2,7 @@
 // as a tail first and then after the newest seq, plus the pure parts the
 // views share: merging pages, filtering, and the line an event reads as.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Shell } from './bridge.ts'
 import type { CrewFeed, FeedHeldCount, FeedItem } from './types.ts'
 import { t, tn } from './i18n/index.ts'
@@ -791,6 +791,12 @@ export interface LaneSeg {
   epoch: number | null
   /** The slot (worktree) the claim took, `A`, when ttyld's claim line names one. */
   slot: string | null
+  /** The stage the claim took (`took stage implement`). */
+  stage: string | null
+  /** The run had been through that stage before: this claim is rework. */
+  rework: boolean
+  /** The stage the mate handed the run to as the stretch ended, when a handoff ended it. */
+  handed: string | null
 }
 
 /** A moment on a lane: a handoff, merge, ask or red CI. */
@@ -815,6 +821,8 @@ const STATUS = /^(Working|Blocked|Done):\s?([\s\S]*)$/
 const EPOCH = /\bepoch (\d+)/
 const SLOT = /\bslot (\S+)/
 const MARKED = new Set(['handoff', 'merge', 'ask', 'ci', 'pr'])
+/** How far a handoff may land from the `claim_done` that ended its stretch and still name where the run went. */
+const HANDOFF_GRACE = 60_000
 
 function claimSlots(events: CrewEvent[]): Map<string, string> {
   const slots = new Map<string, string>()
@@ -832,18 +840,6 @@ function claimKey(e: CrewEvent, epoch: string): string {
 }
 
 /**
- * One lane per mate in `mates` (in that order), then any other mate with
- * events, over [since, now]. A `Working` status opens a running stretch and a
- * `Blocked` one a waiting stretch (a wait stays one once it ends), each closing at the mate's next status or
- * claim end; a claim with nothing open opens one named by its run. What is
- * still open runs to `now`, unless `idleSince` says the mate's turn ended
- * (mates often stop without `set_status done`): an open running stretch then
- * ends, done, when the mate went idle. A claim carries its epoch onto the
- * stretch. A lost claim leaves the run parked on that lane, dashed, until any
- * mate claims the run again (or the lane's next stretch starts). Stretches
- * wholly before `since` are dropped, the rest clipped to it.
- */
-/**
  * When the loaded events stop short of a window that starts at `since`: the
  * time of the oldest one held, if the log has older ones (its seq starts at
  * 1) that were not fetched. Null when the window is fully covered.
@@ -853,8 +849,35 @@ export function lanesCoverFrom(events: CrewEvent[], since: number): number | nul
   return first && first.seq > 1 && first.at > since ? first.at : null
 }
 
+/**
+ * One lane per mate in `mates` (in that order), then any other mate with
+ * events, over [since, now]. A `Working` status opens a running stretch and a
+ * `Blocked` one a waiting stretch (a wait stays one once it ends), each closing
+ * at the mate's next status. A claim joins the turn that is open, else opens a
+ * stretch of its own, so two runs a mate holds at once sit side by side; a
+ * claim's end closes its run's stretch (`claim_done` naming no run closes
+ * them all), and so does the mate handing that run on, which notes the stage
+ * it went to. What is still open runs to `now`, unless `idleSince` says the
+ * mate's turn ended (mates often stop without `set_status done`): an open
+ * running turn then ends, done, when the mate went idle, while a claim it
+ * still holds keeps its lane running. A claim carries its
+ * stage, epoch and slot onto the stretch. A lost claim leaves the run parked on
+ * that lane, dashed, until any mate claims the run again (or the lane's next
+ * stretch starts). Stretches wholly before `since` are dropped, the rest
+ * clipped to it.
+ */
 export function buildLanes(events: CrewEvent[], mates: string[], since: number, now: number, idleSince?: Map<string, number>): Lane[] {
   const slots = claimSlots(events)
+  // Claims of a stage the run had already been through, by event: rework.
+  const again = new Set<number>()
+  const been = new Map<string, Set<string>>()
+  for (const e of [...events].sort((a, b) => a.at - b.at || a.seq - b.seq)) {
+    const stage = e.kind === 'claim' && e.run ? CLAIM.exec(e.detail)?.[1] : undefined
+    if (!stage) continue
+    const seen = been.get(e.run!) ?? new Set<string>()
+    if (seen.has(stage)) again.add(e.seq)
+    been.set(e.run!, seen.add(stage))
+  }
   const byMate = new Map<string, CrewEvent[]>()
   // When each run was claimed, by anyone: a parked run waits for the next.
   const claims = new Map<string, number[]>()
@@ -872,22 +895,26 @@ export function buildLanes(events: CrewEvent[], mates: string[], since: number, 
     evs.sort((a, b) => a.at - b.at || a.seq - b.seq)
     const segs: LaneSeg[] = []
     const marks: LaneMark[] = []
-    let open: LaneSeg | null = null
-    let parked: (LaneSeg & { until: number }) | null = null
+    let open: LaneSeg[] = []
+    let parked: (LaneSeg & { until: number })[] = []
     const unpark = (at: number) => {
-      if (!parked) return
-      const { until, ...p } = parked
-      p.to = Math.min(until, at)
-      if (p.to > p.from) segs.push(p)
-      parked = null
+      for (const { until, ...p } of parked) {
+        p.to = Math.min(until, at)
+        if (p.to > p.from) segs.push(p)
+      }
+      parked = []
     }
-    const close = (at: number, state: SegState) => {
-      if (!open) return
-      open.to = at
-      // A wait that ended stays a wait: it is what the owner looks for.
-      open.state = state === 'done' && open.state === 'waiting' ? 'waiting' : state
-      segs.push(open)
-      open = null
+    // Closes the open stretches of `run` (all of them for null), and returns them.
+    const close = (at: number, state: SegState, run: string | null = null) => {
+      const shut = open.filter((o) => run === null || o.run === run)
+      for (const o of shut) {
+        o.to = at
+        // A wait that ended stays a wait: it is what the owner looks for.
+        o.state = state === 'done' && o.state === 'waiting' ? 'waiting' : state
+        segs.push(o)
+      }
+      open = open.filter((o) => !shut.includes(o))
+      return shut
     }
     for (const e of evs) {
       if (e.kind === 'status') {
@@ -896,34 +923,44 @@ export function buildLanes(events: CrewEvent[], mates: string[], since: number, 
         close(e.at, 'done')
         if (m[1] !== 'Done') {
           unpark(e.at)
-          open = { from: e.at, to: now, state: m[1] === 'Working' ? 'running' : 'waiting', label: m[2].trim(), run: null, epoch: null, slot: null }
+          open.push({ from: e.at, to: now, state: m[1] === 'Working' ? 'running' : 'waiting', label: m[2].trim(), run: null, epoch: null, slot: null, stage: null, rework: false, handed: null })
         }
       } else if (e.kind === 'claim') {
         const claimedEpoch = EPOCH.exec(e.detail)?.[1]
         const epoch = claimedEpoch === undefined ? null : Number(claimedEpoch)
         const slot = (claimedEpoch && slots.get(claimKey(e, claimedEpoch))) || SLOT.exec(e.detail)?.[1] || null
+        const stage = CLAIM.exec(e.detail)?.[1] ?? null
         unpark(e.at)
-        if (open) {
-          open.run ??= e.run
-          open.epoch ??= epoch
-          if (open.run === e.run && open.epoch === epoch) open.slot ??= slot
-        } else open = { from: e.at, to: now, state: 'running', label: e.run ?? '', run: e.run, epoch, slot }
+        const rework = again.has(e.seq)
+        const into = open.find((o) => o.run === e.run) ?? open.find((o) => o.run === null)
+        if (into) {
+          if (into.run === null) Object.assign(into, { run: e.run, stage, rework })
+          into.epoch ??= epoch
+          into.stage ??= stage
+          if (into.run === e.run && into.epoch === epoch) into.slot ??= slot
+        } else open.push({ from: e.at, to: now, state: 'running', label: e.run ?? '', run: e.run, epoch, slot, stage, rework, handed: null })
       } else if (e.kind === 'claim_done') {
-        close(e.at, 'done')
+        close(e.at, 'done', e.run)
       } else if (e.kind === 'claim_lost' || e.kind === 'claim_refused') {
-        close(e.at, 'failed')
+        close(e.at, 'failed', e.run)
         if (e.kind === 'claim_lost' && e.run) {
           unpark(e.at)
-          parked = { from: e.at, to: now, state: 'parked', label: e.run, run: e.run, epoch: null, slot: null, until: nextClaim(e.run, e.at) }
+          parked.push({ from: e.at, to: now, state: 'parked', label: e.run, run: e.run, epoch: null, slot: null, stage: null, rework: false, handed: null, until: nextClaim(e.run, e.at) })
         }
-      } else if (MARKED.has(e.kind) && e.at >= since && e.at <= now) {
+      } else if (e.kind === 'handoff' && e.run) {
+        // Handing a run on ends the mate's claim on it; ttyld's `claim_done` may have closed it a moment before.
+        const to = STAGE_OF_HANDOFF.exec(e.detail)?.[1] ?? null
+        const shut = close(e.at, 'done', e.run)
+        const last = shut[0] ?? [...segs].reverse().find((s) => s.run === e.run && s.state === 'done' && Math.abs(s.to - e.at) <= HANDOFF_GRACE)
+        if (last) last.handed ??= to
+      }
+      if (MARKED.has(e.kind) && e.at >= since && e.at <= now) {
         marks.push({ at: e.at, kind: e.kind, detail: e.detail, run: e.run, failed: e.kind === 'ci' && /\bfailing\b/.test(e.detail) })
       }
     }
-    if (open) {
-      const idle = idleSince?.get(mate)
-      const o: LaneSeg = open
-      if (o.state === 'running' && idle !== undefined && idle >= o.from) {
+    const idle = idleSince?.get(mate)
+    for (const o of open) {
+      if (o.state === 'running' && o.run === null && idle !== undefined && idle >= o.from) {
         o.to = idle
         o.state = 'done'
       }
@@ -1031,6 +1068,259 @@ export function axisTicks(since: number, now: number, width = 600): number[] {
   const off = new Date(since).getTimezoneOffset() * 60_000
   for (let at = Math.ceil((since - off) / step) * step + off; at <= now; at += step) out.push(at)
   return out
+}
+
+// ---- The Lanes drawing (C3): a card per mate, a line per lane, time left to right. ----
+
+/** Where C3's lanes sit, in px. */
+export interface LaneGeometry {
+  /** A mate card's width; 0 for a card the drawing's width, over its lanes rather than left of them. */
+  card: number
+  /** The left edge of the `lane N` labels. */
+  label: number
+  /** Where the time axis starts. */
+  x0: number
+  /** The band right of now, still to come. */
+  ahead: number
+  /** How far the drawing runs past its box on the right: C3 draws the band to come 12 px out. */
+  bleed: number
+  /** The first card's top, under the axis labels. */
+  top: number
+  /** Between two mates' cards. */
+  gap: number
+  /** Between two lanes of one mate. */
+  pitch: number
+  /** From a card's edge to the line of its first or last lane; for a card over its lanes, from its bottom to the first. */
+  pad: number
+  /** A one-lane card's height. */
+  card1: number
+  /** The tallest a card's colour bar gets. */
+  bar: number
+  /** How many lines of words a one-lane card holds, and what each line past them adds. */
+  lines: number
+  line: number
+}
+
+/** The Project home's lanes (C3 at 1440 wide). */
+export const LANES_WIDE: LaneGeometry = { card: 216, label: 236, x0: 300, ahead: 65.4, bleed: 12, top: 47, gap: 26, pitch: 46, pad: 20, card1: 64, bar: 52, lines: 3, line: 22 }
+/** The side panel's lanes: the same drawing, each mate's card a strip over its lanes so the time axis keeps the width. */
+export const LANES_NARROW: LaneGeometry = { card: 0, label: 0, x0: 48, ahead: 22, bleed: 0, top: 30, gap: 20, pitch: 34, pad: 28, card1: 30, bar: 14, lines: 2, line: 15 }
+
+/** A mate's stretches packed into its lanes, for the drawing. */
+export interface LaneBlock {
+  mate: string
+  rows: LaneSeg[][]
+  /** How many lanes it has, empty ones included. */
+  lanes: number
+  marks: LaneMark[]
+  /** How many lines of words its card has, when more than a one-lane card holds. */
+  lines?: number
+}
+
+/** A stretch on the drawing. */
+export interface LaneRun {
+  seg: LaneSeg
+  mate: string
+  /** Its lane, 0 first. */
+  row: number
+  x1: number
+  x2: number
+  y: number
+  /** How wide its words may run: the stretch, or a little past a short lost claim. */
+  room: number
+  /** The clash it glows for, -1 for none. */
+  clash: number
+}
+
+export interface LaneCard {
+  mate: string
+  top: number
+  height: number
+  /** The colour bar's height. */
+  bar: number
+  /** Each lane's line. */
+  ys: number[]
+  /** The lanes with nothing on them in the window, 0 first. */
+  free: number[]
+}
+
+/** A run handed from one lane to another: on to the next stage, or sent back up the map. */
+export interface LaneLink {
+  d: string
+  kind: 'handoff' | 'bounce'
+}
+
+/** A moment on a lane: a merge or green CI, red CI, or a run sent back that nobody has taken yet. */
+export interface LaneDot {
+  x: number
+  y: number
+  tone: 'green' | 'red' | 'bounce'
+}
+
+/** The dotted line joining the two lanes of a clash, from under the upper to over the lower, and where its tag sits. */
+export interface LaneClashLine {
+  clash: number
+  x: number
+  y1: number
+  y2: number
+  /** The tag's middle: halfway along the line, or just over the lower lane when cards sit over their lanes. */
+  tag: number
+}
+
+export interface LanesLayout {
+  geo: LaneGeometry
+  /** The drawing's width, past its box by the bleed. */
+  width: number
+  height: number
+  x0: number
+  /** Where now is. */
+  now: number
+  /** The grid lines' top and bottom. */
+  top: number
+  bottom: number
+  ticks: { at: number; x: number; label: boolean }[]
+  cards: LaneCard[]
+  runs: LaneRun[]
+  links: LaneLink[]
+  dots: LaneDot[]
+  clashes: LaneClashLine[]
+  x(at: number): number
+}
+
+/** Room an axis label keeps from the now tag. */
+const NOW_ROOM = 40
+/** Under this many px between two lanes' ends, a handoff turns once, halfway; past it, it drops by its own lane and runs along the lane it goes to. */
+const LINK_TURN = 36
+const LINK_R = 8
+/** A lost claim is short: its words take this much room past it. */
+const LOST_ROOM = 120
+
+/** The path of a run handed from (x1, y1) to (x2, y2), rounded at each turn. */
+export function laneLink(x1: number, y1: number, x2: number, y2: number): string {
+  const dir = y2 >= y1 ? 1 : -1
+  const p = (...n: number[]) => n.map(r).join(' ')
+  if (x2 - x1 < LINK_TURN) {
+    const mid = (x1 + x2) / 2
+    const arm = Math.max(0, x2 - x1) / 4
+    return `M${p(x1, y1)}L${p(x1 + arm, y1)}Q${p(mid, y1, mid, y1 + dir * LINK_R)}L${p(mid, y2 - dir * LINK_R)}Q${p(mid, y2, mid + arm, y2)}L${p(x2, y2)}`
+  }
+  // Out of its own lane, down to just short of the other, along it, then in.
+  const g = y2 - dir * 2 * LINK_R
+  const a = x1 + 10
+  const b = x2 - 10
+  return `M${p(x1, y1)}L${p(x1 + 5, y1)}Q${p(a, y1, a, y1 + dir * LINK_R)}L${p(a, g - dir * LINK_R)}Q${p(a, g, a + LINK_R, g)}L${p(b - LINK_R, g)}Q${p(b, g, b, g + dir * LINK_R)}Q${p(b, y2, x2 - 5, y2)}L${p(x2, y2)}`
+}
+
+/**
+ * Lays C3 out over [since, now] in a box `width` px wide: each mate's card
+ * with its lanes centred on it, every stretch on its lane, a link from the
+ * stretch a handoff ended to the stretch that took the run next (a bounce when
+ * it went back up `order`, the map's stages), dots for merges, CI and a run
+ * sent back that nobody has taken yet, and for each clash the stretch of each
+ * mate it names, glowing, with a dotted line between them at the moment it began.
+ */
+export function layoutLanes(
+  blocks: LaneBlock[],
+  o: { since: number; now: number; width: number; geo?: LaneGeometry; order?: string[]; clashes?: LaneClash[] },
+): LanesLayout {
+  const g = o.geo ?? LANES_WIDE
+  const width = r(o.width + g.bleed)
+  const xNow = r(width - g.ahead)
+  const span = Math.max(1, o.now - o.since)
+  const x = (at: number) => r(g.x0 + ((at - o.since) / span) * (xNow - g.x0))
+  const over = g.card === 0
+  let top = g.top
+  const cards = blocks.map((b): LaneCard => {
+    const n = Math.max(1, b.lanes, b.rows.length)
+    const words = g.card1 + Math.max(0, (b.lines ?? 0) - g.lines) * g.line
+    const height = over ? words : Math.max(words, 2 * g.pad + (n - 1) * g.pitch)
+    const ys = Array.from({ length: n }, (_, i) => r(over ? top + height + g.pad + i * g.pitch : top + height / 2 + (i - (n - 1) / 2) * g.pitch))
+    const card = { mate: b.mate, top, height, bar: over ? g.bar : Math.min(g.bar, height - 18), ys, free: ys.flatMap((_, i) => ((b.rows[i]?.length ?? 0) === 0 ? [i] : [])) }
+    top = (over ? ys[n - 1]! : top + height) + g.gap
+    return card
+  })
+  const last = cards.at(-1)
+  const height = last ? (over ? last.ys.at(-1)! + 14 : last.top + last.height + 23) : g.top
+  const runs: LaneRun[] = blocks.flatMap((b, i) =>
+    b.rows.flatMap((row, n) =>
+      row.map((seg, k) => {
+        const x1 = x(seg.from)
+        const x2 = x(seg.to)
+        const next = row[k + 1] ? x(row[k + 1]!.from) : xNow
+        const room = seg.state === 'failed' ? Math.min(Math.max(x2 - x1, LOST_ROOM + 8), next - x1) - 8 : x2 - x1 - 8
+        return { seg, mate: b.mate, row: n, x1, x2, y: cards[i]!.ys[n]!, room: r(room), clash: -1 }
+      }),
+    ),
+  )
+  // A stage's place on the map, for which way a handoff went; NaN for one the map doesn't have.
+  const rank = (s: string | null) => (s === END ? Infinity : s && o.order?.includes(s) ? o.order.indexOf(s) : NaN)
+  const links: LaneLink[] = []
+  const dots: LaneDot[] = []
+  const byRun = new Map<string, LaneRun[]>()
+  for (const u of runs) if (u.seg.run && u.seg.state !== 'parked') byRun.set(u.seg.run, [...(byRun.get(u.seg.run) ?? []), u])
+  for (const list of byRun.values()) {
+    list.sort((a, b) => a.seg.from - b.seg.from)
+    for (const a of list) {
+      if (a.seg.handed === null) continue
+      const kind = rank(a.seg.handed) <= rank(a.seg.stage) ? 'bounce' : 'handoff'
+      const b = list.find((c) => c !== a && c.seg.from >= a.seg.to)
+      if (b && (b.mate !== a.mate || b.row !== a.row)) links.push({ d: laneLink(a.x2, a.y, b.x1, b.y), kind })
+      else if (!b && kind === 'bounce') dots.push({ x: a.x2, y: a.y, tone: 'bounce' })
+    }
+  }
+  blocks.forEach((b, i) => {
+    const mine = runs.filter((u) => u.mate === b.mate && u.seg.state !== 'parked')
+    for (const m of b.marks) {
+      if (m.kind !== 'merge' && m.kind !== 'ci') continue
+      const on = (u: LaneRun) => u.seg.from <= m.at && m.at <= u.seg.to
+      const same = (u: LaneRun) => !!m.run && u.seg.run === m.run
+      const before = mine.filter((u) => u.seg.to <= m.at).sort((a, c) => c.seg.to - a.seg.to)[0]
+      const u = mine.find((u) => same(u) && on(u)) ?? mine.find(same) ?? mine.find(on) ?? before
+      dots.push({ x: Math.min(xNow, Math.max(g.x0, x(m.at))), y: u?.y ?? cards[i]!.ys[0]!, tone: m.kind === 'ci' && m.failed ? 'red' : 'green' })
+    }
+  })
+  const clashes: LaneClashLine[] = []
+  ;(o.clashes ?? []).forEach((c, k) => {
+    // Each mate's stretch it names, else the one that was going when the clash began, running first.
+    const score = (u: LaneRun) => (u.seg.from <= c.at ? 2 : 0) + (u.seg.state === 'running' ? 1 : 0)
+    const picked = c.mates.flatMap((mate) => {
+      const named = c.runs.get(mate) ?? new Set<string>()
+      const mine = runs
+        .filter((u) => u.mate === mate && u.clash < 0 && u.seg.state !== 'parked' && u.seg.state !== 'failed' && u.seg.to >= c.at && (named.size === 0 || named.has(u.seg.run ?? '')))
+        .sort((a, b) => score(b) - score(a) || b.seg.from - a.seg.from)
+      return c.own ? mine.filter((u, i) => mine.findIndex((w) => w.row === u.row) === i).slice(0, 2) : mine.slice(0, 1)
+    })
+    for (const u of picked) u.clash = k
+    if (picked.length < 2) return
+    const [a, b] = [...picked].sort((p, q) => p.y - q.y)
+    const lo = Math.max(a!.x1, b!.x1)
+    const hi = Math.min(a!.x2, b!.x2)
+    const at = lo <= hi ? Math.min(hi, Math.max(lo, x(c.at))) : (lo + hi) / 2
+    clashes.push({ clash: k, x: r(at), y1: a!.y + 6, y2: b!.y - 6, tag: over ? b!.y - 14 : (a!.y + b!.y) / 2 })
+  })
+  const end = o.since + ((width - g.x0) / (xNow - g.x0)) * span
+  const ticks = axisTicks(o.since, end, width - g.x0).map((at) => ({ at, x: x(at), label: at <= o.now && xNow - x(at) >= NOW_ROOM }))
+  return { geo: g, width, height, x0: g.x0, now: xNow, top: 18, bottom: height - 20, ticks, cards, runs, links, dots, clashes, x }
+}
+
+/** The Lanes view's window (minutes) and run filter: one pick, read by the view and by the Project home's tabs row. */
+export interface LaneView {
+  win: number
+  run: string
+}
+let laneView: LaneView = { win: 120, run: '' }
+const laneViewSubs = new Set<() => void>()
+const onLaneView = (f: () => void) => (laneViewSubs.add(f), () => void laneViewSubs.delete(f))
+
+export function useLaneView(): [LaneView, (next: Partial<LaneView>) => void] {
+  const v = useSyncExternalStore(onLaneView, () => laneView)
+  return [
+    v,
+    (next) => {
+      laneView = { ...laneView, ...next }
+      for (const f of laneViewSubs) f()
+    },
+  ]
 }
 
 // ---- Run detail (C6) and the full view's selected run (C2). ----

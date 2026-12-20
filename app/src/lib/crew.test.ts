@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { FULL_GRAPH, axisTicks, laneTotals, laneClashes, packRows, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, firstMatch, stepBranch, runJourney, type RunStep, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage, type CrewBoard, CAPTAIN, YOU, STRIP_CELLS, crewFlows, graphEnds, liveLines, runStrip, crewMates, crewLanes, crewMoves, layoutFlow, END, type FlowLayout, type CrewLane } from './crew.ts'
+import { FULL_GRAPH, axisTicks, laneLink, layoutLanes, laneTotals, laneClashes, packRows, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, firstMatch, stepBranch, runJourney, type RunStep, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage, type CrewBoard, CAPTAIN, YOU, STRIP_CELLS, crewFlows, graphEnds, liveLines, runStrip, crewMates, crewLanes, crewMoves, layoutFlow, END, type FlowLayout, type CrewLane, type LaneSeg } from './crew.ts'
 
 const ev = (seq: number, kind = 'handoff', mate_id: string | null = 'c_1'): CrewEvent => ({ seq, at: seq * 1000, kind, mate_id, run: null, detail: `d${seq}` })
 
@@ -143,7 +143,7 @@ test('buildLanes turns statuses and claims into stretches, coloured by how they 
 
 test('buildLanes leaves a blocked stretch open as waiting', () => {
   const [l] = buildLanes([at(1, 10, 'status', 'Blocked: which DB?')], [], 0, 20 * 60_000)
-  expect(l.segs).toEqual([{ from: 10 * 60_000, to: 20 * 60_000, state: 'waiting', label: 'which DB?', run: null, epoch: null, slot: null }])
+  expect(l.segs).toEqual([{ from: 10 * 60_000, to: 20 * 60_000, state: 'waiting', label: 'which DB?', run: null, epoch: null, slot: null, stage: null, rework: false, handed: null }])
 })
 
 test('buildLanes ends an open Working stretch when the mate went idle without Done', () => {
@@ -153,7 +153,7 @@ test('buildLanes ends an open Working stretch when the mate went idle without Do
     ['c_2', 18 * 60_000],
   ])
   const [one, two] = buildLanes(events, ['c_1', 'c_2'], 0, 60 * 60_000, idle)
-  expect(one.segs).toEqual([{ from: 10 * 60_000, to: 25 * 60_000, state: 'done', label: '#633', run: null, epoch: null, slot: null }])
+  expect(one.segs).toEqual([{ from: 10 * 60_000, to: 25 * 60_000, state: 'done', label: '#633', run: null, epoch: null, slot: null, stage: null, rework: false, handed: null }])
   // A wait stays open: it ends with the next status, not the turn.
   expect(two.segs[0]).toMatchObject({ to: 60 * 60_000, state: 'waiting' })
   // Idle since before the stretch opened (a stale view): left running.
@@ -177,9 +177,78 @@ test('buildLanes parks a run whose claim was lost until any mate claims it again
     [40, 60, 'running', 'LIN-51', 3],
   ])
   expect(two.segs.map((s) => [s.from / 60_000, s.state, s.epoch])).toEqual([[32, 'running', 2]])
+  // eng-2 took implement a second time for LIN-42: rework.
+  expect([one.segs[0]!.rework, two.segs[0]!.rework]).toEqual([false, true])
   // A refused claim (a stale epoch) isn't parked: the run is still held.
   const [refused] = buildLanes([at(1, 10, 'claim', 'epoch 1', 'c_1', 'r'), at(2, 12, 'claim_refused', 'x', 'c_1', 'r')], [], 0, 20 * 60_000)
   expect(refused.segs.map((s) => s.state)).toEqual(['failed'])
+})
+
+test('buildLanes keeps a mate\'s concurrent claims apart, and a handoff ends its run\'s stretch naming the stage it went to', () => {
+  const events = [
+    at(1, 10, 'claim', 'took stage implement, epoch 1', 'c_1', 'LIN-42'),
+    at(2, 15, 'claim', 'took stage implement, epoch 1', 'c_1', 'LIN-48'),
+    at(3, 30, 'handoff', 'to stage review, queued: Bar', 'c_1', 'LIN-42'),
+    at(4, 31, 'claim', 'took stage review, epoch 2', 'c_2', 'LIN-42'),
+    // ttyld's claim_done comes first: the handoff still names where it went.
+    at(5, 40, 'claim_done', 'handed off', 'c_1', 'LIN-48'),
+    at(6, 40, 'handoff', 'to stage triage, rework: too wide', 'c_1', 'LIN-48'),
+  ]
+  const [one, two] = buildLanes(events, ['c_1', 'c_2'], 0, 60 * 60_000)
+  const seg = (s: LaneSeg) => [s.from / 60_000, s.to / 60_000, s.state, s.run, s.stage, s.handed]
+  expect(one.segs.map(seg)).toEqual([
+    [10, 30, 'done', 'LIN-42', 'implement', 'review'],
+    [15, 40, 'done', 'LIN-48', 'implement', 'triage'],
+  ])
+  expect(packRows(one.segs)).toHaveLength(2)
+  expect(two.segs.map(seg)).toEqual([[31, 60, 'running', 'LIN-42', 'review', null]])
+})
+
+test('layoutLanes draws C3: a card per mate with its lanes centred, a link per handoff, a dot for a run sent back that nobody took', () => {
+  const events = [
+    at(1, 10, 'claim', 'took stage implement, epoch 1', 'c_1', 'LIN-42'),
+    at(2, 15, 'claim', 'took stage implement, epoch 1', 'c_1', 'LIN-48'),
+    at(3, 30, 'handoff', 'to stage review, queued: Bar', 'c_1', 'LIN-42'),
+    at(4, 31, 'claim', 'took stage review, epoch 2', 'c_2', 'LIN-42'),
+    at(5, 40, 'handoff', 'to stage triage, rework: too wide', 'c_1', 'LIN-48'),
+    at(6, 50, 'merge', 'merged: #42', 'c_2', 'LIN-42'),
+  ]
+  const blocks = buildLanes(events, ['c_1', 'c_2'], 0, 60 * 60_000).map((l) => ({ mate: l.mate, rows: packRows(l.segs), lanes: 1, marks: l.marks }))
+  const g = layoutLanes(blocks, { since: 0, now: 60 * 60_000, width: 1380, order: ['triage', 'implement', 'review'] })
+  // The axis runs from past the cards and lane names to 65.4 px short of the drawing's right edge, 12 px past its box.
+  expect([g.width, g.x0, g.now, g.x(30 * 60_000)]).toEqual([1392, 300, 1326.6, 813.3])
+  // Two lanes 46 px apart in an 86 px card, a one-lane card 64 px tall, 26 px between them.
+  expect(g.cards.map((c) => [c.top, c.height, c.bar, c.ys])).toEqual([
+    [47, 86, 52, [67, 113]],
+    [159, 64, 46, [191]],
+  ])
+  expect(g.height).toBe(246)
+  // LIN-42 went on to review: a handoff from where c_1 let it go to where c_2 took it.
+  expect(g.links).toEqual([{ d: laneLink(813.3, 67, 830.4, 191), kind: 'handoff' }])
+  // LIN-48 went back up the map to triage and nobody has taken it: an orange dot where it ended; the merge sits on c_2's LIN-42.
+  expect(g.dots).toEqual([
+    { x: 984.4, y: 113, tone: 'bounce' },
+    { x: 1155.5, y: 191, tone: 'green' },
+  ])
+  // A run handed back to a stage already passed is a bounce.
+  const back = layoutLanes(blocks, { since: 0, now: 60 * 60_000, width: 1380, order: ['review', 'implement', 'triage'] })
+  expect(back.links.map((k) => k.kind)).toEqual(['bounce'])
+})
+
+test('laneLink turns once halfway between close lanes, else drops by its own lane and runs along the other', () => {
+  expect(laneLink(100, 10, 120, 50)).toBe('M100 10L105 10Q110 10 110 18L110 42Q110 50 115 50L120 50')
+  expect(laneLink(100, 10, 300, 100)).toBe('M100 10L105 10Q110 10 110 18L110 76Q110 84 118 84L282 84Q290 84 290 92Q290 100 295 100L300 100')
+  // Up the drawing, the run comes in under the lane it goes to.
+  expect(laneLink(100, 100, 300, 10)).toBe('M100 100L105 100Q110 100 110 92L110 34Q110 26 118 26L282 26Q290 26 290 18Q290 10 295 10L300 10')
+})
+
+test('layoutLanes glows the two stretches of a clash and joins them with a dotted line where it began', () => {
+  const events = [at(1, 10, 'status', 'Working: #612 composer', 'c_1'), at(2, 20, 'status', 'Working: #588 lanes', 'c_2')]
+  const blocks = buildLanes(events, ['c_1', 'c_2'], 0, 60 * 60_000).map((l) => ({ mate: l.mate, rows: packRows(l.segs), lanes: 1, marks: [] }))
+  const clash = { file: 'Bar.tsx', at: 40 * 60_000, mates: ['c_1', 'c_2'], own: false, runs: new Map([['c_1', new Set<string>()], ['c_2', new Set<string>()]]) }
+  const g = layoutLanes(blocks, { since: 0, now: 60 * 60_000, width: 1380, clashes: [clash] })
+  expect(g.runs.map((u) => u.clash)).toEqual([0, 0])
+  expect(g.clashes).toEqual([{ clash: 0, x: 984.4, y1: 85, y2: 163, tag: 124 }])
 })
 
 test('lanesCoverFrom says where held events start when older ones were not loaded', () => {
@@ -410,7 +479,7 @@ test('layoutGraph puts a stage below every stage that feeds it, so a shortcut sk
 })
 
 test('packRows puts overlapping stretches on separate lanes and reuses a freed one', () => {
-  const seg = (from: number, to: number) => ({ from, to, state: 'done' as const, label: '', run: null, epoch: null, slot: null })
+  const seg = (from: number, to: number) => ({ from, to, state: 'done' as const, label: '', run: null, epoch: null, slot: null, stage: null, rework: false, handed: null })
   const rows = packRows([seg(0, 10), seg(5, 15), seg(10, 20), seg(16, 30)])
   expect(rows.map((r) => r.map((s) => [s.from, s.to]))).toEqual([
     [[0, 10], [10, 20]],

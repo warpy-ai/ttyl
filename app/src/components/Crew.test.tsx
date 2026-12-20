@@ -334,7 +334,7 @@ test('Graph draws the crew as mates (C1): the Captain, You, each mate with its s
   await done()
 })
 
-test('Lanes gives each mate of the workspace a lane, with its stretches', async () => {
+test('Lanes gives each mate of the workspace a card and a line per lane, with its stretches', async () => {
   const now = Date.now()
   const events = [
     { seq: 1, at: now - 30 * 60_000, kind: 'status', mate_id: 'c_2', run: null, detail: 'Working: #588 lanes' },
@@ -345,20 +345,39 @@ test('Lanes gives each mate of the workspace a lane, with its stretches', async 
   ]
   const { el, done } = await mount(bridgeWith({ crew: true, events, last_seq: 2, stages: [], queue: [], warnings: [] }))
   await tab(el, 'Lanes')
-  const lanes = [...el.querySelectorAll('.crew-lane')]
-  expect(lanes.map((l) => l.querySelector('b')!.textContent)).toEqual(['lead', 'desktop-ui'])
-  // A lost claim reads as its run (a short bar drops the epoch before it cuts the id), then the run sits parked.
-  expect([...lanes[0].querySelectorAll('.crew-seg-bar')].map((b) => [b.className, b.textContent])).toEqual([
-    ['crew-seg-bar failed', 'LIN-42'],
-    ['crew-seg-bar parked', 'parked, waiting'],
+  expect([...el.querySelectorAll('.ln-card b')].map((b) => b.textContent)).toEqual(['lead', 'desktop-ui'])
+  expect([...el.querySelectorAll('.ln-card .ln-lanes')].map((b) => b.textContent)).toEqual(['0 of 1 lane running', '1 of 1 lane running'])
+  // The lost claim reads as its run, red and dashed; the run then sits parked until someone takes it; desktop-ui's turn runs to now.
+  expect([...el.querySelectorAll('.ln-run')].map((r) => r.getAttribute('class'))).toEqual(['ln-run failed', 'ln-run parked', 'ln-run running'])
+  expect([...el.querySelectorAll('.ln-label')].map((l) => [l.className, l.textContent])).toEqual([
+    ['ln-label parked', 'parked, waits'],
+    ['ln-label running', '#588 lanes'],
   ])
-  const bar = lanes[1].querySelector<HTMLElement>('.crew-seg-bar.running')!
-  expect(bar.textContent).toBe('#588 lanes')
-  expect(parseFloat(bar.style.left)).toBeCloseTo(75, 0)
-  expect(lanes[1].querySelectorAll('.crew-mark.merge')).toHaveLength(1)
-  expect(lanes[1].querySelectorAll('.crew-mark.ci.green')).toHaveLength(1)
-  expect(lanes[0].querySelector('.crew-lane-who p')!.textContent).toBe('0 of 1 lane running')
-  expect([...el.querySelectorAll('.crew-ticks span')].map((s) => s.textContent)).toEqual(['handoff', 'ask or sent back', 'merge or CI green', 'CI red'])
+  // Ten minutes is too short in the side panel for the lost claim's words: its tooltip has them.
+  expect(el.querySelector('.ln-run.failed title')!.textContent).toBe('LIN-42 · e2 · claim lost · 10 min')
+  expect(el.querySelectorAll('.ln-run.running .ln-dots')).toHaveLength(1)
+  // The merge and the green CI are dots on desktop-ui's line.
+  expect(el.querySelectorAll('.ln-dot.green')).toHaveLength(2)
+  expect([...el.querySelectorAll('.ln-no')].map((s) => s.textContent)).toEqual(['lane 1', 'lane 1'])
+  expect([...el.querySelectorAll('.ln-key span')].map((s) => s.textContent)).toEqual(['running', 'done', 'parked', 'handoff', 'sent back', 'claim lost', 'merge or CI green', 'CI red'])
+  expect(el.querySelector('.ln-tick.now')!.textContent).toBe('now')
+  await done()
+})
+
+test('Lanes says rework over a run back at a stage it went through, and names the stage for a mate that works several', async () => {
+  const now = Date.now()
+  const events = [
+    { seq: 1, at: now - 118 * 60_000, kind: 'claim', mate_id: 'c_1', run: 'LIN-60', detail: 'took stage triage, epoch 1' },
+    { seq: 2, at: now - 70 * 60_000, kind: 'claim_done', mate_id: 'c_1', run: 'LIN-60', detail: 'handed off' },
+    { seq: 3, at: now - 60 * 60_000, kind: 'claim', mate_id: 'c_1', run: 'LIN-66', detail: 'took stage plan, epoch 1' },
+    { seq: 4, at: now - 110 * 60_000, kind: 'claim', mate_id: 'c_2', run: 'LIN-42', detail: 'took stage implement, epoch 1' },
+    { seq: 5, at: now - 75 * 60_000, kind: 'claim_done', mate_id: 'c_2', run: 'LIN-42', detail: 'handed off' },
+    { seq: 6, at: now - 60 * 60_000, kind: 'claim', mate_id: 'c_2', run: 'LIN-42', detail: 'took stage implement, epoch 2' },
+  ]
+  const { el, done } = await mount(bridgeWith({ crew: true, events, last_seq: 6, stages: [], queue: [], warnings: [] }))
+  await tab(el, 'Lanes')
+  // Each says as much as its line has room for: the epoch goes before the stage word, and that before the run.
+  expect([...el.querySelectorAll('.ln-label')].map((l) => l.textContent)).toEqual(['LIN-60 triage', 'LIN-66 plan · e1', 'LIN-42', 'LIN-42 rework · e2'])
   await done()
 })
 
@@ -370,40 +389,21 @@ test('Lanes: a dotted line labelled with the file joins two lanes that clash, an
     { seq: 3, at: now - 8 * 60_000, kind: 'lane_clash', mate_id: 'c_1', run: null, detail: "desktop-ui's lane also touches app/src/views/Bar.tsx" },
     { seq: 4, at: now - 8 * 60_000, kind: 'lane_clash', mate_id: 'c_2', run: null, detail: "lead's lane also touches app/src/views/Bar.tsx" },
   ]
-  // happy-dom lays nothing out: the track is 400px wide over the last two hours, and each clashing
-  // bar runs 100px to 400px across, 40px under the last.
-  const rect = Element.prototype.getBoundingClientRect
-  let width = 800
-  const box = (left: number, top: number, width: number, height: number) => ({ x: left, y: top, left, top, width, height, right: left + width, bottom: top + height, toJSON: () => ({}) }) as DOMRect
-  Element.prototype.getBoundingClientRect = function (this: Element) {
-    if (this.classList.contains('crew-lanes-body')) return box(0, 0, width, 400)
-    if (this.querySelector(':scope > [data-clash]')) return box(0, 0, 400, 16)
-    const lane = this.closest('.crew-lane')
-    if (!this.hasAttribute('data-clash') || !lane) return rect.call(this)
-    return box(100, 10 + 40 * [...lane.parentElement!.children].indexOf(lane), 300, 16)
-  }
-  try {
-    const { el, done } = await mount(bridgeWith({ crew: true, events, last_seq: 4, stages: [], queue: [], warnings: [] }))
-    await tab(el, 'Lanes')
-    expect(el.querySelectorAll('.crew-seg-bar.clash')).toHaveLength(2)
-    const link = el.querySelector<HTMLElement>('.crew-clash-link')!
-    // At the clash, eight minutes before now: 112 of the window's 120 minutes across the track.
-    expect([link.style.left, link.style.top, link.style.height]).toEqual(['373px', '26px', '24px'])
-    expect(el.querySelector('.crew-clash-tag')!.textContent).toBe('clash · Bar.tsx')
-    expect(el.querySelector('.crew-clash-tag')!.className).toBe('crew-clash-tag')
-    // Past the middle of the lanes, the tag sits left of the line so it stays inside.
-    width = 600
-    await tab(el, 'Stream')
-    await tab(el, 'Lanes')
-    expect(el.querySelector('.crew-clash-tag')!.className).toBe('crew-clash-tag flip')
-    const banner = el.querySelector('.crew-clash')!
-    expect(banner.textContent).toContain('Joined by the dotted line above.')
-    // ttyld holds a stage, not one run, so the banner has no Hold for the run.
-    expect([...banner.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Open both'])
-    await done()
-  } finally {
-    Element.prototype.getBoundingClientRect = rect
-  }
+  const { el, done } = await mount(bridgeWith({ crew: true, events, last_seq: 4, stages: [], queue: [], warnings: [] }))
+  await tab(el, 'Lanes')
+  expect(el.querySelectorAll('.ln-run.clash .glow')).toHaveLength(2)
+  // The side panel's drawing: 340 px, each card over its lane, the axis from 48 to 318 over two hours; the clash
+  // began 112 minutes in, and the line runs from under lead's lane to over desktop-ui's.
+  expect(el.querySelector('.ln-clash-line')!.getAttribute('d')).toBe('M300 94V160')
+  // Its tag sits just over desktop-ui's lane, pulled in so it ends inside the drawing.
+  const tag = el.querySelector<HTMLElement>('.ln-clash-tag')!
+  expect([tag.textContent, tag.style.left, tag.style.top]).toEqual(['clash · Bar.tsx', '281.5px', '141px'])
+  const banner = el.querySelector('.ln-clash')!
+  expect(banner.textContent).toContain('Clash since')
+  expect(banner.textContent).toContain('Glowing amber above, joined by the dotted line.')
+  // ttyld holds a stage, not one run, so the banner has no Hold for the run.
+  expect([...banner.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Open both'])
+  await done()
 })
 
 test('the views are Graph, Lanes, Stream and Feed (the router chat has its own panel); the map opens in Settings', async () => {
@@ -705,7 +705,7 @@ test('Hold and Release post to the stage, and the card follows the board; At lim
   expect(posts[1]!.body).toEqual({ held: false })
   expect(btn().textContent).toBe('Hold')
   await tab(el, 'Lanes')
-  expect(el.querySelector('.crew-filters .crew-chip-limit')?.textContent).toBe('At limit')
+  expect(el.querySelector('.ln-top .ln-limit')?.textContent).toBe('At limit')
   await done()
 })
 

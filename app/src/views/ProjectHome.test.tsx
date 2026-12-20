@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import type { Bridge } from '../lib/bridge.ts'
 import type { HomeTab } from '../lib/home.ts'
 import { setPlatformForTests } from '../lib/keys.ts'
+import { useLaneView } from '../lib/crew.ts'
 import type { DaemonState } from '../lib/store.ts'
 import type { WorkspaceView } from '../lib/types.ts'
 import { ProjectHome } from './ProjectHome.tsx'
@@ -164,5 +165,21 @@ test('the Board tab is the crew board, opening on Tasks', async () => {
   const { el, done } = await mount('board')
   expect(el.querySelector('.home-board [role="tab"][aria-selected="true"]')!.textContent).toBe('Tasks')
   expect(el.querySelector('.home-board-cols')).not.toBeNull()
+  done()
+})
+
+test('the Lanes tab says its window and runs right of the tabs, and follows the pick in the lanes', async () => {
+  const { el, done } = await mount('lanes')
+  expect(el.querySelector('.home-tabs .home-graph-mode')!.textContent).toBe('Last 2 h · all runs')
+  expect(el.querySelector('.ln')).not.toBeNull()
+  // A window picked in the lanes (one shared pick) shows in the tabs row too.
+  let set: ((next: { win?: number }) => void) | undefined
+  const Probe = () => ((set = useLaneView()[1]), null)
+  const root = createRoot(document.createElement('div'))
+  await act(async () => root.render(createElement(Probe)))
+  await act(async () => set!({ win: 30 }))
+  expect(el.querySelector('.home-tabs .home-graph-mode')!.textContent).toBe('Last 30 min · all runs')
+  await act(async () => set!({ win: 120 }))
+  await act(async () => root.unmount())
   done()
 })
