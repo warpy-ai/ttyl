@@ -10,7 +10,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { ENDED, askPath, fanoutPath, routerRows, runTagOf, useRouterChat, watching, withMerges, type RouterChatAttachment, type RouterChatLine } from '../lib/routerChat.ts'
+import { ENDED, askPath, fanoutPath, giveTo, holdPath, reassignPath, routerRows, runTagOf, useRouterChat, watching, withMerges, type BounceStage, type RouterChatAttachment, type RouterChatLine } from '../lib/routerChat.ts'
 import { shortLabel, talkingNow, useLiveTalks } from '../lib/talks.ts'
 import type { Attachment, LiveTalk, MateView, MergeView } from '../lib/types.ts'
 import { fromPath, preview, sizeLabel } from '../lib/attach.ts'
@@ -18,7 +18,7 @@ import { Thumb } from './Thumb.tsx'
 import { ImageViewer, type ViewerImage } from './ImageViewer.tsx'
 import type { DaemonState } from '../lib/store.ts'
 import { label } from '../lib/store.ts'
-import { keyLabel, matches } from '../lib/keys.ts'
+import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 import { MergeCard } from './MergeCard.tsx'
 import { RouterMark, TalkIcon, type TalkState } from './TalkIcon.tsx'
@@ -187,29 +187,114 @@ function Alert({ bridge, line, holder, onPeek }: { bridge: Bridge; line: RouterC
   )
 }
 
-/** A run's finish, a handoff or a bounce in one line. A bounce is amber and links to the run. */
-function Note({ line, bridge }: { line: RouterChatLine; bridge: Bridge }) {
+/** A run's finish or a handoff in one line. */
+function Note({ line }: { line: RouterChatLine }) {
   // A graded run's line (#592) sits under its finish note with the done icon.
   const ended = line.kind === 'status' && (ENDED.has(line.state ?? '') || line.state === 'scored')
   const handoff = line.kind === 'handoff'
-  const bounce = line.kind === 'bounce'
-  const failed = !handoff && !bounce && line.state !== undefined && ENDED.has(line.state) && line.state !== 'done'
+  const failed = !handoff && line.state !== undefined && ENDED.has(line.state) && line.state !== 'done'
   const text = handoff ? t('{from} handed {run} to {stage}', { from: line.from_label ?? '', run: tagOf(line), stage: line.to_label ?? '' }) : line.text
   return (
-    <li className={`router-note${failed ? ' failed' : ''}${bounce ? ' bounce' : ''}`}>
-      <TalkIcon kind={bounce ? 'bounce' : handoff || !ended ? 'handoff' : 'done'} state={bounce ? 'waiting' : failed ? 'failed' : 'done'} size={14} />
+    <li className={`router-note${failed ? ' failed' : ''}`}>
+      <TalkIcon kind={handoff || !ended ? 'handoff' : 'done'} state={failed ? 'failed' : 'done'} size={14} />
       <span className="router-note-text">
-        {!handoff && !bounce && line.run && <span className="router-run mono">{tagOf(line)} </span>}
+        {!handoff && line.run && <span className="router-run mono">{tagOf(line)} </span>}
         {text}
       </span>
-      {bounce && line.run && (
-        <button type="button" className="router-link" onClick={() => void bridge.showCrew(line.run)}>
-          {t('Open the run')}
-        </button>
-      )}
       <span className="router-time mono dim" title={new Date(line.created_at).toLocaleString()}>
         {hm(line.created_at)}
       </span>
+    </li>
+  )
+}
+
+/** What a bounce card's pills do, in the order of their keys (`bounce-action`). */
+export const BOUNCE_ACTIONS = ['open', 'give', 'pause'] as const
+export type BounceAction = (typeof BOUNCE_ACTIONS)[number] | 'resume'
+
+/** The bounce card's sentence: the loop the run is in, the map's limit and what sent it back (C7). */
+export function bounceSentence(line: RouterChatLine): string {
+  const b = line.bounce
+  if (!b) return line.text
+  const run = tagOf(line)
+  const stage = line.to_label ?? ''
+  const loop = b.left
+    ? tn(b.rounds, '{run} has gone {stage} → {left} → {stage} once.', '{run} has gone {stage} → {left} → {stage} {n} times.', { run, stage, left: b.left })
+    : tn(b.rounds, '{run} has been in {stage} once.', '{run} has been in {stage} {n} times.', { run, stage })
+  const limit = b.limit !== undefined ? tn(b.limit, 'The limit is 1 round.', 'The limit is {n} rounds.') : ''
+  const who = line.from_label || b.left
+  const note = b.note && who ? t('{who}’s last note: {note}', { who, note: b.note }) : ''
+  return [loop, limit, note].filter(Boolean).join(' ')
+}
+
+/** What the owner did with a bounce, as its one line says it. */
+function bounceDone(line: RouterChatLine): string {
+  switch (line.state) {
+    case 'held':
+      return t('Paused')
+    case 'resumed':
+      return t('Resumed')
+    case 'reassigned':
+      return line.answer ? t('Gave it to {mate}', { mate: line.answer }) : t('Gave it away')
+    default:
+      return ''
+  }
+}
+
+/**
+ * A run sent back to a stage it left (C7): while the owner can still act on
+ * it, a card with the loop it is in and three ways on, each on a key: open
+ * the run, give it to another mate of that stage, or pause it. Once acted
+ * on, or superseded by a newer bounce of the run, it is one amber line
+ * saying what was done; a paused run's line has Resume.
+ */
+function Bounce({ line, live, give, busy, error, onAct }: { line: RouterChatLine; live: boolean; give: { label: string } | null; busy: boolean; error: string | null; onAct(a: BounceAction): void }) {
+  const done = bounceDone(line)
+  if (!live || line.state) {
+    return (
+      <li className="router-note bounce">
+        <TalkIcon kind="bounce" state="waiting" size={14} />
+        <span className="router-note-text">
+          {line.text}
+          {done && <span className="dim"> · {done}</span>}
+        </span>
+        {live && line.state === 'held' ? (
+          <button type="button" className="router-link" disabled={busy} onClick={() => onAct('resume')}>
+            {t('Resume')}
+          </button>
+        ) : (
+          line.run && (
+            <button type="button" className="router-link" onClick={() => onAct('open')}>
+              {t('Open the run')}
+            </button>
+          )
+        )}
+        {error && <span className="router-result err">{error}</span>}
+        <span className="router-time mono dim" title={new Date(line.created_at).toLocaleString()}>
+          {hm(line.created_at)}
+        </span>
+      </li>
+    )
+  }
+  const pill = (a: (typeof BOUNCE_ACTIONS)[number], words: string) => (
+    <button type="button" className="router-pill" disabled={busy && a !== 'open'} title={hint('bounce-action', BOUNCE_ACTIONS.indexOf(a))} onClick={() => onAct(a)}>
+      <kbd className="key">{hint('bounce-action', BOUNCE_ACTIONS.indexOf(a))}</kbd>
+      {words}
+    </button>
+  )
+  return (
+    <li className="router-bounce">
+      <p className="router-bounce-head">
+        <i className="router-bounce-dot" aria-hidden />
+        {t('Bouncing · {run}', { run: tagOf(line) })}
+      </p>
+      <p className="router-bounce-text">{bounceSentence(line)}</p>
+      <p className="router-bounce-pills">
+        {pill('open', t('Open the run'))}
+        {give && pill('give', t('Give it to {mate}', { mate: give.label }))}
+        {pill('pause', t('Pause it'))}
+      </p>
+      {error && <span className="router-result err">{error}</span>}
     </li>
   )
 }
@@ -699,6 +784,43 @@ export function RouterPanel({
     if (!el || !scroller) return
     scroller.scrollTo?.({ top: scroller.scrollTop + el.getBoundingClientRect().top - scroller.getBoundingClientRect().top, behavior: 'smooth' })
   }
+  // What the owner did with a bounce, until ttyld's re-sent line says so itself.
+  const [acted, setActed] = useState<Record<string, Pick<RouterChatLine, 'state' | 'answer'>>>({})
+  const [bounceBusy, setBounceBusy] = useState(false)
+  const [bounceError, setBounceError] = useState<{ id: string; text: string } | null>(null)
+  const rows = useMemo(() => routerRows((lines ?? []).map((l) => (acted[l.id] && !l.state ? { ...l, ...acted[l.id] } : l))), [lines, acted])
+  // The newest bounce the owner can act on: the keys and the Give pill are its.
+  const bouncing = [...rows].reverse().find((r): r is Extract<typeof r, { kind: 'bounce' }> => r.kind === 'bounce' && r.live && !r.line.state)?.line
+  const liveId = bouncing?.id
+  const [stages, setStages] = useState<BounceStage[]>([])
+  useEffect(() => {
+    if (!liveId) return
+    let on = true
+    bridge
+      .api<{ stages?: BounceStage[] }>('GET', `/v1/crew/debug?workspace=${workspace}&tail=1`)
+      .then((d) => on && setStages(d?.stages ?? []))
+      .catch(() => on && setStages([]))
+    return () => void (on = false)
+  }, [bridge, workspace, liveId])
+  const give = bouncing ? giveTo(stages, bouncing.to_label, bouncing.run, bouncing.mate_id) : null
+  const actBounce = async (line: RouterChatLine, a: BounceAction) => {
+    if (!line.run) return
+    if (a === 'open') return void bridge.showCrew(line.run)
+    if (bounceBusy) return
+    const to = a === 'give' ? give : null
+    if (a === 'give' && !to) return
+    setBounceBusy(true)
+    setBounceError(null)
+    try {
+      if (to) await bridge.api('POST', reassignPath(line.run), { mate_id: to.mate_id })
+      else await bridge.api('POST', holdPath(line.run), { held: a === 'pause' })
+      setActed((m) => ({ ...m, [line.id]: to ? { state: 'reassigned', answer: to.label } : { state: a === 'pause' ? 'held' : 'resumed' } }))
+    } catch (e) {
+      setBounceError({ id: line.id, text: String((e as Error).message ?? e) })
+    } finally {
+      setBounceBusy(false)
+    }
+  }
   const owned = lines?.filter((l) => l.role === 'owner').length ?? 0
   // Saying something follows the chat again.
   useEffect(() => follow.current?.follow(), [owned])
@@ -768,6 +890,14 @@ export function RouterPanel({
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setKeys(false)}
       onKeyDown={(e) => {
         if (!routerOnly && matches(e, 'box-expand')) return (e.preventDefault(), bridge.toggleRouterExpand())
+        // ⌥1–3 act on the newest bounce card: open the run, give it away, pause it.
+        const pick = bouncing ? keyIndex(e, 'bounce-action') : -1
+        if (bouncing && pick >= 0) {
+          e.preventDefault()
+          const a = BOUNCE_ACTIONS[pick]!
+          if (a !== 'give' || give) void actBounce(bouncing, a)
+          return
+        }
         // Space peeks the delegation row under the cursor, unless a field has the caret; Esc closes the peek (R3).
         const el = e.target as HTMLElement
         if (e.key === ' ' && hover.current && !el.closest?.('textarea, input, button, [contenteditable]')) {
@@ -810,7 +940,7 @@ export function RouterPanel({
         {!routerOnly && <Roster bridge={bridge} workspace={workspace} mates={mates} lines={lines ?? []} onOpen={(id) => onPeek?.(id)} />}
         <ol className="router-lines" aria-live="polite" ref={inner}>
           {lines.length === 0 && <li className="dim router-empty">{t('Ask the Captain for work, or where something is. It queues work for the crew and never touches the code itself.')}</li>}
-          {withMerges(routerRows(lines), merges).map((r) =>
+          {withMerges(rows, merges).map((r) =>
             r.kind === 'merge' ? (
               <li key={r.id} className="router-merge">
                 <MergeCard bridge={bridge} merge={r.merge} name={mateName(byId, r.merge.mate_id)} slim />
@@ -822,7 +952,9 @@ export function RouterPanel({
             ) : r.kind === 'note' && r.line.kind === 'status' && r.line.state === 'stuck' ? (
               <Alert key={r.line.id} bridge={bridge} line={r.line} holder={holderOf(lines, r.line.run, byId)} onPeek={onPeek} />
             ) : r.kind === 'note' ? (
-              <Note key={r.line.id} line={r.line} bridge={bridge} />
+              <Note key={r.line.id} line={r.line} />
+            ) : r.kind === 'bounce' ? (
+              <Bounce key={r.line.id} line={r.line} live={r.live} give={r.line.id === liveId ? give : null} busy={bounceBusy} error={bounceError?.id === r.line.id ? bounceError.text : null} onAct={(a) => void actBounce(r.line, a)} />
             ) : r.kind === 'answer' ? (
               <Answer key={r.line.id} line={r.line} mates={byId} talks={live} onOpen={(id) => onPeek?.(id)} peekAt={peekAt} peekFor={peekFor} />
             ) : r.kind === 'recall' ? (

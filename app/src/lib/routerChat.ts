@@ -49,7 +49,16 @@ export type RouterChatLine = {
   /** A `fanout` card's blocked task, and the runs it waits on (#719). */
   task_id?: string
   waits?: RouterWait[]
+  /** A `bounce` line's facts, for its card; older ttyld builds leave them out. */
+  bounce?: RouterBounce
 }
+/**
+ * What a bounce says about its run (`to_label` is the stage it came back to):
+ * the stage that sent it back, how many rounds it made, the map's limit and
+ * the sender's note. The line's `state` is absent while it is open, then
+ * `held`, `resumed` or `reassigned` (`answer` names the mate).
+ */
+export type RouterBounce = { left?: string; rounds: number; limit?: number; note?: string }
 /** One run a blocked task waits on: `state` is the crew task's (`failed`, `canceled`, `completed`, ...). */
 export type RouterWait = { run: string; run_tag?: string; task_id: string; stage: string; state: string; task: string; /** The mate that holds or last held the task, when ttyld says. */ mate_id?: string }
 export type RouterChat = { workspace: number; messages: RouterChatLine[] }
@@ -94,7 +103,10 @@ export const ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'canceled']
  *   following its run in place;
  * - `note`: one line about a run (its finish, a handoff);
  * - `answer`: the router quoting a mate ("Per review");
- * - `ask`: a question a mate relayed through the router, for the owner (#717).
+ * - `ask`: a question a mate relayed through the router, for the owner (#717);
+ * - `bounce`: a run sent back to a stage it left. `live` on the newest of
+ *   its run while the run goes on: the owner can still act on it there (a
+ *   card while open, Resume while paused); the rest read as one line.
  *
  * A run's row leaves the delegation once its finish note is in the chat:
  * the note is the row, turned into one line (brief #644, "Progress in the
@@ -108,13 +120,19 @@ export type RouterRow =
   | { kind: 'ask'; line: RouterChatLine }
   | { kind: 'recall'; line: RouterChatLine }
   | { kind: 'fanout'; line: RouterChatLine }
+  | { kind: 'bounce'; line: RouterChatLine; live: boolean }
 
 export function routerRows(lines: RouterChatLine[]): RouterRow[] {
   // Only a status line that ended the run finishes it: a stuck or proposal note doesn't.
   const finished = new Set(lines.filter((l) => l.kind === 'status' && l.run && ENDED.has(l.state ?? '')).map((l) => l.run!))
+  const newest = new Map(lines.filter((l) => l.kind === 'bounce' && l.run).map((l) => [l.run!, l.id]))
   const out: RouterRow[] = []
   for (const l of lines) {
     const kind = l.kind ?? 'text'
+    if (kind === 'bounce') {
+      out.push({ kind: 'bounce', line: l, live: !!l.run && newest.get(l.run) === l.id && !finished.has(l.run) })
+      continue
+    }
     if (kind === 'task') {
       if (l.run && finished.has(l.run)) continue
       const last = out[out.length - 1]
@@ -122,7 +140,7 @@ export function routerRows(lines: RouterChatLine[]): RouterRow[] {
       if (last?.kind === 'delegation' && last.lines[0]!.created_at === l.created_at) last.lines.push(l)
       else out.push({ kind: 'delegation', id: l.id, lines: [l] })
     } else if (kind === 'status' && l.state && FANOUT_STATES.has(l.state)) out.push({ kind: 'fanout', line: l })
-    else if (kind === 'status' || kind === 'handoff' || kind === 'bounce') out.push({ kind: 'note', line: l })
+    else if (kind === 'status' || kind === 'handoff') out.push({ kind: 'note', line: l })
     else if (kind === 'answer') out.push({ kind: 'answer', line: l })
     else if (kind === 'ask') out.push({ kind: 'ask', line: l })
     else if (kind === 'recall') out.push({ kind: 'recall', line: l })
@@ -233,4 +251,25 @@ export function withMerges(rows: RouterRow[], merges: MergeView[]): ChatRow[] {
     out.splice(at, 0, { kind: 'merge', id: `merge:${m.id}`, merge: m })
   }
   return out
+}
+
+/** `POST /v1/runs/{id}/hold`: pause (`held`) or resume a run. */
+export const holdPath = (run: string) => `/v1/runs/${encodeURIComponent(run)}/hold`
+
+/** `POST /v1/runs/{id}/reassign`: give the run's active step to another mate. */
+export const reassignPath = (run: string) => `/v1/runs/${encodeURIComponent(run)}/reassign`
+
+/** A stage of `GET /v1/crew/debug`, the part the bounce card reads. */
+export type BounceStage = { stage: string; mates: { mate_id: string; label: string; busy: boolean; run?: string | null }[] }
+
+/**
+ * Who a bouncing run could go to instead: a mate of the stage it came back
+ * to, not the one it keeps coming back to and not one already on it, a free
+ * one first. Null when the stage has no other mate.
+ */
+export function giveTo(stages: BounceStage[], stage: string | undefined, run: string | undefined, bouncing: string | undefined): { mate_id: string; label: string } | null {
+  const mates = stages.find((s) => s.stage === stage)?.mates ?? []
+  const others = mates.filter((m) => m.mate_id !== bouncing && (!run || m.run !== run))
+  const pick = others.find((m) => !m.busy) ?? others[0]
+  return pick ? { mate_id: pick.mate_id, label: pick.label } : null
 }
