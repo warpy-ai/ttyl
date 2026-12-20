@@ -1636,7 +1636,7 @@ input, textarea, [contenteditable] { caret-color: var(--cursor); }
 
 /* The Project home's Activity tab (components/HomeActivity.tsx, H1): the same
    graph on the page itself, under its own headline, then the last 7 days by mate. */
-.home-activity { text-align: left; width: 100%; max-width: 900px; box-sizing: border-box; margin: 0 auto; padding: 12px 24px 24px; overflow: auto; }
+.home-activity { text-align: left; width: 100%; max-width: 948px; box-sizing: border-box; margin: 0 auto; padding: 12px 24px 24px; overflow: auto; }
 .home-activity-head { display: flex; align-items: center; gap: 12px; }
 .home-activity-head p { margin: 0; }
 .home-activity-head .home-activity-total { margin-right: auto; }
@@ -4175,7 +4175,7 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .home-tabs .home-graph-mode button.on { color: var(--text); font-weight: 400; box-shadow: none; }
 .home-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .home-body > .crew-full.bare { position: static; flex: 1; border-radius: 0; background: none; animation: none; }
-.home-map { flex: 1; min-height: 0; overflow: auto; width: 100%; max-width: 900px; box-sizing: border-box; margin: 0 auto; padding: 19px 24px 24px; }
+.home-map { flex: 1; min-height: 0; overflow: auto; width: 100%; max-width: 948px; box-sizing: border-box; margin: 0 auto; padding: 19px 24px 24px; }
 .home-map .crew-map { container-type: inline-size; }
 /* A narrow home: where work goes next drops under the stage instead of squeezing to a letter a line. */
 @container (max-width: 620px) {
@@ -4223,7 +4223,7 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .home-board-log { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--edge); }
 
 /* The Project home's Threads tab (components/Threads.tsx, H2; frame H3). */
-.threads { text-align: left; width: 100%; max-width: 900px; box-sizing: border-box; margin: 0 auto; padding: 12px 24px 24px; overflow: auto; }
+.threads { text-align: left; width: 100%; max-width: 948px; box-sizing: border-box; margin: 0 auto; padding: 12px 24px 24px; overflow: auto; }
 .threads-head { margin: 16px 0 4px; font: 600 11px / 16px var(--font); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
 .threads-head .dim { margin-left: 4px; letter-spacing: 0; }
 .thread-row { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 52px minmax(0, 1fr) auto 44px; text-align: left; align-items: center; gap: 12px; width: 100%; padding: 10px 0; border-bottom: 1px solid var(--edge); cursor: pointer; }
