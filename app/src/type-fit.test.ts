@@ -74,8 +74,22 @@ test('a drawn size covers only its own selector, at its own size', () => {
   expect(drawnAt('.tile-badge', 7)).toBe(false)
 })
 
-test('the default is the ui step, 13 / 18', () => {
+/** A :root custom property's value, following `var(--x)` to what it names. */
+function rootValue(css: string, name: string): string | undefined {
+  const root = css.replace(/\/\*[\s\S]*?\*\//g, '').match(/:root\s*\{([^}]*)\}/)![1]!
+  const v = root.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1]?.trim()
+  const alias = v?.match(/^var\(--([a-z0-9-]+)\)$/)
+  return alias ? rootValue(css, alias[1]!) : v
+}
+
+test('the default is the ui step, 13 / 18, set directly or through the ui step’s size', () => {
   const css = readFileSync(join(import.meta.dir, 'styles.css'), 'utf8')
-  expect(css).toMatch(/--text-size:\s*13px;/)
+  expect(rootValue(css, 'text-size')).toBe('13px')
+  expect(rootValue(':root { --text-size: var(--t-ui-size); --t-ui-size: 13px; }', 'text-size')).toBe('13px')
   expect(css).toContain('font: var(--text-size) / 18px var(--font);')
+})
+
+test('a mate’s reply reads at the body step, 14px', () => {
+  const reply = readFileSync(join(import.meta.dir, 'components/reply.css'), 'utf8')
+  expect(reply).toContain('.msg.mate .reply { font-size: var(--t-body-size, 14px); }')
 })
