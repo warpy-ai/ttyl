@@ -2471,6 +2471,7 @@ const ptBR: Record<string, string> = {
   'Talking to {who}': 'Falando com {who}',
   'Asking about {run}': 'Perguntando sobre {run}',
   'Asking {mate}': 'Perguntando a {mate}',
+  'You stopped asking {mate}': 'Você parou de perguntar a {mate}',
   "Reading {mate}'s box": 'Lendo a caixa de {mate}',
   'Nothing in this box yet.': 'Nada nesta caixa ainda.',
   'Reply to {name}': 'Responder a {name}',

@@ -125,7 +125,7 @@ impl Core {
         to: &str,
         to_label: &str,
         question: &str,
-    ) -> Option<String> {
+    ) -> String {
         let t = NewTalk {
             kind: LiveTalkKind::Consult,
             workspace: n,
@@ -137,7 +137,7 @@ impl Core {
             run: None,
             started_at: now_ms(),
         };
-        Some(self.talk_open(inner, t))
+        self.talk_open(inner, t)
     }
 
     /// A box read by mate `from` of mate `to`.

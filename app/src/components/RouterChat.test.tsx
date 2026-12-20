@@ -642,11 +642,56 @@ test('a consult in flight shows in the chat as Asking, and one mate asking anoth
   await tick()
   expect(el.querySelectorAll('.router-asking').length).toBe(1)
   const row = el.querySelector('.router-asking')!
-  expect(row.textContent).toMatch(/^Asking\s*review, which reviewed #588\s*· \d+s$/)
-  expect(row.querySelector('button')).toBeNull()
+  expect(row.textContent).toMatch(/^Asking\s*review, which reviewed #588 · \d+sStop · esc$/)
   // It goes when ttyld ends the talk.
   await act(async () => emit({ type: 'talking', talk: { ...talk, ended_at: Date.now(), ok: true } }))
   expect(el.querySelector('.router-asking')).toBeNull()
+  await act(async () => (root.unmount(), el.remove()))
+})
+
+// K2: Stop on the Asking row, or Esc anywhere in the panel, stops the consult in flight.
+test('Stop and Esc stop the consult in flight; Esc does nothing to ttyld with none (K2)', async () => {
+  const rev = { id: 'c_rev', number: 3, name: 'review', status: 'running', slot: 1, unread: 0, workspace: 2 }
+  const talk = { id: 'lt 1', kind: 'consult', workspace: 2, from_id: 'router', from_label: 'router', to_id: 'c_rev', to_label: '#3 review', summary: 'why?', started_at: Date.now() - 3_000 }
+  const { bridge, calls, emit } = serve([], (m, path) => (m === 'POST' && path.includes('/consults/') ? { stopped: true } : undefined), [talk])
+  const { RouterPanel } = await import('./RouterChat.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, mates: [rev] } as never)))
+  await tick()
+  const stops = () => calls.filter(([m, path]) => m === 'POST' && path.includes('/consults/')).map(([, path]) => path)
+  await click(buttonNamed(el.querySelector('.router-asking')!, 'Stop'))
+  expect(stops()).toEqual(['/v1/workspaces/2/router/consults/lt%201/cancel'])
+  // Esc from the Captain's line stops it before the line sees the key.
+  const ta = el.querySelector('textarea')!
+  const esc = () => act(async () => void ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })))
+  let seen = 0
+  ta.addEventListener('keydown', () => seen++)
+  await esc()
+  expect(stops().length).toBe(2)
+  expect(seen).toBe(0)
+  // Once ttyld ends it, Esc is the panel's again.
+  await act(async () => emit({ type: 'talking', talk: { ...talk, ended_at: Date.now(), ok: false } }))
+  expect(el.querySelector('.router-asking')).toBeNull()
+  await esc()
+  expect(stops().length).toBe(2)
+  expect(seen).toBe(1)
+  await act(async () => (root.unmount(), el.remove()))
+})
+
+test('a stopped consult reads "You stopped asking" with the mate, in the chat (K2)', async () => {
+  const line = { id: 'x', role: 'router', text: 'You stopped asking #3 review', tasks: [], created_at: Date.now(), kind: 'status', state: 'stopped', to_label: '#3 review' }
+  const { bridge } = serve([line])
+  const { RouterPanel } = await import('./RouterChat.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2 } as never)))
+  await tick()
+  const note = el.querySelector('.router-note')!
+  expect(note.classList.contains('failed')).toBe(false)
+  expect(note.querySelector('.router-note-text')!.textContent).toBe('You stopped asking review')
   await act(async () => (root.unmount(), el.remove()))
 })
 

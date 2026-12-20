@@ -229,6 +229,9 @@ export const proposalPath = (workspace: number, id: string) => `/v1/workspaces/$
 /** The path an `ask` is answered at: `POST` it `{text}`. */
 export const askPath = (workspace: number, id: string) => `/v1/workspaces/${workspace}/router/asks/${encodeURIComponent(id)}`
 
+/** The path that stops the router asking a mate (K2): `POST` it, with the consult's live talk id. */
+export const consultCancelPath = (workspace: number, id: string) => `/v1/workspaces/${workspace}/router/consults/${encodeURIComponent(id)}/cancel`
+
 /** The path a blocked-fanout card is decided at: `POST` it `{decision: 'retry' | 'continue' | 'cancel'}`. */
 export const fanoutPath = (workspace: number, id: string) => `/v1/workspaces/${workspace}/router/fanouts/${encodeURIComponent(id)}`
 

@@ -19,7 +19,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use ttyl_api::api::{
     AttachIn, Attachment, AttachmentKind, RouterBounce, RouterChat, RouterChatMessage,
-    RouterChatTask, RouterMessageKind, RouterWait, StreamEvent,
+    RouterChatTask, RouterConsultCancelled, RouterMessageKind, RouterWait, StreamEvent,
 };
 
 use super::crew_queue::NEW;
@@ -36,6 +36,14 @@ const SENDER_LABEL: &str = "Router";
 
 /// Lines of the chat `GET` returns, and the prompt quotes.
 const KEEP: usize = 50;
+
+/// A router consult in flight, as the owner's Stop finds it (K2): the
+/// project it is in, the mate asked, and what ends its call.
+pub(super) struct ConsultStop {
+    workspace: u32,
+    to_label: String,
+    stop: tokio::sync::oneshot::Sender<()>,
+}
 const QUOTED: usize = 10;
 /// Tasks the prompt lists, newest first.
 const LISTED: usize = 20;
@@ -1662,17 +1670,41 @@ impl Core {
             let line = match call {
                 Err(e) => format!("- {want}: no answer ({e})\n"),
                 Ok((to, label, call)) => {
-                    let live = {
+                    let (id, stop) = {
                         let mut inner = self.lock();
-                        self.open_router_consult(&mut inner, n, &to, &label, question)
+                        let id = self.open_router_consult(&mut inner, n, &to, &label, question);
+                        let (tx, rx) = tokio::sync::oneshot::channel();
+                        inner.consult_stops.insert(
+                            id.clone(),
+                            ConsultStop {
+                                workspace: n,
+                                to_label: label.clone(),
+                                stop: tx,
+                            },
+                        );
+                        (id, rx)
                     };
-                    let asked = self.quick_call(&to, call.ask).await;
-                    if let Some(id) = live {
+                    // Stopping drops the call, which kills its worker and the
+                    // agent under it, as a missed deadline does (core/quick.rs).
+                    let asked = tokio::select! {
+                        asked = self.quick_call(&to, call.ask) => Some(asked),
+                        Ok(()) = stop => None,
+                    };
+                    // The owner's Stop and the answer race for the entry: an
+                    // answer that lost is dropped.
+                    let asked = {
                         let mut inner = self.lock();
-                        self.talk_close(&mut inner, &id, asked.is_ok(), None);
-                    }
+                        match (inner.consult_stops.remove(&id), asked) {
+                            (Some(_), Some(asked)) => {
+                                self.talk_close(&mut inner, &id, asked.is_ok(), None);
+                                Some(asked)
+                            }
+                            _ => None,
+                        }
+                    };
                     match asked {
-                        Ok(answer) => {
+                        None => format!("- {label}: no answer (the owner stopped asking)\n"),
+                        Some(Ok(answer)) => {
                             let mut inner = self.lock();
                             let line = truncate(&factory::first_line(question), LIST_CHARS);
                             if inner.live.get(&to).is_some_and(|l| !l.closing) {
@@ -1698,13 +1730,51 @@ impl Core {
                             truncate(answer.trim(), 2_048)
                         )
                         }
-                        Err(e) => format!("- {label} couldn't answer: {e}\n"),
+                        Some(Err(e)) => format!("- {label} couldn't answer: {e}\n"),
                     }
                 }
             };
             out.push_str(&line);
         }
         out
+    }
+
+    /// The owner stops the router asking a mate (K2): consult `id`, its
+    /// `LiveTalk.id`, in workspace `n`. Its call ends, the talk ends as not
+    /// ok, and the chat says "You stopped asking …". Nothing happens when
+    /// the answer came first or it was stopped already.
+    pub fn cancel_router_consult(&self, n: u32, id: &str) -> Result<RouterConsultCancelled> {
+        workspaces::check_n(n)?;
+        let stopped = {
+            let mut inner = self.lock();
+            if !inner
+                .consult_stops
+                .get(id)
+                .is_some_and(|c| c.workspace == n)
+            {
+                return Ok(RouterConsultCancelled { stopped: false });
+            }
+            let c = inner.consult_stops.remove(id).expect("checked above");
+            let _ = c.stop.send(());
+            self.talk_close(&mut inner, id, false, None);
+            store_as(
+                &inner.db,
+                n,
+                "router",
+                &format!("You stopped asking {}", c.to_label),
+                &[],
+                now_ms(),
+                Extra {
+                    kind: Some(RouterMessageKind::Status),
+                    state: Some("stopped"),
+                    to_label: Some(&c.to_label),
+                    ..Default::default()
+                },
+            )?;
+            true
+        };
+        self.flush_router_chat();
+        Ok(RouterConsultCancelled { stopped })
     }
 
     /// Each of `wanted` as a new run in the map's first stage, queued with

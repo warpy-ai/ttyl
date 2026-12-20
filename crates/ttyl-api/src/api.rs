@@ -2046,7 +2046,8 @@ pub struct LiveTalk {
     /// When it ended; none while it is in flight.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<i64>,
-    /// False when it failed or was refused; none while in flight.
+    /// False when it failed, was refused or the owner stopped it; none while
+    /// in flight.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ok: Option<bool>,
     /// The stored talk of a consult or box read once it ended (`TalkView.id`).
@@ -5085,7 +5086,8 @@ pub enum RouterMessageKind {
     /// A run the router started moved from one stage to the next.
     Handoff,
     /// Something happened to such a run: a task ended or failed, a guard
-    /// bounced it. The line is in `text`.
+    /// bounced it. The line is in `text`. With `state` `stopped`, the owner
+    /// stopped the router asking the mate in `to_label` (K2).
     Status,
     /// The router answering with what a mate said: `from_label` is the mate
     /// and `talk_id` the consult it quotes. (Nothing sends these yet: the
@@ -5233,6 +5235,17 @@ pub struct RouterAskAnswer {
 pub struct RouterAsked {
     pub state: String,
     pub mate_id: String,
+}
+
+/// `POST /v1/workspaces/{n}/router/consults/{id}/cancel` (K2): the owner
+/// stops the router asking a mate. `id` is the consult's `LiveTalk.id`. The
+/// asked mate's call ends, the router goes on without its answer, and the
+/// chat gets a `status` line with `state` `stopped` and the mate in
+/// `to_label`. `stopped` is false when there was nothing to stop: the answer
+/// had come, or it was stopped already.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouterConsultCancelled {
+    pub stopped: bool,
 }
 
 /// `GET`/`POST /v1/workspaces/{n}/router/chat`: the latest lines, oldest first.

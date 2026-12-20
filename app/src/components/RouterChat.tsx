@@ -10,7 +10,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { ENDED, askPath, fanoutPath, giveTo, holdPath, reassignPath, routerRows, runTagOf, useRouterChat, watching, withMerges, type BounceStage, type RouterChatAttachment, type RouterChatLine } from '../lib/routerChat.ts'
+import { ENDED, askPath, consultCancelPath, fanoutPath, giveTo, holdPath, reassignPath, routerRows, runTagOf, useRouterChat, watching, withMerges, type BounceStage, type RouterChatAttachment, type RouterChatLine } from '../lib/routerChat.ts'
 import { shortLabel, talkingNow, useLiveTalks } from '../lib/talks.ts'
 import type { Attachment, LiveTalk, MateView, MergeView } from '../lib/types.ts'
 import { fromPath, preview, sizeLabel } from '../lib/attach.ts'
@@ -192,11 +192,17 @@ function Note({ line }: { line: RouterChatLine }) {
   // A graded run's line (#592) sits under its finish note with the done icon.
   const ended = line.kind === 'status' && (ENDED.has(line.state ?? '') || line.state === 'scored')
   const handoff = line.kind === 'handoff'
+  // The owner stopped a consult (K2): ttyld names the mate, the words are ours.
+  const stopped = line.kind === 'status' && line.state === 'stopped'
   const failed = !handoff && line.state !== undefined && ENDED.has(line.state) && line.state !== 'done'
-  const text = handoff ? t('{from} handed {run} to {stage}', { from: line.from_label ?? '', run: tagOf(line), stage: line.to_label ?? '' }) : line.text
+  const text = handoff
+    ? t('{from} handed {run} to {stage}', { from: line.from_label ?? '', run: tagOf(line), stage: line.to_label ?? '' })
+    : stopped
+      ? t('You stopped asking {mate}', { mate: shortLabel(line.to_label ?? '') })
+      : line.text
   return (
     <li className={`router-note${failed ? ' failed' : ''}`}>
-      <TalkIcon kind={handoff || !ended ? 'handoff' : 'done'} state={failed ? 'failed' : 'done'} size={14} />
+      <TalkIcon kind={stopped ? 'consult' : handoff || !ended ? 'handoff' : 'done'} state={failed ? 'failed' : 'done'} size={14} />
       <span className="router-note-text">
         {!handoff && line.run && <span className="router-run mono">{tagOf(line)} </span>}
         {text}
@@ -626,24 +632,28 @@ function Recall({ line, mates }: { line: RouterChatLine; mates: Map<string, Mate
 
 /**
  * R2: the router waiting on a mate it asked, in the chat itself: "Asking
- * review, <the question> · 12s". ttyld sends the question, not a reason (R2
- * shows a reason); there is no Stop, as a consult is one tool-less call that
- * nothing can end from outside yet. It keeps its own clock so the panel
+ * review, <the question> · 12s  Stop · esc". ttyld sends the question, not a
+ * reason (R2 shows a reason). Stop (K2) ends the asked mate's call and the
+ * Captain goes on without its answer. It keeps its own clock so the panel
  * doesn't render each second.
  */
-function Asking({ talk, mates }: { talk: LiveTalk; mates: Map<string, MateView> }) {
+function Asking({ talk, mates, onStop }: { talk: LiveTalk; mates: Map<string, MateView>; onStop(): void }) {
   const mate = mates.get(talk.to_id)
   const now = useNow(true, talk.id, 1000)
   return (
     <li className="router-asking" aria-live="polite">
       <TalkIcon kind="consult" state="live" size={14} />
-      <span>{t('Asking')}</span>
-      {mate && <Tile mate={mate} emoji={false} />}
       <span className="router-asking-why">
-        <b>{shortLabel(talk.to_label)}</b>
-        {talk.summary ? `, ${talk.summary}` : ''}
+        {t('Asking')}{' '}
+        <span className="router-asking-who">
+          {mate && <Tile mate={mate} emoji={false} />}
+          <b>{shortLabel(talk.to_label)}</b>
+        </span>
+        {talk.summary ? `, ${talk.summary}` : ''} · {waited(now - talk.started_at)}
       </span>
-      <span className="dim">· {waited(now - talk.started_at)}</span>
+      <button type="button" className="working-stop" onClick={onStop}>
+        {t('Stop')} <span className="dim">· esc</span>
+      </button>
     </li>
   )
 }
@@ -747,6 +757,8 @@ export function RouterPanel({
   const talking = talkingNow(live, workspace)
   // Only the router's own consults: a mate asking a mate is not the router waiting.
   const asking = talking.filter((x) => x.kind === 'consult' && x.from_id === 'router')
+  // Stop (K2): ttyld ends the call, the talk and says so in the chat; a second stop is nothing.
+  const stopAsking = (talk: LiveTalk) => void bridge.api('POST', consultCancelPath(workspace, talk.id)).catch(() => {})
   const now = useNow(runs > 0, lines ? lines.map((l) => `${l.id}:${l.state ?? ''}`).join() : '')
   // The mate peeked into from a card, and the row the mouse is over (Space peeks it).
   const [peek, setPeek] = useState<{ at: string; mate: string } | null>(null)
@@ -886,6 +898,15 @@ export function RouterPanel({
         const el = e.target as Element
         if (e.button === 0 && !el.closest?.('button, a[href], input, textarea, select, [contenteditable], [role=menu], [role=menuitem], [role=dialog], [role=alertdialog]') && !e.currentTarget.contains(document.activeElement)) e.currentTarget.focus({ preventScroll: true })
       }}
+      // Esc stops a consult in flight before anything else in the panel uses it (K2).
+      onKeyDownCapture={(e) => {
+        const live = asking.at(-1)
+        if (live && matches(e, 'consult-stop')) {
+          e.preventDefault()
+          e.stopPropagation()
+          stopAsking(live)
+        }
+      }}
       onFocus={() => setKeys(true)}
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setKeys(false)}
       onKeyDown={(e) => {
@@ -968,7 +989,7 @@ export function RouterPanel({
             ),
           )}
           {asking.map((x) => (
-            <Asking key={x.id} talk={x} mates={byId} />
+            <Asking key={x.id} talk={x} mates={byId} onStop={() => stopAsking(x)} />
           ))}
           {busy && <li className="router-line router pending dim">{t('The Captain is thinking…')}</li>}
           <li ref={end} aria-hidden className="router-end" />

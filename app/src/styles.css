@@ -3818,11 +3818,12 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-talking { color: var(--working); font-size: 12px; }
 .router-recall { list-style: none; padding: 0 14px; }
 .router-recall .router-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.router-asking { list-style: none; display: flex; align-items: center; gap: 6px; padding: 2px 14px; font-size: 13px; color: var(--text-dim); }
+.router-asking { list-style: none; display: flex; align-items: center; gap: 10px; padding: 2px 14px; font: var(--t-ui) var(--font); color: var(--text-dim); }
 .router-asking .mate-tile { --tile: 14px; }
-.router-asking b { color: var(--text); font-weight: 600; }
+.router-asking b { font-weight: 600; }
 .router-asking > * { flex: none; }
 .router-asking .router-asking-why { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.router-asking-who { display: inline-flex; align-items: center; gap: 5px; vertical-align: -3px; }
 .router-roster { list-style: none; margin: 0; padding: 12px 14px 6px; display: flex; flex-direction: column; gap: 1px; }
 .router-roster-row { width: 100%; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 0; border: 0; border-radius: 6px; background: none; color: var(--body); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .router-roster-row:hover { color: var(--text); }

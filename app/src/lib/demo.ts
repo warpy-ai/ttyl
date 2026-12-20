@@ -71,6 +71,7 @@ import type {
   LaterReq,
   SubagentDetail,
   TurnView,
+  LiveTalk,
 } from './types.ts'
 
 type Listener<T> = (v: T) => void
@@ -446,6 +447,9 @@ export function createDemoBridge(): Shell {
     return raw.map(([ago, kind, name, run, detail], i) => ({ seq: i + 1, at: t - ago * min, kind, mate_id: name ? who(name) : null, run, detail }))
   }
   const crewOn = () => typeof location !== 'undefined' && new URLSearchParams(location.search).has('crew')
+  /** The Captain's consult under `?crew` (R2, K2): open from the chat's first load until it is stopped. */
+  let crewConsult: LiveTalk | null = null
+  const shortName = (label: string) => label.replace(/^#\d+\s+(?=\S)/, '')
   /** The bounce `?crew` shows in the Captain (C7): its state follows what the owner does with it. */
   const crewBounce: RouterChatLine = {
     id: 'rcb57', role: 'router', text: 'LIN-57 went review → implement 3 times. Limit is 2.', tasks: [], created_at: Date.now() - 4 * 60_000, kind: 'bounce',
@@ -2462,8 +2466,29 @@ export function createDemoBridge(): Shell {
         stages: [{ stage: 'review', rubric: 'review', score: 0.83, passing: 0.7, pass: true, criteria: [crit('real', 'Caught a real problem', 'The toast that never closed.', 0.9), crit('why', 'Said why, with a fix', 'Named the file, not the line.', 0.75)] }],
       } as T
     }
+    // `?crew` alone: the Captain asks inbox (the review stage's mate) a question, live until Stop or Esc ends it (R2, K2).
+    if (res === 'workspaces' && sub === 'router' && parts[4] === 'consults' && parts[6] === 'cancel' && method === 'POST') {
+      const live = crewConsult?.id === parts[5] && crewConsult.ended_at === undefined ? crewConsult : null
+      if (!live) return { stopped: false } as T
+      const t = now()
+      crewConsult = { ...live, ended_at: t, ok: false }
+      events.emit({ type: 'talking', talk: crewConsult })
+      const said: RouterChatLine[] = [
+        { id: id('rcx'), role: 'router', text: `You stopped asking ${live.to_label}`, tasks: [], created_at: t, kind: 'status', state: 'stopped', to_label: live.to_label },
+        { id: id('rcr'), role: 'router', text: `${shortName(live.to_label)} didn’t get to answer, so I can’t say why it came up. Ask me again to try once more.`, tasks: [], created_at: t + 1 },
+      ]
+      routerSaid.push(...said)
+      for (const message of said) events.emit({ type: 'router_chat', workspace: live.workspace, message })
+      return { stopped: true } as T
+    }
     if (res === 'workspaces' && sub === 'router' && parts[4] === 'chat') {
       const n = Number(rid)
+      const inbox = mate('inbox')
+      if (!team && n === 1 && crewOn() && !crewConsult && inbox) {
+        crewConsult = { id: id('lt'), kind: 'consult', workspace: 1, from_id: 'router', from_label: 'Router', to_id: inbox.id, to_label: labelOf(inbox), summary: 'which reviewed #588 where it came up', started_at: now() - 12_000 }
+        const talk = crewConsult
+        setTimeout(() => events.emit({ type: 'talking', talk }), 300)
+      }
       const seeded = (): RouterChatLine[] => {
         // `?crew` alone: C7's bounce card, LIN-57 back in implement with code, perf free to take it.
         if (!team && n === 1 && crewOn()) return [{ ...crewBounce, mate_id: mate('code')?.id }]

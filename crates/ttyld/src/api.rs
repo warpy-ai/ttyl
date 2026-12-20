@@ -103,6 +103,10 @@ pub fn router(core: Arc<Core>) -> Router {
         )
         .route("/v1/workspaces/{n}/router/asks/{id}", post(answer_ask))
         .route(
+            "/v1/workspaces/{n}/router/consults/{id}/cancel",
+            post(cancel_consult),
+        )
+        .route(
             "/v1/workspaces/{n}/router/fanouts/{id}",
             post(decide_fanout),
         )
@@ -915,6 +919,17 @@ async fn answer_ask(
     Json(req): Json<ttyl_api::api::RouterAskAnswer>,
 ) -> ApiResult<impl IntoResponse> {
     let done = tokio::task::spawn_blocking(move || core.answer_ask(n, &id, &req.text))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(done))
+}
+
+/// The owner stops the router asking a mate (K2).
+async fn cancel_consult(
+    State(core): State<Arc<Core>>,
+    Path((n, id)): Path<(u32, String)>,
+) -> ApiResult<impl IntoResponse> {
+    let done = tokio::task::spawn_blocking(move || core.cancel_router_consult(n, &id))
         .await
         .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
     Ok(Json(done))
