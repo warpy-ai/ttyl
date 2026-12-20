@@ -420,6 +420,25 @@ export function createDemoBridge(): Shell {
       [61, 'claim', 'inbox', 'r_604', 'took stage review, epoch 1'],
       [35, 'handoff', 'inbox', 'r_604', 'to stage qa, queued: Share sheet copy'],
       [34, 'claim', 'release', 'r_604', 'took stage qa, epoch 1'],
+      // A merged run for its detail (C6), finished before the two-hour lanes begin: a guard refused once, a bounce, a lost lease, then a merge.
+      [245, 'handoff', null, 'r_48', 'router to stage triage, queued: Copy link from the share sheet'],
+      [245, 'claim', 'research', 'r_48', 'took stage triage, epoch 1'],
+      [241, 'handoff', 'research', 'r_48', 'to stage implement, queued: Copy link from the share sheet'],
+      [240, 'claim', 'code', 'r_48', 'took stage implement, epoch 2, slot B'],
+      [209, 'guard_failed', 'code', 'r_48', 'to stage review: ci_green failed: 2 failing in `share.test.ts`'],
+      [206, 'handoff', 'code', 'r_48', 'to stage review, queued: Copy link from the share sheet'],
+      [205, 'claim', 'inbox', 'r_48', 'took stage review, epoch 3'],
+      [197, 'handoff', 'inbox', 'r_48', 'to stage implement, queued: Changes asked: "the copied toast never goes away"'],
+      [196, 'claim', 'code', 'r_48', 'took stage implement, epoch 4'],
+      [185, 'claim_lost', 'code', 'r_48', 'implement epoch 4: the worker stopped; ttyld refused a push carrying epoch 4'],
+      [184, 'claim', 'perf', 'r_48', 'took stage implement, epoch 5, slot C'],
+      [175, 'handoff', 'perf', 'r_48', 'to stage review, queued: Copy link from the share sheet'],
+      [174, 'claim', 'inbox', 'r_48', 'took stage review, epoch 6'],
+      [169, 'handoff', 'inbox', 'r_48', 'to stage qa, queued: Copy link from the share sheet'],
+      [168, 'claim', 'release', 'r_48', 'took stage qa, epoch 7'],
+      [154, 'handoff', 'release', 'r_48', 'to stage end, queued: Copy link from the share sheet'],
+      [153, 'merge', 'release', null, 'merge_request: warpy-ai/ttyl#611'],
+      [152, 'merge', 'release', null, 'merged: warpy-ai/ttyl#611'],
     ]
     raw.sort((a, b) => b[0] - a[0])
     return raw.map(([ago, kind, name, run, detail], i) => ({ seq: i + 1, at: t - ago * min, kind, mate_id: name ? who(name) : null, run, detail }))
@@ -429,15 +448,16 @@ export function createDemoBridge(): Shell {
     const t = now()
     const who = (name: string) => mate(name)?.id ?? name
     // H8's five stages, each staffed across agents: research (Claude) on pm, code (Codex) and perf on eng, inbox (Gemini, ACP) on review, release on qa.
-    const stage = (name: string, role: string, mate: string, run: string | null, to: { stage: string; when?: string }[]) => ({ stage: name, role, queued: 0, mates: [{ mate_id: who(mate), label: mate, busy: !!run, run }], to })
+    const stage = (name: string, role: string, mate: string, run: string | null, to: { stage: string; when?: string; guard?: string; bounces?: number }[]) => ({ stage: name, role, queued: 0, mates: [{ mate_id: who(mate), label: mate, busy: !!run, run }], to })
     return {
       crew: true,
       stages: [
-        stage('triage', 'pm', 'research', 'r_83', [{ stage: 'plan', when: 'it touches 2+ services' }, { stage: 'implement' }, { stage: 'end' }]),
+        stage('triage', 'pm', 'research', 'r_83', [{ stage: 'plan', when: 'it touches 2+ services' }, { stage: 'implement', when: 'small, well understood' }, { stage: 'end' }]),
         stage('plan', 'pm', 'research', 'r_79', [{ stage: 'implement' }]),
-        { ...stage('implement', 'eng', 'code', 'r_73', [{ stage: 'review' }]), mates: [{ mate_id: who('code'), label: 'code', busy: true, run: 'r_73' }, { mate_id: who('perf'), label: 'perf', busy: true, run: 'r_74' }] },
-        stage('review', 'review', 'inbox', 'r_613', [{ stage: 'implement', when: 'changes asked' }, { stage: 'qa' }]),
-        stage('qa', 'qa', 'release', null, [{ stage: 'implement', when: 'checks fail' }, { stage: 'end' }]),
+        // The guards a handoff passes and the bounce limit (C2, C6).
+        { ...stage('implement', 'eng', 'code', 'r_73', [{ stage: 'review', guard: 'pr_open, ci_green' }]), mates: [{ mate_id: who('code'), label: 'code', busy: true, run: 'r_73' }, { mate_id: who('perf'), label: 'perf', busy: true, run: 'r_74' }] },
+        stage('review', 'review', 'inbox', 'r_613', [{ stage: 'implement', when: 'changes asked', bounces: 2 }, { stage: 'qa' }]),
+        stage('qa', 'qa', 'release', null, [{ stage: 'implement', when: 'checks fail' }, { stage: 'end', guard: 'ci_green' }]),
       ],
       queue: [
         { stage: 'implement', role: 'eng', kind: 'rework', run: 'r_77', run_tag: 'LIN-77', from: 'review', task: 'Rework: tidy the share sheet errors', enqueued_at: t - 4 * 60_000, prefer: who('code'), prefer_until: t + 6 * 60_000 },
@@ -2398,6 +2418,31 @@ export function createDemoBridge(): Shell {
       }
       if (rid === 'events') return { events: [], cursor: st ? 0 : 29, more: false } as T
       return (st ? crewStatesDemo(st) : crewBoardDemo()) as T
+    }
+    // Its scores (C6): the merged run's rubric and its review stage's; no evals grades.
+    if (res === 'crew' && method === 'GET' && (rid === 'scores' || rid === 'runs') && typeof location !== 'undefined' && new URLSearchParams(location.search).has('crew')) {
+      if (rid === 'scores') return { scores: [] } as T
+      if (parts[3] !== 'r_48' || parts[4] !== 'score') fail('not scored yet')
+      const crit = (id: string, label: string, hint: string, score: number) => ({ id, label, hint, score })
+      return {
+        workspace: 1,
+        run: 'r_48',
+        scored_at: now() - 150 * 60_000,
+        sampling: 'every',
+        run_score: {
+          rubric: 'eng-pr',
+          score: 0.84,
+          passing: 0.7,
+          pass: true,
+          criteria: [
+            crit('scope', 'Scope matches the issue', 'Only the share sheet and its test changed.', 0.92),
+            crit('tests', 'Tests cover the change', 'No test for the toast timeout that review asked for.', 0.62),
+            crit('diff', 'Small, reviewable diff', '+148 −22 in 9 files.', 0.88),
+            crit('checks', 'Ran the AGENTS.md checks', 'bun test src, typecheck, both green.', 1),
+          ],
+        },
+        stages: [{ stage: 'review', rubric: 'review', score: 0.83, passing: 0.7, pass: true, criteria: [crit('real', 'Caught a real problem', 'The toast that never closed.', 0.9), crit('why', 'Said why, with a fix', 'Named the file, not the line.', 0.75)] }],
+      } as T
     }
     if (res === 'workspaces' && sub === 'router' && parts[4] === 'chat') {
       const n = Number(rid)

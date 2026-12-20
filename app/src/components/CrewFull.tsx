@@ -15,6 +15,7 @@ import {
   runJourney,
   runScores,
   firstMatch,
+  guardChecks,
   stepBranch,
   stepLane,
   laneTotals,
@@ -43,7 +44,7 @@ import {
 } from '../lib/crew.ts'
 import { label, type DaemonState } from '../lib/store.ts'
 import { modelLabel, railModel } from '../lib/agents.ts'
-import { t, tn } from '../lib/i18n/index.ts'
+import { t, tn, tx } from '../lib/i18n/index.ts'
 import { hint } from '../lib/keys.ts'
 import { statusLabel } from '../lib/status.ts'
 import type { MateView } from '../lib/types.ts'
@@ -93,23 +94,44 @@ function endLine(s: RunStep): { text: string; tone: RunNote['tone'] } | null {
   }
 }
 
-/** A check's mark: ✓ passed, ✕ failed, ↺ rework, · news. */
-const MARK: Record<RunNote['tone'], string> = { ok: '✓', fail: '✕', rework: '↺', info: '·' }
+/** A check's mark (C2, C6): a tick passed, a cross failed, a turn back went round again. News has none. */
+const MARK: Record<Exclude<RunNote['tone'], 'info'>, string> = {
+  ok: 'M5 12.5l4.5 4.5L19 7',
+  fail: 'M6 6l12 12M18 6L6 18',
+  rework: 'M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4',
+}
 
-function Notes({ notes }: { notes: RunNote[] }) {
+function Mark({ tone }: { tone: RunNote['tone'] }) {
+  if (tone === 'info') return null
+  return (
+    <span className={`crew-check ${tone}`} aria-hidden>
+      <svg width="12" height="12" viewBox="0 0 24 24">
+        <path d={MARK[tone]} />
+      </svg>
+    </span>
+  )
+}
+
+/** A step's checks and news, a row each: the mark, what was checked, and what came of it. The detail says when a guard refused. */
+function Notes({ notes, full }: { notes: RunNote[]; full: boolean }) {
   if (notes.length === 0) return null
   return (
     <ul className="crew-run-notes">
       {notes.map((n, i) => (
         <li key={i} className={n.tone}>
-          <span className="mark" aria-hidden>
-            {MARK[n.tone]}
-          </span>
-          {n.what && <code>{n.what}</code>} <span className="dim">{codeSpans(n.text)}</span>
+          <Mark tone={n.tone} />
+          {n.what && <code>{n.what}</code>}
+          {full && n.refused ? <span>{tx('{time}, handoff refused: {why}', { time: when(n.at), why: codeSpans(n.text) })}</span> : <span className="dim">{codeSpans(n.text)}</span>}
         </li>
       ))}
     </ul>
   )
+}
+
+/** `1 min`, `25 min`, `1h 7m`: how long work sat in a queue. */
+function waitSpan(ms: number): string {
+  const m = Math.round(ms / 60_000)
+  return m < 60 ? t('{n} min', { n: m }) : span(ms)
 }
 
 /** The note ttyld's `claim_lost` left on a step: it is read with the step's red end line. */
@@ -138,59 +160,86 @@ function Match({ m, next, full }: { m: { when: string; skipped: CrewEdge[] }; ne
   )
 }
 
-/** One step of the journey: stage, role, lane, its times, the rule that sent it on, who ran it and its checks. */
-function Step({ step, role, mate, lane, branch, edges, round, agent, family, full, merged }: { step: RunStep; role: string; mate: string | null; lane: number | null; branch: string | null; edges: CrewEdge[] | undefined; round: { n: number; max: number } | null; agent: (id: string) => string; family: (id: string) => string | null; full: boolean; merged: boolean }) {
+/**
+ * One step of the journey (C2, C6): stage, who and on which lane, its times;
+ * how it was claimed, the rule that sent it on or why it came back; the
+ * agent, the first time its mate shows up in the detail; its checks; how it
+ * ended, with the guards its handoff passed.
+ */
+function Step({ step, role, mate, lane, branch, edges, round, agent, family, full, merged, waited, first, fenced }: { step: RunStep; role: string; mate: string | null; lane: number | null; branch: string | null; edges: CrewEdge[] | undefined; round: { n: number; max: number } | null; agent: (id: string) => string; family: (id: string) => string | null; full: boolean; merged: boolean; waited: number | null; first: boolean; fenced: boolean }) {
   const end = endLine(step)
-  const state = step.end === 'running' ? 'running' : step.end === 'back' || step.rework ? 'rework' : step.end === 'lost' ? 'lost' : 'done'
+  const state = step.end === 'running' ? 'running' : step.end === 'back' ? 'back' : step.end === 'lost' ? 'lost' : 'done'
   const match = step.end === 'handed' ? firstMatch(edges, step.next) : null
+  // A handoff that went along a guarded edge passed every check its guard names.
+  const checks = step.end === 'handed' ? guardChecks(edges?.find((e) => e.stage === step.next)?.guard) : []
   const claim: ReactNode[] = []
-  // A claim line says something once there is a slot or a branch to name, or it is not the first claim.
-  if (step.epoch != null && (step.slot || branch || step.epoch > 1)) claim.push(t('Claim epoch {n}', { n: step.epoch }))
+  // The short view names the claim once there is a slot or a branch, or it is not the first; the detail, where the epoch fenced someone or a slot was taken.
+  if (step.epoch != null && (full ? fenced : step.slot || branch || step.epoch > 1)) claim.push(t('Claim epoch {n}', { n: step.epoch }))
   if (step.slot) claim.push(t('slot {slot}', { slot: step.slot }))
-  if (branch)
+  if (branch && !full)
     claim.push(
       <>
         {t('branch')} <code>{branch}</code>
       </>,
     )
+  const claimed = claim.map((c, i) => (
+    <Fragment key={i}>
+      {i > 0 && ' · '}
+      {c}
+    </Fragment>
+  ))
+  // The detail reads the claim as a sentence: how it got to the front of the queue, then the claim.
+  const how = step.rework ? t('Rework went first.') : claim.length > 0 && waited != null && waited >= 60_000 ? t('Waited {time} as new work.', { time: waitSpan(waited) }) : null
+  const lost = step.notes.find((n) => lostNote(step, n))?.text
+  const who = [mate ?? role, lane != null && t('lane {n}', { n: lane })].filter(Boolean).join(' · ')
   const fam = step.mate ? family(step.mate) : null
+  const next = step.next === END ? t('→ Done') : full ? (step.notes.some((n) => n.refused) ? t('{time}, handed to {stage}', { time: when(step.to ?? step.from), stage: step.next ?? '' }) : t('handed to {stage}', { stage: step.next ?? '' })) : t('handoff to {stage}', { stage: step.next ?? '' })
   return (
     <li className={`crew-step ${state}`}>
       <i className="crew-step-dot" aria-hidden />
       <div className="crew-step-head">
-        <span>
-          <b>{step.stage}</b> <span className="dim">{[mate ?? role, lane != null && t('lane {n}', { n: lane })].filter(Boolean).join(' · ')}</span>
-        </span>
+        <b>{step.stage}</b>
+        {who && <span className="dim">{who}</span>}
         <span className="mono dim">
           {when(step.from)} → {step.to == null ? t('now') : when(step.to)}
         </span>
       </div>
-      {match && step.next && <Match m={match} next={step.next} full={full} />}
-      {step.rework && <p className="dim">{t('Rework: it went first in the queue.')}</p>}
-      {claim.length > 0 && (
+      {!full && step.rework && <p className="dim">{t('Rework: it went first in the queue.')}</p>}
+      {full && (how || claim.length > 0) && (
         <p className="crew-step-claim">
-          {claim.map((c, i) => (
-            <Fragment key={i}>
-              {i > 0 && ' · '}
-              {c}
-            </Fragment>
-          ))}
+          {how}
+          {how && claim.length > 0 && ' '}
+          {claim.length > 0 && <>{claimed}.</>}
         </p>
       )}
-      {full && step.mate && (
-        <p className="crew-step-agent dim">
+      {!full && claim.length > 0 && <p className="crew-step-claim">{claimed}</p>}
+      {match && step.next && <Match m={match} next={step.next} full={full} />}
+      {step.reason && <p>{step.reason}</p>}
+      {full && first && step.mate && (
+        <p className="crew-step-agent">
           {fam && <i className={`crew-vendor ${fam}`} aria-hidden />}
           {agent(step.mate)}
         </p>
       )}
-      {step.reason && <p>{step.reason}</p>}
-      <Notes notes={(full ? step.notes : step.notes.filter((n) => n.tone !== 'info')).filter((n) => !lostNote(step, n) && !(merged && n.text.startsWith('merged')))} />
+      <Notes full={full} notes={(full ? step.notes : step.notes.filter((n) => n.tone !== 'info')).filter((n) => !lostNote(step, n) && !(merged && /^(merged|merge_request):/.test(n.text)))} />
       {step.end === 'lost' && (
         <p className="crew-step-end fail">
-          {end?.text} <span className="dim">{step.notes.find((n) => lostNote(step, n))?.text}</span>
+          <span>{end?.text}</span>
+          {lost && <span className="dim">{lost}</span>}
         </p>
       )}
-      {end && step.end !== 'lost' && !(match && end.tone === 'info') && (
+      {(full ? step.end === 'handed' && step.next && !(match && checks.length === 0) : checks.length > 0) && (
+        <p className="crew-step-checks">
+          {checks.map((c) => (
+            <Fragment key={c}>
+              <Mark tone="ok" />
+              <code>{c}</code>
+            </Fragment>
+          ))}
+          <span className="dim">{next}</span>
+        </p>
+      )}
+      {end && step.end !== 'lost' && !(step.end === 'handed' && (full || checks.length > 0)) && !(match && end.tone === 'info') && (
         <p className={`crew-step-end ${end.tone}`}>
           {end.text}
           {step.end === 'back' && round && ` · ${t('round {n} of {max}', round)}`}
@@ -244,7 +293,14 @@ function Steps({ j, x, full }: { j: RunJourney; x: StepCtx; full: boolean }) {
         // "round 1 of 2": how many times it came back to that stage, against the rule's limit.
         const max = s.end === 'back' ? x.edges.get(s.stage)?.find((e) => e.stage === s.next && e.bounces)?.bounces : null
         const n = j.steps.slice(0, i + 1).filter((o) => o.end === 'back' && o.stage === s.stage && o.next === s.next).length
-        return <Step key={i} step={s} role={x.roles.get(s.stage) ?? ''} mate={s.mate ? x.who(s.mate) : null} lane={x.lane(s, j.run)} branch={x.branch(s)} edges={x.edges.get(s.stage)} round={max ? { n, max } : null} agent={x.agent} family={x.family} full={full} merged={full && j.merge != null} />
+        // How long it sat in the queue: from the handoff that sent it here (the run's first event, for the first step). After a lost lease the log can't tell.
+        const prev = j.steps[i - 1]
+        const waited = prev?.end === 'lost' ? null : s.from - (prev ? (prev.to ?? s.from) : j.start)
+        // The detail names a mate's agent once, on the first step the mate took.
+        const first = j.steps.findIndex((o) => o.mate === s.mate) === i
+        // Its claim epoch matters where it fenced an earlier holder out (rework, a lost lease) or came with a slot.
+        const fenced = !!s.slot || s.rework || prev?.end === 'lost'
+        return <Step key={i} step={s} role={x.roles.get(s.stage) ?? ''} mate={s.mate ? x.who(s.mate) : null} lane={x.lane(s, j.run)} branch={x.branch(s)} edges={x.edges.get(s.stage)} round={max ? { n, max } : null} agent={x.agent} family={x.family} full={full} merged={full && j.merge != null} waited={waited} first={first} fenced={fenced} />
       })}
     </>
   )
@@ -338,7 +394,7 @@ function Criteria({ r }: { r: RubricResult }) {
       {r.criteria.map((c) => (
         <li key={c.id}>
           <span>
-            <b>{c.label}</b>
+            <span className="crew-crit-label">{c.label}</span>
             {c.hint && <span className="dim crew-score-why">{c.hint}</span>}
           </span>
           <span className="crew-crit-bar" aria-hidden>
@@ -357,41 +413,27 @@ function samplingLine(s: string): string {
   return s === 'every' ? t('every finished run') : t('{how} finished runs', { how: s })
 }
 
-/** C6's Scores: the 0-1 rubric score of the run and of each stage it went through (#591/#592), else the evals' 1-5 grades. */
+/** C6's Scores: the run's 0-1 rubric score (#591/#592) with its criteria, else the evals' 1-5 grades. Each stage's rubric is a group of its own. */
 function RunScores({ rubric, scores, who }: { rubric: RunRubricScore | null | undefined; scores: CrewScore[] | null; who: (id: string) => string }) {
   if (rubric === undefined) return <p className="dim">{t('Loading…')}</p>
   if (!rubric) return <Scores scores={scores} who={who} />
   const run = rubric.run_score
+  if (!run) return <p className="dim">{t('No run rubric applies to this run.')}</p>
   return (
     <>
-      {run ? (
-        <>
-          <div className="crew-score-big">
-            <span className="mono">{two(run.score)}</span>
-            <span className={`crew-badge ${run.pass ? 'ok' : 'fail'}`}>{run.pass ? t('Pass') : t('Fail')}</span>
-            <span className="dim">{t('rubric {name} · passing {n}', { name: run.rubric, n: two(run.passing) })}</span>
-          </div>
-          <Criteria r={run} />
-          <p className="dim crew-score-note">{t("The tick on each bar is the passing score. A low criterion shows here and in the Captain chat, even when the run passes.")}</p>
-        </>
-      ) : (
-        <p className="dim">{t('No run rubric applies to this run.')}</p>
-      )}
-      {rubric.stages.map((st) => (
-        <div key={st.stage} className="crew-stage-rubric">
-          <h4 className="crew-full-cap">
-            {t('Stage rubric · {stage}', { stage: st.stage })}
-            <span className="dim crew-full-capr">{t('passing {n}', { n: two(st.passing) })}</span>
-          </h4>
-          <Criteria r={st} />
-        </div>
-      ))}
+      <div className="crew-score-big">
+        <span className="mono">{two(run.score)}</span>
+        <span className={`crew-badge ${run.pass ? 'ok' : 'fail'}`}>{run.pass ? t('Pass') : t('Fail')}</span>
+        <span className="dim">{tx('rubric {name} · passing {n}', { name: <code>{run.rubric}</code>, n: two(run.passing) })}</span>
+      </div>
+      <Criteria r={run} />
+      <p className="dim crew-score-note">{t('The tick on each bar is the passing score. A low criterion shows here and in the Captain chat, even when the run passes.')}</p>
     </>
   )
 }
 
-/** C6: one run from its first claim to merge. */
-function RunDetail({ bridge, workspace, repos, j, x }: { bridge: Bridge; workspace: number; repos: number; j: RunJourney; x: StepCtx }) {
+/** C6: one run from its first claim to merge, its scores beside it. */
+function RunDetail({ bridge, workspace, repos, tag, j, x }: { bridge: Bridge; workspace: number; repos: number; tag: string; j: RunJourney; x: StepCtx }) {
   const [scores, setScores] = useState<CrewScore[] | null>(null)
   // undefined: asking; null: not scored (404, or ttyld without #592).
   const [rubric, setRubric] = useState<RunRubricScore | null | undefined>(undefined)
@@ -419,17 +461,19 @@ function RunDetail({ bridge, workspace, repos, j, x }: { bridge: Bridge; workspa
   return (
     <div className="crew-full-body crew-run-detail">
       <section className="crew-full-main">
-        <h2 className="crew-run-title">
-          <span className="mono">{j.run}</span> {j.task && <b>{j.task}</b>}
-          <span className={`crew-badge ${j.merged ? 'ok' : running ? 'run' : 'wait'}`}>{j.merged ? t('Merged') : running ? t('Running') : t('Waiting')}</span>
-        </h2>
-        <p className="crew-chips">
-          <span>{span(j.last - j.start)}</span>
-          <span>{tn(j.handoffs, '{n} handoff', '{n} handoffs')}</span>
-          {j.bounces > 0 && <span className="rework">{tn(j.bounces, '{n} bounce', '{n} bounces')}</span>}
-          <span>{tn(j.epochs, '{n} claim epoch', '{n} claim epochs')}</span>
-          {j.refused > 0 && <span className="fail">{tn(j.refused, '{n} guard refused', '{n} guards refused')}</span>}
-        </p>
+        <div className="crew-run-head">
+          <h2 className="crew-run-title">
+            <span className="mono">{tag}</span> {j.task && <b>{j.task}</b>}
+            <span className={`crew-badge ${j.merged ? 'ok' : running ? 'run' : 'wait'}`}>{j.merged ? t('Merged') : running ? t('Running') : t('Waiting')}</span>
+          </h2>
+          <p className="crew-chips">
+            <span>{span(j.last - j.start)}</span>
+            <span>{tn(j.handoffs, '{n} handoff', '{n} handoffs')}</span>
+            {j.bounces > 0 && <span className="rework">{tn(j.bounces, '{n} bounce', '{n} bounces')}</span>}
+            <span>{tn(j.epochs, '{n} claim epoch', '{n} claim epochs')}</span>
+            {j.refused > 0 && <span>{tn(j.refused, '{n} guard refused', '{n} guards refused')}</span>}
+          </p>
+        </div>
         <h4 className="crew-full-cap">{t('Journey')}</h4>
         <ol className="crew-journey full">
           <Steps j={j} x={x} full />
@@ -447,28 +491,38 @@ function RunDetail({ bridge, workspace, repos, j, x }: { bridge: Bridge; workspa
             <li className="crew-step done">
               <i className="crew-step-dot" aria-hidden />
               <div className="crew-step-head">
-                <span>
-                  <b>{t('merge card')}</b> <span className="dim">{t('owner')}</span>
-                </span>
-                <span className="mono dim">{when(j.merge.at)}</span>
+                <b>{t('merge card')}</b>
+                <span className="dim">{t('owner')}</span>
+                <span className="mono dim">{j.merge.asked != null ? `${when(j.merge.asked)} → ${when(j.merge.at)}` : when(j.merge.at)}</span>
               </div>
-              <p>{t('You merged {pr}.', { pr: pr(j.merge.ref) })}</p>
+              <p>{tx('You merged {pr}.', { pr: <code>{pr(j.merge.ref)}</code> })}</p>
             </li>
           )}
         </ol>
       </section>
       <aside className="crew-full-side">
-        <h4 className="crew-full-cap">
-          {t('Scores')}
-          {rubric && <span className="dim crew-full-capr">{t('scored {time} · {how}', { time: when(rubric.scored_at), how: samplingLine(rubric.sampling) })}</span>}
-        </h4>
-        <RunScores rubric={rubric} scores={scores} who={x.who} />
-        <div className="crew-run-foot">
+        <section className="crew-run-group">
+          <h4 className="crew-full-cap">
+            {t('Scores')}
+            {rubric && <span className="dim crew-full-capr">{t('scored {time} · {how}', { time: when(rubric.scored_at), how: samplingLine(rubric.sampling) })}</span>}
+          </h4>
+          <RunScores rubric={rubric} scores={scores} who={x.who} />
+        </section>
+        {rubric?.stages.map((st) => (
+          <section key={st.stage} className="crew-run-group crew-stage-rubric">
+            <h4 className="crew-full-cap">
+              {t('Stage rubric · {stage}', { stage: st.stage })}
+              <span className="dim crew-full-capr">{t('passing {n}', { n: two(st.passing) })}</span>
+            </h4>
+            <Criteria r={st} />
+          </section>
+        ))}
+        <section className="crew-run-group crew-run-foot">
           <h4 className="crew-full-cap">{t('Run')}</h4>
           <p>
             {j.prs.map((p) => (
-              <span key={p} className="crew-run-pr">
-                {t('PR')} <b className="mono">{pr(p)}</b>
+              <span key={p}>
+                {t('PR')} <code>{pr(p)}</code>
               </span>
             ))}
             {branches.map((b) => (
@@ -478,7 +532,7 @@ function RunDetail({ bridge, workspace, repos, j, x }: { bridge: Bridge; workspa
             ))}
             <span>{t('{m} mates, {a} agents', { m: mates.size, a: agents.size })}</span>
           </p>
-        </div>
+        </section>
       </aside>
     </div>
   )
@@ -788,7 +842,7 @@ export function CrewFull({
           {(error || boardError) && <Unreachable at={at} retry={retry} />}
           {run ? (
             detail ? (
-              <RunDetail bridge={bridge} workspace={workspace} repos={repos} j={detail} x={x} />
+              <RunDetail bridge={bridge} workspace={workspace} repos={repos} tag={runTag(board, detail.run)} j={detail} x={x} />
             ) : (
               <p className="dim crew-empty">{events.length ? t('{run} has no events in the last {n} the view keeps.', { run, n: events.length }) : t('Loading…')}</p>
             )

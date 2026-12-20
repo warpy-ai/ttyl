@@ -89,10 +89,12 @@ test('colours outside theme tokens are only drawn things', () => {
 
 /**
  * Variables that keep one value in every theme (canvas E3 and E6): the
- * signals, the mate tints, the note's paper and the shadow.
+ * signals, the agent families' dots, the mate tints, the note's paper and
+ * the shadow.
  */
 const FIXED_BY_DESIGN = new Set([
   'ask', 'on-ask', 'working', 'error', 'done', 'route', 'handoff', 'bounce', 'on-tint', 'note', 'on-note', 'shadow',
+  'agent-claude', 'agent-codex', 'agent-acp',
   ...Array.from({ length: 9 }, (_, i) => `tint-${i + 1}`),
 ])
 

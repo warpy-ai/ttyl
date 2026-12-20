@@ -19,6 +19,8 @@
   --done: #16845c;
   /* The crew graph's lines (H7, C11): a run routed, handed on, bounced back. */
   --route: #0e86ae; --handoff: #6d4fd0; --bounce: #c2620f;
+  /* An agent family's dot beside its model (C1–C6): Claude, Codex, ACP. */
+  --agent-claude: #b5653a; --agent-codex: #69696a; --agent-acp: #11808a;
   --tint-1: #1f6fd1; --tint-2: #16845c; --tint-3: #9a6410; --tint-4: #b23a66; --tint-5: #6446c8;
   --tint-6: #0e7e86; --tint-7: #b44a26; --tint-8: #5d7a10; --tint-9: #7d6740;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -66,6 +68,7 @@
   --error: #ff6b5e;
   --done: #5fd3a7;
   --route: #5ac8e8; --handoff: #a78bfa; --bounce: #ff9f43;
+  --agent-claude: #e8a27c; --agent-codex: #ececee; --agent-acp: #4fcfd6;
   --tint-1: #6cb4ff; --tint-2: #5fd3a7; --tint-3: #f2b451; --tint-4: #f27ba3; --tint-5: #a98bff;
   --tint-6: #4fcfd6; --tint-7: #ff8f6b; --tint-8: #b4d660; --tint-9: #d8c29a;
 }
@@ -3536,68 +3539,77 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-full-actions .btn .mate-tile { width: 16px; height: 16px; }
 .crew-run-title { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 15px; font-weight: 400; }
 .crew-run-title b { font-weight: 600; }
-h2.crew-run-title { font-size: 24px; }
-.crew-badge { align-self: center; padding: 1px 7px; border-radius: 5px; font-size: 11px; font-weight: 600; background: var(--hover); }
-.crew-badge.ok { color: var(--done); background: color-mix(in srgb, var(--done) 16%, transparent); }
-.crew-badge.run { color: var(--working); background: color-mix(in srgb, var(--working) 16%, transparent); }
+/* A run's detail (C6): the journey on the left, the scores at 460px on the right. */
+.crew-full-body.crew-run-detail { grid-template-columns: minmax(0, 1fr) minmax(280px, 460px); }
+.crew-run-detail .crew-full-main { padding: 20px 28px; gap: 16px; }
+.crew-run-detail .crew-full-side { padding: 20px 24px; gap: 18px; }
+.crew-run-detail .crew-full-cap { display: flex; align-items: baseline; font: var(--t-label) var(--font); }
+.crew-run-detail .crew-full-capr { float: none; margin-left: auto; font-weight: 500; }
+.crew-run-head { display: flex; flex-direction: column; gap: 6px; }
+h2.crew-run-title { gap: 10px; font: var(--t-display) var(--font); }
+h2.crew-run-title b { letter-spacing: -0.01em; }
+h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
+/* A tag: the run's state, its chips, a rubric's pass. */
+.crew-badge, .crew-chips span { display: inline-flex; align-items: center; flex: none; height: 18px; padding: 0 6px; border-radius: 5px; font: var(--t-label) var(--font); white-space: nowrap; background: var(--raised); color: var(--body); }
+.crew-badge.ok { color: var(--done); background: color-mix(in srgb, var(--done) 12%, transparent); }
+.crew-badge.run { color: var(--working); background: color-mix(in srgb, var(--working) 12%, transparent); }
 .crew-badge.wait { color: var(--text-dim); }
-.crew-badge.fail { color: var(--error); background: color-mix(in srgb, var(--error) 14%, transparent); }
+.crew-badge.fail { color: var(--error); background: color-mix(in srgb, var(--error) 12%, transparent); }
 .crew-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
-.crew-chips span { padding: 1px 7px; border-radius: 5px; background: var(--raised); font-size: 12px; font-weight: 500; }
-.crew-chips .rework { color: var(--ask); background: color-mix(in srgb, var(--ask) 16%, transparent); }
-.crew-chips .fail { color: var(--error); background: color-mix(in srgb, var(--error) 14%, transparent); }
-.crew-journey { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.crew-chips .rework { color: var(--ask); background: color-mix(in srgb, var(--ask) 12%, transparent); }
+/* A run's steps (C2, C6): a 12px rail with the step's dot and a line down to
+   the next one's, then the step: its head, its lines at the small step. */
+.crew-journey { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .crew-journey.full { max-width: 720px; }
-.crew-step { position: relative; padding-left: 24px; display: flex; flex-direction: column; gap: 2px; }
-.crew-step p { margin: 0; }
-.crew-step-dot { position: absolute; left: 2px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--text-dim); }
-.crew-step.running .crew-step-dot { background: var(--working); box-shadow: 0 0 0 3px color-mix(in srgb, var(--working) 30%, transparent); }
-.crew-step.rework .crew-step-dot { background: var(--ask); }
-.crew-step.lost .crew-step-dot { background: var(--error); }
-.crew-step.next .crew-step-dot { background: none; border: 1.5px solid var(--text-dim); box-sizing: border-box; }
-.crew-step.next b { color: var(--text-dim); }
-.crew-step-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-.crew-step-head b { font-weight: 600; }
-.crew-step-head .mono { font-size: 11px; white-space: nowrap; }
-.crew-step-agent { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-.crew-step-claim { font-size: 12px; }
-.crew-step-claim code, .crew-run-foot code, .crew-step p code { font-family: var(--mono); font-size: 11px; }
-.crew-step em, .crew-step p em { font-style: italic; }
-.crew-step-end { font-size: 12px; }
+.crew-step { position: relative; padding: 0 0 16px 24px; display: flex; flex-direction: column; gap: 3px; }
+.crew-step:last-child { padding-bottom: 0; }
+.crew-step::before { content: ''; position: absolute; left: 5.5px; top: 20px; bottom: 0; width: 1px; background: var(--edge); }
+.crew-step:last-child::before { display: none; }
+.crew-step p { margin: 0; font: var(--t-small) var(--font); color: var(--body); }
+.crew-step .dim { color: var(--text-dim); }
+.crew-step code { font: var(--t-tag) var(--mono); }
+.crew-step em { font-style: italic; }
+.crew-step-dot { position: absolute; left: 1.5px; top: 7px; width: 9px; height: 9px; border-radius: 999px; background: var(--text-dim); }
+.crew-step.running .crew-step-dot { background: var(--working); box-shadow: 0 0 0 4px color-mix(in srgb, var(--working) 18%, transparent); }
+.crew-step.back .crew-step-dot { background: var(--ask); }
+.crew-step.next .crew-step-dot { background: none; border: 1.5px solid var(--faint); box-sizing: border-box; }
+.crew-step.next .crew-step-head b { color: var(--text-dim); }
+.crew-step-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; font: var(--t-ui) var(--font); }
+.crew-step-head b { font-weight: 600; color: var(--text); }
+.crew-step-head .mono { margin-left: auto; font: var(--t-tag) var(--mono); white-space: nowrap; }
+.crew-step p.crew-step-agent { display: flex; align-items: center; gap: 6px; color: var(--text-dim); }
 .crew-step-end.rework { color: var(--ask); }
-.crew-step-end.fail { color: var(--error); }
-.crew-run-notes { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
-.crew-run-notes .mark { display: inline-block; width: 14px; color: var(--text-dim); }
-.crew-run-notes .ok .mark { color: var(--done); }
-.crew-run-notes .fail .mark { color: var(--error); }
-.crew-run-notes .rework .mark { color: var(--ask); }
-.crew-run-notes code { font-family: var(--mono); font-size: 11px; }
-.crew-score-big { display: flex; align-items: baseline; gap: 10px; }
-.crew-score-big .mono { font-family: var(--mono); font-size: 32px; font-weight: 500; }
-.crew-scores { list-style: none; margin: 0; padding: 0; }
-.crew-scores li { display: grid; grid-template-columns: minmax(0, 1fr) 90px 34px; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--edge); font-size: 12px; }
-.crew-score-why { display: block; overflow-wrap: anywhere; }
-.crew-score-bar { position: relative; height: 4px; border-radius: 2px; background: var(--hover); overflow: hidden; }
-.crew-score-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--text); }
-.crew-score-n { text-align: right; color: var(--done); }
-.crew-score-n.low { color: var(--error); }
-.crew-score-big .crew-badge { align-self: center; }
-.crew-crit { list-style: none; margin: 0; padding: 0; }
-.crew-crit li { display: grid; grid-template-columns: minmax(0, 1fr) 120px 34px; gap: 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--edge); font-size: 12px; }
-.crew-crit li b { font-weight: 500; }
-.crew-crit-bar { position: relative; height: 4px; border-radius: 2px; background: var(--hover); }
-.crew-crit-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: color-mix(in srgb, var(--text) 70%, transparent); }
-.crew-crit-bar u { position: absolute; top: -3px; bottom: -3px; width: 1.5px; background: var(--text); text-decoration: none; }
-.crew-crit-n { text-align: right; color: var(--done); }
-.crew-crit-n.low { color: var(--error); }
-.crew-score-note { font-size: 12px; margin-top: 8px; }
-.crew-stage-rubric { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+.crew-step-end.info { color: var(--text-dim); }
+/* A check's row: its mark, what was checked, what came of it. */
+.crew-run-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.crew-run-notes li, .crew-step p.crew-step-checks, .crew-step p.crew-step-end.fail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font: var(--t-small) var(--font); color: var(--body); }
+.crew-step-end.fail > span:first-child { color: var(--error); }
+.crew-check { display: inline-flex; align-items: center; color: var(--text-dim); }
+.crew-check svg { display: block; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.crew-check.ok { color: var(--done); }
+.crew-check.fail { color: var(--error); }
+.crew-check.rework { color: var(--ask); }
+/* The scores side: a group per rubric, then the run's facts at the foot. */
+.crew-run-group { display: flex; flex-direction: column; gap: 10px; }
+.crew-score-big { display: flex; align-items: baseline; gap: 12px; }
+.crew-score-big .mono { font: 500 28px / normal var(--mono); color: var(--text); }
+.crew-score-big code, .crew-run-foot code { font: var(--t-code) var(--mono); }
+.crew-crit, .crew-scores { list-style: none; margin: 0; padding: 0; }
+.crew-crit li, .crew-scores li { display: grid; grid-template-columns: minmax(0, 1fr) 120px 36px; gap: 12px; align-items: center; padding: 9px 0; box-shadow: inset 0 1px 0 var(--edge); }
+.crew-crit-label { display: block; color: var(--text); }
+.crew-score-why { display: block; overflow-wrap: anywhere; font: var(--t-small) var(--font); }
+.crew-crit-bar, .crew-score-bar { position: relative; height: 6px; border-radius: 999px; background: var(--hover); }
+.crew-crit-bar i, .crew-score-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: var(--body); }
+.crew-crit-bar u { position: absolute; top: -4px; bottom: -4px; width: 1.5px; background: var(--text-dim); text-decoration: none; }
+.crew-crit-n, .crew-score-n { font: var(--t-code) var(--mono); text-align: right; color: var(--done); }
+.crew-crit-n.low, .crew-score-n.low { color: var(--error); }
+.crew-score-note { font: var(--t-small) var(--font); }
 .crew-full-capr { float: right; }
 .crew-full-key { padding: 2px 5px; border-radius: 4px; background: var(--fill-soft); font: 500 11px/1 var(--mono); }
 .crew-full-head .crew-full-split { margin-left: 0; }
-.crew-run-foot { margin-top: auto; display: flex; flex-direction: column; gap: 4px; }
-.crew-run-foot p { display: flex; flex-wrap: wrap; gap: 10px; }
-@container (max-width: 720px) { .crew-full-body { grid-template-columns: minmax(0, 1fr); } .crew-full-side { border-left: 0; border-top: 1px solid var(--edge); } }
+.crew-run-foot { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
+.crew-run-foot p { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--body); }
+@container (max-width: 720px) { .crew-full-body, .crew-full-body.crew-run-detail { grid-template-columns: minmax(0, 1fr); } .crew-full-side { border-left: 0; border-top: 1px solid var(--edge); } }
 /* The Map view (H8, #581, #785): the file's line with Raw file, Rescan and
    Edit map, the Captain's proposal, then a row per stage. */
 .crew-map { display: flex; flex-direction: column; font: var(--t-ui) var(--font); }
@@ -3955,9 +3967,9 @@ h2.crew-run-title { font-size: 24px; }
 .ln.narrow .ln-clash { gap: 10px; padding: 10px 12px; flex-wrap: wrap; }
 .crew-lane-model { display: flex; align-items: center; gap: 5px; }
 .crew-vendor { width: 6px; height: 6px; border-radius: 50%; background: var(--text-dim); flex: none; }
-.crew-vendor.claude { background: var(--ask); }
-.crew-vendor.codex { background: var(--text); }
-.crew-vendor.acp { background: var(--working); }
+.crew-vendor.claude { background: var(--agent-claude); }
+.crew-vendor.codex { background: var(--agent-codex); }
+.crew-vendor.acp { background: var(--agent-acp); }
 
 /* The crew map editor (C9, #873): the file's line with what is wrong,
    Discard and Save; the form, one stage at a time; the raw file beside it. */

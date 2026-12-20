@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Shell } from './bridge.ts'
 import type { CrewFeed, FeedHeldCount, FeedItem } from './types.ts'
+import { KNOWN_GUARDS } from './crewMap.ts'
 import { t, tn } from './i18n/index.ts'
 
 /** The Crew tab's id among the side panel's tabs. */
@@ -1346,6 +1347,8 @@ export interface RunNote {
   /** What was checked (`ci_green`, `acme/app#611`), set in code; empty for plain lines. */
   what: string
   text: string
+  /** A guard refused the handoff (`guard_failed`): `what` is the guard, `text` why. */
+  refused?: true
 }
 
 /** One claim of the run: a stage, who held it, with which epoch, and how it ended. */
@@ -1385,8 +1388,8 @@ export interface RunJourney {
   /** Handoffs a guard refused. */
   refused: number
   merged: boolean
-  /** The merge card's settling, when the run merged: when, and the PR. */
-  merge: { at: number; ref: string } | null
+  /** The merge card, when the run merged: when it was raised (if the log has it), when it merged, and the PR. */
+  merge: { asked: number | null; at: number; ref: string } | null
   /** The stage it waits at with no claim yet, if any. */
   waiting: string | null
   /** The edges it took, as `from>to`, for the graph to draw. */
@@ -1483,7 +1486,7 @@ export function runJourney(events: CrewEvent[], run: string, order: string[]): R
       case 'guard_failed': {
         const m = GUARD.exec(e.detail)
         j.refused++
-        note({ at: e.at, tone: 'fail', what: m?.[1] ?? '', text: m?.[2] ?? e.detail })
+        note({ at: e.at, tone: 'fail', what: m?.[1] ?? '', text: m?.[2] ?? e.detail, refused: true })
         break
       }
       case 'claim_refused':
@@ -1514,7 +1517,9 @@ export function runJourney(events: CrewEvent[], run: string, order: string[]): R
     } else {
       if (e.kind === 'merge' && e.detail.startsWith('merged')) {
         j.merged = true
-        j.merge ??= { at: e.at, ref: PR_NUM.exec(e.detail)?.[0] ?? ref }
+        // The card ttyld raised for the same PR (`merge_request: acme/app#611`) starts the merge card's step.
+        const asked = events.find((o) => o.kind === 'merge' && o.mate_id === e.mate_id && o.at <= e.at && o.detail === `merge_request: ${ref}`)
+        j.merge ??= { asked: asked?.at ?? null, at: e.at, ref: PR_NUM.exec(e.detail)?.[0] ?? ref }
       }
       step.notes.push({ at: e.at, tone: e.kind === 'merge' && /^merge_(declined|failed)/.test(e.detail) ? 'fail' : 'info', what: '', text: e.detail })
     }
@@ -1540,6 +1545,25 @@ export function firstMatch(edges: CrewEdge[] | undefined, next: string | null): 
   const when = i < 0 ? null : edges[i]!.when
   if (!when) return null
   return { when, skipped: edges.slice(0, i).filter((e) => e.when) }
+}
+
+/**
+ * The checks an edge's guard names, as ttyld reads it (crew_guard::parse):
+ * `pr_open, ci_green` is two, `cmd: make check` takes the rest of the line,
+ * and prose names none. A handoff that went along the edge passed them all.
+ */
+export function guardChecks(guard: string | null | undefined): string[] {
+  const text = (guard ?? '').trim()
+  const out: string[] = []
+  for (const part of text.split(',').map((p) => p.trim())) {
+    if (part.startsWith('cmd:')) {
+      const cmd = text.slice(text.indexOf(part) + 4).trim()
+      if (cmd && part.slice(4).trim()) out.push(`cmd: ${cmd}`)
+      break
+    }
+    if ((KNOWN_GUARDS as readonly string[]).includes(part) && !out.includes(part)) out.push(part)
+  }
+  return out
 }
 
 /** The branch a mate had checked out or pushed while it held a step (`GET /v1/crew/touches?kind=branch`). */

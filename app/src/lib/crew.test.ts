@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { FULL_GRAPH, axisTicks, laneLink, layoutLanes, laneTotals, laneClashes, packRows, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, firstMatch, stepBranch, runJourney, type RunStep, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage, type CrewBoard, CAPTAIN, YOU, STRIP_CELLS, crewFlows, graphEnds, liveLines, runStrip, crewMates, crewLanes, crewMoves, layoutFlow, END, type FlowLayout, type CrewLane, type LaneSeg } from './crew.ts'
+import { FULL_GRAPH, axisTicks, laneLink, layoutLanes, laneTotals, laneClashes, packRows, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, firstMatch, guardChecks, stepBranch, runJourney, type RunStep, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage, type CrewBoard, CAPTAIN, YOU, STRIP_CELLS, crewFlows, graphEnds, liveLines, runStrip, crewMates, crewLanes, crewMoves, layoutFlow, END, type FlowLayout, type CrewLane, type LaneSeg } from './crew.ts'
 
 const ev = (seq: number, kind = 'handoff', mate_id: string | null = 'c_1'): CrewEvent => ({ seq, at: seq * 1000, kind, mate_id, run: null, detail: `d${seq}` })
 
@@ -600,7 +600,7 @@ test('a merge attaches to the run whose step held the claim, not to another run 
     ev(10, 'merge', 'rev', null, 'merged: acme/app#650'),
   ]
   expect(runJourney(events, 'LIN-48', ['review', 'qa'])!.merge).toBeNull()
-  expect(runJourney(events, 'LIN-50', ['review', 'qa'])!.merge).toEqual({ at: 600_000, ref: '#650' })
+  expect(runJourney(events, 'LIN-50', ['review', 'qa'])!.merge).toEqual({ asked: null, at: 600_000, ref: '#650' })
   // With no later claim, the merge that settles after the hand-on is still the run's.
   expect(runJourney(events.slice(0, 2).concat(ev(8, 'merge', 'rev', null, 'merged: acme/app#611')), 'LIN-48', ['review', 'qa'])!.merge?.ref).toBe('#611')
 })
@@ -618,7 +618,34 @@ test('two runs on one mate: a claim made the instant the first run was handed on
   const b = runJourney(events, 'LIN-50', ['review', 'qa'])!
   expect(a.merged).toBe(false)
   expect(a.prs).toEqual([])
-  expect(b.merge).toEqual({ at: 480_000, ref: '#650' })
+  expect(b.merge).toEqual({ asked: null, at: 480_000, ref: '#650' })
+})
+
+test('C6: the merge card starts when ttyld raised it for the same PR, and a refused guard is marked on its step', () => {
+  let seq = 0
+  const ev = (at: number, kind: string, mate_id: string | null, run: string | null, detail: string) => ({ seq: ++seq, at: at * 60_000, kind, mate_id, run, detail })
+  const events = [
+    ev(1, 'claim', 'eng', 'LIN-48', 'took stage implement, epoch 1'),
+    ev(3, 'guard_failed', 'eng', 'LIN-48', 'to stage review: ci_green failed: 2 failing'),
+    ev(4, 'handoff', 'eng', 'LIN-48', 'to stage review, queued: ready'),
+    ev(5, 'claim', 'rev', 'LIN-48', 'took stage review, epoch 2'),
+    ev(6, 'merge', 'rev', null, 'merge_request: acme/app#640'),
+    ev(7, 'merge', 'rev', null, 'merge_request: acme/app#611'),
+    ev(9, 'handoff', 'rev', 'LIN-48', 'to stage end, queued: approved'),
+    ev(10, 'merge', 'rev', null, 'merged: acme/app#611'),
+  ]
+  const j = runJourney(events, 'LIN-48', ['implement', 'review'])!
+  expect(j.merge).toEqual({ asked: 420_000, at: 600_000, ref: '#611' })
+  expect(j.steps[0]!.notes).toEqual([{ at: 180_000, tone: 'fail', what: 'ci_green', text: '2 failing', refused: true }])
+})
+
+test('guardChecks names the checks a guard holds, as ttyld reads it', () => {
+  expect(guardChecks('pr_open, ci_green')).toEqual(['pr_open', 'ci_green'])
+  expect(guardChecks(' needs_done, needs_done ')).toEqual(['needs_done'])
+  expect(guardChecks('pr_open, cmd: make check, fast')).toEqual(['pr_open', 'cmd: make check, fast'])
+  expect(guardChecks('the spec names the files')).toEqual([])
+  expect(guardChecks('ci_green pr_open')).toEqual([])
+  expect(guardChecks(null)).toEqual([])
 })
 
 test('a claim line that names a slot puts it on the stretch', () => {
