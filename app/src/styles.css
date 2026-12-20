@@ -3757,44 +3757,53 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-details-state { flex: none; font-size: 12px; color: var(--text-dim); }
 .router-details-state.running { color: var(--text); }
 .router-details-state.error, .router-details-state.unreachable { color: var(--ask); }
-.router-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 14px; font-size: 13px; }
+.router-head { flex: none; display: flex; align-items: center; gap: 9px; height: 40px; box-sizing: border-box; padding: 0 12px 0 16px; font-size: 13px; }
 .router-head b { color: var(--text); font-weight: 600; }
 .router-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .router-watch { margin-left: auto; white-space: nowrap; font-size: 12px; }
-.router-head kbd { font: 11px var(--mono); }
+.router-head .router-key { flex: none; padding: 2px 6px; border-radius: 6px; background: var(--p-raised); color: var(--text-dim); font: 11px var(--mono); }
 .router-empty { margin: 0; padding: 8px 14px; font-size: 13px; }
 .router-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.router-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+/* R1, R2: a short chat sits at the foot, by the line, and grows up. */
+.router-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding-top: 32px; box-sizing: border-box; }
+.router-scroll > :first-child { margin-top: auto; }
 /* R1: what scrolls up under the header fades out instead of being cut. */
-.router-scroll::before { content: ''; position: sticky; top: 0; display: block; height: 18px; margin-bottom: -18px; background: linear-gradient(var(--p-card), transparent); z-index: 1; pointer-events: none; }
-.router-lines { list-style: none; margin: 0; padding: 4px 14px; display: flex; flex-direction: column; gap: 12px; }
+.router-scroll::before { content: ''; position: sticky; top: 0; display: block; height: 56px; margin-bottom: -56px; flex: none; background: linear-gradient(var(--p-card), transparent); z-index: 1; pointer-events: none; }
+.router-lines { flex: none; list-style: none; margin: 0; padding: 0 22px 20px; display: flex; flex-direction: column; gap: 12px; line-height: 22px; }
 .router-line { display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .router-line.owner .router-text { color: var(--text); font-size: 17px; font-weight: 600; line-height: 1.4; }
 .router-line.pending { opacity: 0.7; }
 .router-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.router-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--p-raised); }
-.router-card-head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); }
+.router-card { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 12px; background: var(--p-raised); }
+.router-card > .router-text { color: var(--text); }
+.router-card-head { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px; color: var(--text-dim); }
+.router-card-head b { color: var(--text); font-weight: 600; }
+.router-card-head .mate-tile, .router-roster .mate-tile, .router-row .mate-tile { --size: 16px; }
 .router-card-head .router-time { margin-left: auto; }
-.router-delegation { gap: 2px; padding: 6px 10px; }
-.router-row { display: flex; align-items: center; gap: 7px; min-width: 0; height: 26px; font-size: 13px; }
+.router-delegation { gap: 2px; padding: 4px; }
+.router-row { display: flex; align-items: center; gap: 8px; min-width: 0; height: 30px; padding: 0 8px; border-radius: 8px; font-size: 13px; }
 .router-row .mate-tile { flex: none; }
 .router-who-name { flex: none; color: var(--text); font-weight: 600; }
 .router-run { flex: none; font-size: 12px; }
 .router-task { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--body); }
-.router-state { flex: none; display: inline-flex; flex-direction: row; align-items: center; gap: 5px; font-size: 12px; color: var(--text-dim); white-space: nowrap; }
-.router-state.live { color: var(--working); }
+.router-state { flex: none; margin-left: auto; display: inline-flex; flex-direction: row; align-items: center; gap: 6px; font-size: 12px; color: var(--body); white-space: nowrap; }
+.router-state.live { --dot: var(--working); }
 .router-state.waiting { color: var(--ask); }
 .router-state.failed { color: var(--error); }
-.router-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.router-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--dot, currentColor); }
 .router-state.waiting .router-dot { background: none; box-shadow: inset 0 0 0 1.2px currentColor; }
 .router-state.done .router-dot { display: none; }
-.router-note { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
-.router-note .talk-icon { margin-top: 3px; }
+.router-note { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.router-note.done .talk-icon { color: var(--done); }
 .router-note.failed .router-note-text { color: var(--text); }
 .router-note-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .router-note .router-run { color: var(--text); }
 .router-time { flex: none; font-size: 11px; }
-.router-alert.proposal, .router-alert.router-ask, .router-alert.router-fanout { background: color-mix(in srgb, var(--ask) 12%, var(--p-card)); }
+.router-alert.proposal, .router-alert.router-fanout { background: color-mix(in srgb, var(--ask) 12%, var(--p-card)); }
+/* R1, R3 3: the ask is amber at 8%, its head the quiet line of every card. */
+.router-alert.router-ask { background: color-mix(in srgb, var(--ask) 8%, var(--p-card)); }
+.router-alert.router-ask .router-card-head { color: var(--text-dim); font-weight: 400; }
+.router-ask .router-actions { gap: 6px; padding-top: 2px; }
 .router-alert .router-card-head { color: var(--text); font-weight: 500; }
 .router-alert .router-card-head .talk-icon { color: var(--ask); }
 .router-alert .router-run { color: var(--text); }
@@ -3812,6 +3821,9 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-end { height: 0; }
 /* Router only (R2): the chat is the whole panel, so its column stays a readable width, centred. */
 .router-panel.only .router-lines, .router-panel.only .router-error, .router-panel.expanded .router-lines, .router-panel.expanded .router-error { box-sizing: border-box; width: 100%; max-width: 742px; margin-inline: auto; }
+/* R1, R2: the line starts where the chat's lines do, in their column. */
+.router-panel .inline-composer { padding-inline: 22px; }
+.router-panel:is(.only, .expanded) .inline-col { width: min(100%, 698px); }
 .router-panel.only .turn-rail { left: max(18px, calc(50% - 415px)); }
 .router-panel.expanded .turn-rail { left: max(18px, calc((100% - 380px) / 2 - 415px)); }
 .router-panel.expanded:not(.with-side) .turn-rail { left: max(18px, calc(50% - 415px)); }
@@ -3824,15 +3836,18 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-asking > * { flex: none; }
 .router-asking .router-asking-why { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .router-asking-who { display: inline-flex; align-items: center; gap: 5px; vertical-align: -3px; }
-.router-roster { list-style: none; margin: 0; padding: 12px 14px 6px; display: flex; flex-direction: column; gap: 1px; }
-.router-roster-row { width: 100%; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 0; border: 0; border-radius: 6px; background: none; color: var(--body); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.router-roster { flex: none; display: flex; flex-direction: column; gap: 12px; padding: 0 22px 12px; }
+.router-roster-ask { margin: 0; color: var(--text); font-size: 17px; font-weight: 600; line-height: 1.4; }
+.router-roster ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.router-roster-row { width: 100%; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0; line-height: 22px; border: 0; border-radius: 6px; background: none; color: var(--body); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .router-roster-row:hover { color: var(--text); }
 .router-roster-row b { flex: none; color: var(--text); font-weight: 600; }
 .router-roster-state { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
 .router-roster-state.ask { color: var(--ask); }
 .router-roster-state.error { color: var(--error); }
-.router-peek-btn { flex: none; padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; opacity: 0; }
-.router-row:hover .router-peek-btn, .router-peek-btn:focus-visible { opacity: 1; }
+/* Peek shows on the row under the cursor (R3 7) and takes no room otherwise; Space peeks from the keyboard. */
+.router-peek-btn { flex: none; display: none; padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; }
+.router-row:hover .router-peek-btn { display: inline-flex; }
 .router-peek-btn:hover { color: var(--text); background: var(--fill-soft); }
 .router-peek { margin: 6px 0 4px; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--p-card); box-shadow: inset 0 0 0 1px var(--edge); }
 .router-peek-head { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; }
@@ -3848,9 +3863,9 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-peek-foot kbd { font: 11px var(--mono); }
 .router-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .router-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; background: var(--fill-soft); color: var(--text-dim); font-size: 12px; white-space: nowrap; }
-.router-chip .mate-tile { --tile: 14px; }
-.router-links { display: flex; flex-wrap: wrap; gap: 14px; }
-.router-link { padding: 0; border: 0; background: none; color: var(--text-dim); font: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.router-chip .mate-tile { --size: 14px; }
+.router-links { display: flex; flex-wrap: wrap; gap: 14px; padding-top: 2px; }
+.router-link { padding: 0; border: 0; background: none; color: var(--text-dim); font: inherit; font-size: 12px; text-decoration: underline; text-decoration-color: var(--edge-strong); text-underline-offset: 3px; cursor: pointer; }
 .router-link:hover { color: var(--text); }
 .router-note.bounce .router-note-text { color: var(--text); }
 .router-note.bounce .talk-icon { color: var(--ask); }
@@ -3865,6 +3880,8 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--p-active); color: var(--text); font: 500 12px / 16px var(--font); white-space: nowrap; cursor: pointer; }
 .router-pill:hover { background: color-mix(in srgb, var(--text) 14%, var(--p-raised)); }
 .router-pill:disabled { opacity: 0.5; cursor: default; }
+.router-pill.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.router-pill.primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--text)); }
 .router-pill .key { font: var(--t-key) var(--mono); color: var(--text-dim); }
 .router-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--fill-soft); }
 .router-seg-opt { padding: 2px 10px; border: 0; border-radius: 6px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; }

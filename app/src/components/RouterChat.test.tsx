@@ -483,8 +483,11 @@ test('the header says router only, and Talking to who from ttyld’s live talks,
   const root = createRoot(el)
   await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, name: 'ttyl', routerOnly: true, mates: [] } as never)))
   await tick()
-  expect(el.querySelector('.router-sub')!.textContent).toBe('ttyl · captain only')
+  expect(el.querySelector('.router-sub')!.textContent).toBe('ttyl · Captain only')
   expect(el.querySelector('.router-roster')).toBeNull()
+  expect(el.querySelector('.router-talking')).toBeNull()
+  // A mate asking a mate is not the Captain talking (R1: "Watching 9 runs" while the crew talks).
+  await act(async () => emit({ type: 'talking', talk: { id: 'lt0', kind: 'consult', workspace: 2, from_id: 'c_eng', from_label: '#1 eng', to_id: 'c_rev', to_label: '#3 review', summary: '', started_at: 5 } }))
   expect(el.querySelector('.router-talking')).toBeNull()
   const talk = { id: 'lt1', kind: 'consult', workspace: 2, from_id: 'router', from_label: 'router', to_id: 'c_rev', to_label: '#3 review', summary: '', started_at: 10 }
   await act(async () => emit({ type: 'talking', talk }))
@@ -509,9 +512,10 @@ test('an answer: asked and answered chips, whose box it came from, and two ways 
   const root = createRoot(el)
   await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, mates: [review], onPeek: (id: string) => opened.push(id) } as never)))
   await tick()
-  const chips = [...el.querySelectorAll('.router-chip')].map((c) => c.textContent)
-  expect(chips.length).toBe(2)
-  expect(chips[0]).toMatch(/^→?asked \d\d:\d\d$/)
+  const chips = [...el.querySelectorAll('.router-answer .talk-chip')]
+  expect(chips.map((c) => c.textContent)).toEqual([expect.stringMatching(/^→asked \d\d:\d\d$/), expect.stringMatching(/^←\d\d:\d\d$/)])
+  // R1: the question goes out as a consult, the reply comes back as an answer.
+  expect(chips.map((c) => c.querySelector('.talk-icon')!.getAttribute('aria-label'))).toEqual(['Consult · done', 'Answered · done'])
   expect(el.querySelector('.router-answer .router-card-head')!.textContent).toContain('review answered · from its box on #613')
   expect(el.querySelector('.router-per')!.textContent).toBe('Per #3 review:')
   await click(buttonNamed(el, "Open review's box"))

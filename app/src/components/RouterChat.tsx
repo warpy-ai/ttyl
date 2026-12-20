@@ -21,7 +21,7 @@ import { label } from '../lib/store.ts'
 import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 import { MergeCard } from './MergeCard.tsx'
-import { RouterMark, TalkIcon, type TalkState } from './TalkIcon.tsx'
+import { RouterMark, TalkChip, TalkIcon, type TalkState } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
 import { InlineComposer, PanelCorner } from '../views/InlineComposer.tsx'
 import { RouterSide, type SideTab } from './RouterSide.tsx'
@@ -201,7 +201,7 @@ function Note({ line }: { line: RouterChatLine }) {
       ? t('You stopped asking {mate}', { mate: shortLabel(line.to_label ?? '') })
       : line.text
   return (
-    <li className={`router-note${failed ? ' failed' : ''}`}>
+    <li className={`router-note${failed ? ' failed' : ended && !handoff && !stopped ? ' done' : ''}`}>
       <TalkIcon kind={stopped ? 'consult' : handoff || !ended ? 'handoff' : 'done'} state={failed ? 'failed' : 'done'} size={14} />
       <span className="router-note-text">
         {!handoff && line.run && <span className="router-run mono">{tagOf(line)} </span>}
@@ -327,19 +327,27 @@ function Answer({ line, mates, talks, onOpen, peekAt, peekFor }: { line: RouterC
     <li className="router-answer">
       <div className="router-chips">
         {asked !== undefined && (
-          <span className="router-chip" title={new Date(asked).toLocaleString()}>
-            <TalkIcon kind="consult" state="done" size={12} />
-            <span aria-hidden>→</span>
-            {mate && <Tile mate={mate} emoji={false} />}
-            {t('asked {time}', { time: hm(asked) })}
-          </span>
+          <TalkChip
+            kind="consult"
+            dir="out"
+            party={
+              <>
+                {mate && <Tile mate={mate} emoji={false} />}
+                {t('asked {time}', { time: hm(asked) })}
+              </>
+            }
+          />
         )}
-        <span className="router-chip" title={new Date(line.created_at).toLocaleString()}>
-          <TalkIcon kind="consult" state="done" size={12} />
-          <span aria-hidden>←</span>
-          {mate && <Tile mate={mate} emoji={false} />}
-          {hm(line.created_at)}
-        </span>
+        <TalkChip
+          kind="answer"
+          dir="in"
+          party={
+            <>
+              {mate && <Tile mate={mate} emoji={false} />}
+              {hm(line.created_at)}
+            </>
+          }
+        />
       </div>
       <p className="router-per">{t('Per {mate}:', { mate: from })}</p>
       <div className="router-card">
@@ -407,13 +415,9 @@ function Ask({ bridge, workspace, line, mate }: { bridge: Bridge; workspace: num
       <div className="router-card-head">
         <TalkIcon kind="ask" state={answered ? 'done' : 'waiting'} size={14} />
         {mate && <Tile mate={mate} emoji={false} />}
-        <span>
+        <span title={new Date(line.created_at).toLocaleString()}>
           <b>{from}</b> {t('asks')}
-        </span>
-        {line.run && <span className="router-run mono dim">· {tagOf(line)}</span>}
-        <span className="dim">· {t('nobody in the crew knew')}</span>
-        <span className="router-time mono dim" title={new Date(line.created_at).toLocaleString()}>
-          {hm(line.created_at)}
+          {line.run && ` · ${tagOf(line)}`} · {t('nobody in the crew knew')}
         </span>
       </div>
       <p className="router-text">{line.text}</p>
@@ -438,11 +442,11 @@ function Ask({ bridge, workspace, line, mate }: { bridge: Bridge; workspace: num
       ) : (
         <div className="router-actions">
           {(line.options ?? []).slice(0, 3).map((o, i) => (
-            <button key={o} type="button" className={`btn${i === 0 ? ' primary' : ''}`} disabled={busy} onClick={() => void send(o)}>
+            <button key={o} type="button" className={`router-pill${i === 0 ? ' primary' : ''}`} disabled={busy} onClick={() => void send(o)}>
               {o}
             </button>
           ))}
-          <button type="button" className="btn" disabled={busy} onClick={() => setTyping(true)}>
+          <button type="button" className="router-pill" disabled={busy} onClick={() => setTyping(true)}>
             {t('Answer…')}
           </button>
         </div>
@@ -754,9 +758,9 @@ export function RouterPanel({
   const byId = new Map(mates.map((m) => [m.id, m]))
   // Who the router is talking to this second: ttyld's own state (#874), not a guess (R2).
   const live = useLiveTalks(bridge, workspace)
-  const talking = talkingNow(live, workspace)
-  // Only the router's own consults: a mate asking a mate is not the router waiting.
-  const asking = talking.filter((x) => x.kind === 'consult' && x.from_id === 'router')
+  // The Captain's own talks (R1, R2): a mate asking a mate is not the Captain talking or waiting.
+  const talking = talkingNow(live, workspace).filter((x) => x.from_id === 'router')
+  const asking = talking.filter((x) => x.kind === 'consult')
   // Stop (K2): ttyld ends the call, the talk and says so in the chat; a second stop is nothing.
   const stopAsking = (talk: LiveTalk) => void bridge.api('POST', consultCancelPath(workspace, talk.id)).catch(() => {})
   const now = useNow(runs > 0, lines ? lines.map((l) => `${l.id}:${l.state ?? ''}`).join() : '')
@@ -938,9 +942,9 @@ export function RouterPanel({
           if (!routerOnly && e.detail === 2 && !(e.target as HTMLElement).closest('button, input')) bridge.toggleRouterExpand()
         }}
       >
-        <RouterMark size={20} />
-        <b>{t('captain')}</b>
-        <span className="router-sub dim">{name ? (routerOnly ? t('{name} · captain only', { name }) : t('{name} · runs the crew', { name })) : routerOnly ? t('captain only') : t('runs the crew')}</span>
+        <RouterMark size={18} />
+        <b>{t('Captain')}</b>
+        <span className="router-sub dim">{name ? (routerOnly ? t('{name} · Captain only', { name }) : t('{name} · runs the crew', { name })) : routerOnly ? t('Captain only') : t('runs the crew')}</span>
         {talking.length > 0 ? (
           <span className="router-watch router-talking" aria-live="polite">
             {t('Talking to {who}', { who: [...new Set(talking.map((x) => shortLabel(x.to_label)))].join(', ') })}
@@ -948,7 +952,7 @@ export function RouterPanel({
         ) : (
           <span className="router-watch dim">{runs > 0 ? tn(runs, 'Watching {n} run', 'Watching {n} runs') : ''}</span>
         )}
-        <kbd className="dim">{keyLabel('Mod+0')}</kbd>
+        <kbd className="router-key">{keyLabel('Mod+0')}</kbd>
         {sideBtn}
         {expandBtn}
         {moreMenu}

@@ -29,8 +29,11 @@ export function Roster({ bridge, workspace, mates, lines = [], onOpen }: { bridg
   const { board } = useCrewBoard(bridge, workspace)
   const crew = crewOf(mates, workspace)
   if (crew.length === 0) return null
+  // K3, R1: the roster reads as the answer to its question, at the head of the chat.
   return (
-    <ul className="router-roster" aria-label={t('Mates')}>
+    <div className="router-roster">
+      <h3 className="router-roster-ask">{t('What is everyone on?')}</h3>
+      <ul aria-label={t('Mates')}>
       {crew.map((m) => {
         const held = holding(board, m.id)
         const st = mateState(m, held)
@@ -47,7 +50,8 @@ export function Roster({ bridge, workspace, mates, lines = [], onOpen }: { bridg
           </li>
         )
       })}
-    </ul>
+      </ul>
+    </div>
   )
 }
 
