@@ -3249,6 +3249,9 @@ pub struct Appearance {
     /// ⌘K opening a bar for the workspace. Kept on the wire for clients
     /// that still send it.
     pub input: InputMode,
+    /// The terminal's 16 colours: the theme's own, or ttyl's for every
+    /// theme (Look & feel › Terminal colours).
+    pub terminal_colours: TerminalColours,
     /// The themes the owner imported (Look & feel › Import), so the phone
     /// can paint them too.
     pub themes: Vec<ImportedTheme>,
@@ -3266,6 +3269,7 @@ impl Default for Appearance {
             accent: None,
             translucent: false,
             input: InputMode::default(),
+            terminal_colours: TerminalColours::default(),
             themes: Vec::new(),
         }
     }
@@ -3342,6 +3346,16 @@ pub enum InputMode {
     Inline,
 }
 
+/// Where the terminal's 16 colours come from: the theme, when it sets
+/// them, or ttyl's own set for the scheme.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TerminalColours {
+    #[default]
+    Theme,
+    Ttyl,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Density {
@@ -3366,13 +3380,14 @@ mod appearance_tests {
         };
         assert_eq!(
             serde_json::to_string(&ev).unwrap(),
-            r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"cards","density":"comfortable","accent":"#9b6cf2","translucent":false,"input":"inline","themes":[]}}"##
+            r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"cards","density":"comfortable","accent":"#9b6cf2","translucent":false,"input":"inline","terminal_colours":"theme","themes":[]}}"##
         );
     }
 
     #[test]
     fn a_look_has_a_theme_for_each_scheme_and_an_old_one_reads_as_one_for_both() {
         let old: Appearance = serde_json::from_str(r#"{"theme":"plum"}"#).unwrap();
+        assert_eq!(old.terminal_colours, TerminalColours::Theme);
         assert_eq!(
             (old.dark_theme.as_str(), old.light_theme.as_str()),
             ("", "")

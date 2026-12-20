@@ -4,7 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { setAppearance, startAppearance } from '../lib/appearance.ts'
 import type { Bridge } from '../lib/bridge.ts'
-import { ACCENTS, DEFAULT_APPEARANCE, DENSITIES, SCHEMES, STYLES, ThemeRefused, parseThemeFile, themeOf, themesOf, tokens, type Appearance, type Theme } from '../lib/theme.ts'
+import { ACCENTS, DEFAULT_APPEARANCE, DENSITIES, SCHEMES, STYLES, ThemeRefused, TTYL_ANSI, parseThemeFile, themeOf, themesOf, tokens, type Appearance, type Theme } from '../lib/theme.ts'
 import { setLocaleForTests } from '../lib/i18n/index.ts'
 import { LookAndFeel, accentName, optionLabel, refusalText } from './LookAndFeel.tsx'
 
@@ -127,6 +127,35 @@ describe('imported themes in Look & feel', () => {
     expect(tile('Dark', 'Deep Sea')?.getAttribute('aria-checked')).toBe('true')
     const deepSea = tokens(themeOf('deep-sea').dark!, 'dark')
     expect(document.documentElement.style.getPropertyValue('--window-bg')).toBe(deepSea['--window-bg'])
+  })
+
+  const slotRows = () =>
+    Object.fromEntries([...document.querySelectorAll('.look-slots .set-row')].map((r) => [r.querySelector('b')!.textContent, r.querySelector('.look-slot')!.textContent]))
+  const radio = (group: string, name: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>(`[role=radiogroup][aria-label="${group}"] [role=radio]`)].find((b) => b.textContent === name)!
+
+  test("Cursor & selection shows a theme's own colours, and where the rest come from", async () => {
+    const tuned = { id: 'tuned', name: 'Tuned', dark: { bg: '#101010', fg: '#f0f0f0', accent: '#3d6ef5', caret: '#ffd166' } } as Theme
+    await open({ scheme: 'dark', dark_theme: 'tuned', light_theme: 'sky', themes: [tuned] })
+    expect(slotRows()).toEqual({
+      Cursor: 'from accent',
+      'Cursor text': 'from ground',
+      'Streaming caret': '#FFD166',
+      Selection: 'from accent 28%',
+      'Selected text': 'unchanged',
+    })
+    await act(async () => radio('Cursor & selection', 'Light').click())
+    expect(slotRows()['Streaming caret']).toBe('from accent')
+    expect(saves).toEqual([])
+  })
+
+  test("Terminal colours shows the theme's 16, and ttyl default is kept and shows ttyl's", async () => {
+    await open({ scheme: 'dark', dark_theme: 'deep-sea' })
+    const swatches = () => [...document.querySelectorAll('.look-ansi')].map((x) => x.getAttribute('title'))
+    expect(swatches()).toEqual([...themeOf('deep-sea').dark!.ansi!])
+    await act(async () => radio('Terminal colours', 'ttyl default').click())
+    expect(saves.at(-1)).toMatchObject({ terminal_colours: 'ttyl' })
+    expect(swatches()).toEqual([...TTYL_ANSI.dark])
   })
 
   test('a file over 64 KB is refused without being read', async () => {

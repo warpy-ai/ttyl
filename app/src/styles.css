@@ -87,6 +87,11 @@ html, body, #root {
 }
 
 button { font: inherit; color: inherit; }
+/* The theme's cursor is the caret in every text box, and its selection is
+   behind selected text everywhere (E6). Selected text keeps its colour
+   unless the theme sets one. */
+input, textarea, [contenteditable] { caret-color: var(--cursor); }
+::selection { background: var(--selection); color: var(--selection-text); }
 /* The Quiet scale's heaviest weight is 600 (E5): the browser's bold is 700. */
 :is(b, strong, h1, h2, h3, h4, h5, h6, th) { font-weight: 600; }
 .mono { font-family: var(--mono); font-size: 12.5px; }
@@ -620,10 +625,10 @@ button { font: inherit; color: inherit; }
 .turn-step.text .reply { font-size: 12px; line-height: 18px; color: var(--text-dim); }
 .turn-step.text.draft .reply { color: var(--text); }
 /* The caret Rare UI's streaming response draws after the last word of a
-   reply still being written: a blinking bar in the text colour. */
+   reply still being written: a blinking bar in the theme's caret colour. */
 [data-slot='streaming-response-caret'] {
   width: .5em; height: 1.07em; margin-left: 2px; vertical-align: -.15em; border-radius: 2px;
-  background-color: var(--text) !important; opacity: 1;
+  background-color: var(--caret) !important; opacity: 1;
   animation: reply-caret 1s steps(1) infinite;
 }
 @keyframes reply-caret { 50% { opacity: 0; } }
