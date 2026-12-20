@@ -5,7 +5,6 @@
 // flagged on its field, since ttyld would read it as prose and enforce nothing.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
 import { railModel } from '../lib/agents.ts'
 import { END, type CrewBoard } from '../lib/crew.ts'
 import {
@@ -285,9 +284,8 @@ function RawFile({ text, bad, onChange, focus }: { text: string; bad: number | n
 }
 
 /**
- * The editor: a draft checked by ttyld as it changes, saved when valid. The
- * head's controls (what is wrong, Discard, Save) go to `slot` when the page
- * has one beside its title, else above the editor.
+ * The editor: a draft checked by ttyld as it changes, saved when valid, with
+ * what is wrong, Discard and Save above it.
  */
 export function MapEdit({
   file,
@@ -298,7 +296,6 @@ export function MapEdit({
   card,
   board = null,
   mates = new Map(),
-  slot = null,
   onDirty,
 }: {
   file: CrewMapFile
@@ -311,7 +308,6 @@ export function MapEdit({
   card?: string
   board?: CrewBoard | null
   mates?: Map<string, MateView>
-  slot?: HTMLElement | null
   /** Whether the draft differs from the file, so the page can ask before dropping it. */
   onDirty?: (dirty: boolean) => void
 }) {
@@ -423,7 +419,7 @@ export function MapEdit({
   )
   return (
     <div className="crew-map-edit crew-edit">
-      {slot ? createPortal(head, slot) : head}
+      {head}
       <div className={`crew-edit-grid${showRaw ? '' : ' one'}`}>
         <section className="set-card crew-edit-form" aria-label={t('Edit as a form')}>
           {(hasComments(file.text) || hasComments(text)) && <p className="dim crew-empty">{t('Saving from the form drops the comments in the file.')}</p>}

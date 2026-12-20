@@ -6,7 +6,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import type { CrewBoard } from '../lib/crew.ts'
 import type { CrewMapFile } from '../lib/crewMap.ts'
 
-// The Crew tab's Map view (#581): the map as written, an editor whose
+// The Project home's Map tab (H8, was #581's Map view): the map as written, an editor whose
 // drafts ttyld checks as they change, a Save that only works on a valid
 // draft, and a two-click reset to the default.
 
@@ -89,7 +89,7 @@ test('shows the map as written, stage by stage', async () => {
   await done()
 })
 
-test('each stage shows its live counts, rework marked, once the board loads', async () => {
+test('each stage shows what runs and what waits there, by kind once rework is among it', async () => {
   const q = (run: string, kind: string) => ({ stage: 'build', role: 'eng', kind, run, from: '#1', task: 't', enqueued_at: 1 })
   const board: CrewBoard = {
     crew: true,
@@ -101,18 +101,27 @@ test('each stage shows its live counts, rework marked, once the board loads', as
   expect(without.el.querySelector('.crew-map-live')).toBeNull()
   await without.done()
   const { el, done } = await mount(bridgeWith([]), board)
-  const live = el.querySelector('.crew-map-live')!
-  expect(live.textContent).toBe('1 running')
-  // A square per queued run, by kind, rework first as the queue drains it.
-  expect([...live.querySelectorAll('.crew-sq')].map((q) => [q.className, q.getAttribute('title')])).toEqual([
-    ['crew-sq rework', 'r_b · rework, goes first'],
-    ['crew-sq new', 'r_c · new'],
+  const live = [...el.querySelector('.crew-map-live')!.children].map((s) => [s.textContent, s.getAttribute('title')])
+  expect(live).toEqual([
+    ['1 running', 'r_a'],
+    ['1 rework · 1 new', 'r_b, r_c'],
   ])
-  expect(live.querySelector('.on')!.getAttribute('title')).toBe('r_a')
-  // The legend explains the squares; the mate shows as its label without a view.
-  expect([...el.querySelectorAll('.crew-map-legend span')].map((s) => s.textContent?.trim())).toEqual(['rework, goes first', 'needed by another run', 'new'])
+  // The mate shows as its label without a view.
   expect(el.querySelector('.crew-map-mates')!.textContent).toBe('#1')
   await done()
+})
+
+test('a stage with nothing waiting says so, and plain new work reads as a count', async () => {
+  const board = (queue: CrewBoard['queue']): CrewBoard => ({ crew: true, stages: [{ stage: 'build', role: 'eng', mates: [], queued: queue.length }], queue, warnings: [] })
+  const waiting = async (queue: CrewBoard['queue']) => {
+    const { el, done } = await mount(bridgeWith([]), board(queue))
+    const text = el.querySelector('.crew-map-live')!.lastElementChild!.textContent
+    await done()
+    return text
+  }
+  const q = (run: string) => ({ stage: 'build', role: 'eng', kind: 'new', run, from: '#1', task: 't', enqueued_at: 1 })
+  expect(await waiting([])).toBe('none queued')
+  expect(await waiting([q('r_b'), q('r_c')])).toBe('2 queued')
 })
 
 test('a form edit is checked by ttyld, then saved with PUT', async () => {
@@ -300,6 +309,10 @@ test('a proposal shows its change and Accept saves it through the Captain card',
   const scan = { workspace: 1, text: SCAN_TEXT, changed: true, valid: true, error: null, stages: [], reasons: [], pinned: [PIN] }
   const { el, done } = await mount(bridgeWith(calls, () => null, { scan, proposal: { card: 'c1', text: SCAN_TEXT } }))
   const card = el.querySelector('.crew-proposal')!
+  // One line first, as H8 draws it: the change and its Accept wait behind See the diff.
+  expect(card.querySelector('.crew-diff')).toBeNull()
+  expect(button(el, 'Accept')).toBeUndefined()
+  await click(button(el, 'See the diff'))
   expect(card.querySelector('.del')!.textContent).toContain('- ')
   expect(card.querySelector('.del')!.textContent).toContain('role: eng')
   expect(card.querySelector('.add')!.textContent).toContain('+ ')
@@ -313,11 +326,13 @@ test('Edit opens the editor on the proposal without answering it, so Cancel keep
   const calls: Call[] = []
   const scan = { workspace: 1, text: TEXT, changed: false, valid: true, error: null, stages: [], reasons: [], pinned: [] }
   const { el, done } = await mount(bridgeWith(calls, () => null, { scan, proposal: { card: 'c1', text: SCAN_TEXT } }))
+  await click(button(el, 'See the diff'))
   await click(button(el, 'Edit'))
   expect(el.querySelector('.crew-map-edit')).not.toBeNull()
   expect(calls.some(([, p]) => p.includes('/router/map/'))).toBe(false)
   await click(button(el, 'Discard'))
   expect(el.querySelector('.crew-proposal')).not.toBeNull()
+  await click(button(el, 'See the diff'))
   await click(button(el, 'Edit'))
   expect(button(el, 'Save').disabled).toBe(false)
   await click(button(el, 'Save'))

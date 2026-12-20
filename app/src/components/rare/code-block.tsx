@@ -1,8 +1,8 @@
 // Copied from Rare UI (https://rareui.com, https://github.com/swamimalode07/rare-ui).
 // Copyright (c) 2026 Swami Malode. MIT + Commons Clause License Condition v1.0 + Attribution.
 // The copyright notice and credit must stay; see app/THIRD_PARTY.md.
-// Changed for ttyl: diff additions and removals are green and red, and `palette="github"` colours tokens
-// as GitHub does, so each language reads like it does there. "auto" follows the scheme ttyl paints.
+// Changed for ttyl: every colour is a theme token, so the block repaints with the theme. Syntax reads in
+// the theme's text, accent and signal colours, and diff additions and removals in done and error.
 
 
 import { Copy } from 'lucide-react'
@@ -11,7 +11,6 @@ import { Highlight, type PrismTheme } from 'prism-react-renderer'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { cn } from './utils.ts'
-import { usePaintedScheme } from '../../lib/appearance.ts'
 import { t } from '../../lib/i18n/index.ts'
 
 const TAP_SPRING = { type: 'spring', stiffness: 500, damping: 30 } as const
@@ -24,10 +23,6 @@ export type CodeBlockProps = Omit<React.ComponentProps<'div'>, 'children'> & {
     code: string
     /** Prism language id, e.g. "tsx", "css", "json", "bash". */
     language?: string
-    /** Any hex color. The whole theme is built from shades of it. */
-    accent?: string
-    /** "auto" follows the page theme; pass "dark" or "light" to pin it. */
-    mode?: 'auto' | 'dark' | 'light'
     /** Filename or path shown in the header. Falls back to the language id when omitted. */
     filename?: string
     /** Show the outer frame — background, border, rounded corners, and header. Turn off to render just the code. */
@@ -40,142 +35,44 @@ export type CodeBlockProps = Omit<React.ComponentProps<'div'>, 'children'> & {
     showCopyButton?: boolean
     /** Optional 1-based line numbers to highlight with an accent wash. Off when omitted. */
     highlightLines?: number[]
-    /** ttyl: "github" colours tokens with GitHub's palette; the accent still tints the frame. */
-    palette?: 'accent' | 'github'
 }
 
-const FALLBACK_HSL: [number, number, number] = [211, 100, 52]
-
-function hexToHsl(hex: string): [number, number, number] {
-    if (typeof hex !== 'string') return FALLBACK_HSL
-    let value = hex.replace('#', '')
-    if (value.length === 4 || value.length === 8) {
-        value = value.slice(0, value.length === 4 ? 3 : 6)
-    }
-    if (value.length === 3) {
-        value = value.split('').map((c) => c + c).join('')
-    }
-    const r = parseInt(value.slice(0, 2), 16) / 255
-    const g = parseInt(value.slice(2, 4), 16) / 255
-    const b = parseInt(value.slice(4, 6), 16) / 255
-    if (value.length !== 6 || [r, g, b].some(Number.isNaN)) return FALLBACK_HSL
-
-    const max = Math.max(r, g, b)
-    const min = Math.min(r, g, b)
-    const l = (max + min) / 2
-    if (max === min) return [0, 0, l * 100]
-
-    const d = max - min
-    const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
-    let h: number
-    switch (max) {
-        case r:
-            h = ((g - b) / d + (g < b ? 6 : 0)) / 6
-            break
-        case g:
-            h = ((b - r) / d + 2) / 6
-            break
-        default:
-            h = ((r - g) / d + 4) / 6
-    }
-    return [h * 360, s * 100, l * 100]
+/** ttyl: the frame, in the theme's tokens. */
+const colors = {
+    // The accent, or the ink where the accent wouldn't read (lib/theme.ts).
+    accent: 'var(--link)',
+    bg: 'var(--card)',
+    border: 'var(--edge)',
+    headerBg: 'var(--fill-soft)',
+    plain: 'var(--text)',
+    muted: 'var(--text-dim)',
+    gutter: 'var(--text-dim)',
+    hoverWash: 'var(--fill-soft)',
+    floatBg: 'var(--fill-soft)',
+    selection: 'var(--selection)',
+    lineWash: 'var(--accent-soft)',
 }
 
-const hsl = (h: number, s: number, l: number, a = 1) => {
-    const hue = ((h % 360) + 360) % 360
-    return a === 1
-        ? `hsl(${hue.toFixed(1)} ${s.toFixed(1)}% ${l.toFixed(1)}%)`
-        : `hsl(${hue.toFixed(1)} ${s.toFixed(1)}% ${l.toFixed(1)}% / ${a})`
-}
+/** A signal or tint leaned toward the text, so it reads on the card in every theme. */
+const toward = (token: string, pct: number) => `color-mix(in srgb, var(${token}) ${pct}%, var(--text))`
 
-function buildTheme(accent: string, mode: 'dark' | 'light' = 'dark', palette: 'accent' | 'github' = 'accent') {
-    const [h, s, l] = hexToHsl(accent)
-    const tint = (lightness: number, sat = s) => hsl(h, sat, lightness)
-    const dark = mode !== 'light'
-    const accentTone = dark
-        ? tint(Math.min(Math.max(l, 56), 70))
-        : tint(Math.min(Math.max(l, 38), 50))
-    // light mode just flips the lightness ramp
-    const ramp = (lightness: number) => (dark ? lightness : 100 - lightness)
-
-    const colors = dark
-        ? {
-              accent: accentTone,
-              // Neutral chrome — matches the Rare UI preview surface (dark --card).
-              bg: 'oklch(0.1822 0 0)',
-              border: 'rgb(255 255 255 / 0.08)',
-              headerBg: 'rgb(255 255 255 / 0.03)',
-              plain: '#ffffff',
-              muted: 'rgb(255 255 255 / 0.6)',
-              gutter: 'rgb(255 255 255 / 0.28)',
-              hoverWash: 'rgb(255 255 255 / 0.08)',
-              floatBg: 'rgb(255 255 255 / 0.05)',
-              selection: hsl(h, s, 58, 0.3),
-              lineWash: hsl(h, s, 58, 0.1),
-          }
-        : {
-              accent: accentTone,
-              bg: 'oklch(0.985 0 0)',
-              border: 'rgb(0 0 0 / 0.08)',
-              headerBg: 'rgb(0 0 0 / 0.03)',
-              plain: '#171717',
-              muted: 'rgb(0 0 0 / 0.6)',
-              gutter: 'rgb(0 0 0 / 0.32)',
-              hoverWash: 'rgb(0 0 0 / 0.06)',
-              floatBg: 'rgb(0 0 0 / 0.04)',
-              selection: hsl(h, s, 45, 0.25),
-              lineWash: hsl(h, s, 45, 0.08),
-          }
-
-    if (palette === 'github') {
-        return { colors, theme: githubTheme(dark) }
-    }
-
-    const theme: PrismTheme = {
-        plain: { color: colors.plain, backgroundColor: 'transparent' },
-        styles: [
-            { types: ['comment', 'prolog', 'doctype', 'cdata'], style: { color: tint(ramp(42), s * 0.35), fontStyle: 'italic' } },
-            { types: ['punctuation'], style: { color: tint(ramp(62), s * 0.3) } },
-            { types: ['operator', 'combinator'], style: { color: tint(ramp(70), s * 0.4) } },
-            { types: ['keyword', 'selector', 'atrule', 'important', 'tag'], style: { color: accentTone } },
-            { types: ['string', 'char', 'url'], style: { color: tint(ramp(76)) } },
-            { types: ['function'], style: { color: tint(ramp(88), s * 0.5) } },
-            { types: ['attr-name'], style: { color: tint(ramp(78), s * 0.7), fontStyle: 'italic' } },
-            { types: ['number', 'boolean', 'constant', 'symbol'], style: { color: tint(ramp(70)) } },
-            { types: ['class-name', 'maybe-class-name', 'builtin'], style: { color: tint(ramp(93), s * 0.35) } },
-            { types: ['property', 'variable', 'parameter'], style: { color: tint(ramp(97), s * 0.15) } },
-            { types: ['regex'], style: { color: tint(ramp(72), s * 0.6) } },
-            // ttyl: diffs read green and red, as on GitHub, whatever the accent
-            { types: ['inserted'], style: { color: dark ? '#3fb950' : '#1a7f37' } },
-            { types: ['deleted'], style: { color: dark ? '#f85149' : '#cf222e' } },
-        ],
-    }
-
-    return { colors, theme }
-}
-
-// ttyl: GitHub's own syntax colours (Primer "prettylights", dark and light default).
-function githubTheme(dark: boolean): PrismTheme {
-    const c = dark
-        ? { plain: '#e6edf3', comment: '#8b949e', keyword: '#ff7b72', string: '#a5d6ff', fn: '#d2a8ff', constant: '#79c0ff', entity: '#ffa657', tag: '#7ee787', inserted: '#3fb950', deleted: '#f85149' }
-        : { plain: '#1f2328', comment: '#6e7781', keyword: '#cf222e', string: '#0a3069', fn: '#8250df', constant: '#0550ae', entity: '#953800', tag: '#116329', inserted: '#1a7f37', deleted: '#cf222e' }
-    return {
-        plain: { color: c.plain, backgroundColor: 'transparent' },
-        styles: [
-            { types: ['comment', 'prolog', 'doctype', 'cdata'], style: { color: c.comment } },
-            { types: ['punctuation'], style: { color: c.plain } },
-            { types: ['keyword', 'operator', 'important', 'atrule', 'rule', 'module', 'control-flow'], style: { color: c.keyword } },
-            { types: ['string', 'char', 'template-string', 'attr-value', 'url'], style: { color: c.string } },
-            { types: ['function', 'function-variable', 'method', 'macro'], style: { color: c.fn } },
-            { types: ['number', 'boolean', 'constant', 'symbol', 'property', 'attr-name', 'unit', 'hexcode', 'key'], style: { color: c.constant } },
-            { types: ['class-name', 'maybe-class-name', 'builtin', 'variable', 'parameter', 'namespace', 'lifetime-annotation'], style: { color: c.entity } },
-            { types: ['tag', 'selector', 'regex', 'section', 'table'], style: { color: c.tag } },
-            { types: ['inserted'], style: { color: c.inserted } },
-            { types: ['deleted'], style: { color: c.deleted } },
-            { types: ['bold'], style: { fontWeight: '600' } },
-            { types: ['italic'], style: { fontStyle: 'italic' } },
-        ],
-    }
+// ttyl: syntax in the theme's text, accent and signals, mapped as GitHub groups its tokens.
+const theme: PrismTheme = {
+    plain: { color: colors.plain, backgroundColor: 'transparent' },
+    styles: [
+        { types: ['comment', 'prolog', 'doctype', 'cdata'], style: { color: 'var(--text-dim)', fontStyle: 'italic' } },
+        { types: ['punctuation'], style: { color: 'var(--body)' } },
+        { types: ['keyword', 'operator', 'important', 'atrule', 'rule', 'module', 'control-flow'], style: { color: colors.accent } },
+        { types: ['string', 'char', 'template-string', 'attr-value', 'url'], style: { color: toward('--done', 75) } },
+        { types: ['function', 'function-variable', 'method', 'macro'], style: { color: toward('--working', 75) } },
+        { types: ['number', 'boolean', 'constant', 'symbol', 'property', 'attr-name', 'unit', 'hexcode', 'key'], style: { color: toward('--ask', 75) } },
+        { types: ['class-name', 'maybe-class-name', 'builtin', 'variable', 'parameter', 'namespace', 'lifetime-annotation'], style: { color: toward('--tint-5', 75) } },
+        { types: ['tag', 'selector', 'regex', 'section', 'table'], style: { color: toward('--tint-6', 75) } },
+        { types: ['inserted'], style: { color: 'var(--done)' } },
+        { types: ['deleted'], style: { color: 'var(--error)' } },
+        { types: ['bold'], style: { fontWeight: '600' } },
+        { types: ['italic'], style: { fontStyle: 'italic' } },
+    ],
 }
 
 /* ------------------------------- copy button ------------------------------- */
@@ -284,24 +181,18 @@ function CopyButton({ code, floating }: { code: string; floating?: boolean }) {
 export function CodeBlock({
     code,
     language = 'tsx',
-    accent = '#F75001',
-    mode = 'auto',
     filename,
     showFrame = true,
     showHeader = true,
     showLineNumbers = true,
     showCopyButton = true,
     highlightLines,
-    palette = 'accent',
     className,
     style,
     ...props
 }: CodeBlockProps) {
     // don't crash on bad props
     const safeLanguage = typeof language === 'string' ? language : 'tsx'
-    const pageMode = usePaintedScheme()
-    const safeMode = mode === 'light' || mode === 'dark' ? mode : pageMode
-    const { colors, theme } = useMemo(() => buildTheme(accent, safeMode, palette), [accent, safeMode, palette])
     const trimmed = useMemo(() => {
         const source = typeof code === 'string' ? code : String(code ?? '')
         return source.replace(/^\n+/, '').trimEnd()

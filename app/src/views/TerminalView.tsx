@@ -6,38 +6,13 @@ import { useEffect, useRef } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
-import { onRepaint, paintedScheme } from '../lib/appearance.ts'
+import { onRepaint, paintedTerminal } from '../lib/appearance.ts'
 import type { Bridge } from '../lib/bridge.ts'
 import type { TermView } from '../lib/types.ts'
 import { toProgram } from '../lib/keys.ts'
 
 function css(name: string, fallback = ''): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
-}
-
-function theme() {
-  const dark = paintedScheme() === 'dark'
-  return {
-    // Clear, so the panel's own surface shows through and the terminal has no slab of its own.
-    background: 'rgba(0, 0, 0, 0)',
-    foreground: css('--text'),
-    cursor: css('--text'),
-    selectionBackground: dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.14)',
-    ...(dark
-      ? {}
-      : {
-          // Readable on the light glass: xterm's defaults are for dark backgrounds.
-          black: '#17171a',
-          red: '#c4313b',
-          green: '#1a7f37',
-          yellow: '#9a6700',
-          blue: '#2f6bd3',
-          magenta: '#8250df',
-          cyan: '#1b7c83',
-          white: '#5b5b66',
-          brightBlack: '#8a8a94',
-        }),
-  }
 }
 
 interface Props {
@@ -64,7 +39,7 @@ export function TerminalView({ bridge, term, visible, focus }: Props) {
       allowProposedApi: true,
       allowTransparency: true,
       scrollback: 5000,
-      theme: theme(),
+      theme: paintedTerminal(),
       macOptionIsMeta: true,
     })
     const fit = new FitAddon()
@@ -99,7 +74,7 @@ export function TerminalView({ bridge, term, visible, focus }: Props) {
     }
     const ro = new ResizeObserver(resize)
     ro.observe(el)
-    const offRepaint = onRepaint(() => (t.options.theme = theme()))
+    const offRepaint = onRepaint(() => (t.options.theme = paintedTerminal()))
     return () => {
       clearTimeout(timer)
       ro.disconnect()

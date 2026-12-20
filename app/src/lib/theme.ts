@@ -46,6 +46,7 @@ export type Token =
   | 'caret'
   | 'selection'
   | 'selection-text'
+  | 'link'
 
 /**
  * The quiet scale, darkest to lightest in dark: the window's ground, the
@@ -102,6 +103,21 @@ export const DENSITIES = ['comfortable', 'compact'] as const
  * a look saved with `docked`, or anything else, reads as inline.
  */
 export const INPUTS = ['inline'] as const
+/** The terminal's 16 colours: the theme's own when it sets them, or ttyl's (Look & feel › Terminal colours). */
+export const TERMINAL_COLOURS = ['theme', 'ttyl'] as const
+export type TerminalColours = (typeof TERMINAL_COLOURS)[number]
+
+/** ttyl's own 16 for each scheme, for a theme that sets none and when the owner picks them. */
+export const TTYL_ANSI = {
+  dark: [
+    '#3a3a40', '#f2555a', '#4cc47a', '#e3b341', '#5b9cf5', '#b48cf5', '#3dbcc4', '#c8c8ce',
+    '#6b6b73', '#ff7b7f', '#6fdc95', '#f2cc60', '#7fb4ff', '#cbabff', '#63d3da', '#f2f2f4',
+  ],
+  light: [
+    '#17171a', '#c4313b', '#1a7f37', '#9a6700', '#2f6bd3', '#8250df', '#1b7c83', '#5b5b66',
+    '#8a8a94', '#d6454f', '#24934a', '#b07a0a', '#4a82e0', '#9567e8', '#2a9098', '#a3a3ab',
+  ],
+} as unknown as Record<Scheme, Ansi>
 
 /** Mirrors `Appearance` in crates/ttyl-api/src/api.rs (`GET`/`PUT /v1/appearance`). */
 export interface Appearance {
@@ -118,6 +134,7 @@ export interface Appearance {
   /** The Mac window's ground lets the desktop through, faintly. */
   translucent: boolean
   input: (typeof INPUTS)[number]
+  terminal_colours: TerminalColours
   /** Themes the owner imported (`parseThemeFile`), after the built-in ones. */
   themes: Theme[]
 }
@@ -132,6 +149,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   accent: null,
   translucent: false,
   input: 'inline',
+  terminal_colours: 'theme',
   themes: [],
 }
 
@@ -174,6 +192,7 @@ export function parseAppearance(raw: unknown): Appearance {
     accent: parseHex(o.accent),
     translucent: typeof o.translucent === 'boolean' ? o.translucent : d.translucent,
     input: oneOf(o.input, INPUTS, d.input),
+    terminal_colours: oneOf(o.terminal_colours, TERMINAL_COLOURS, d.terminal_colours),
     themes,
   }
 }
@@ -307,6 +326,8 @@ const RATIO = {
 
 /** `muted` text reads on a card at least this well (WCAG AA). */
 const MUTED_CONTRAST = 4.5
+/** A link takes the accent only when the accent reads on a card this well. */
+const LINK_CONTRAST = 3
 
 type RGB = readonly [number, number, number]
 
@@ -417,8 +438,38 @@ export function tokens(p: Palette, scheme: Scheme, accentOverride: Hex | null = 
     caret: p.caret ?? accent,
     selection: p.selection ?? alpha(accent, RATIO.selection),
     'selection-text': p.selection_text ?? 'currentcolor',
+    // Links are underlined, so one that can't take the accent stays ink.
+    link: accent !== q.ink && contrast(accent, q.card) >= LINK_CONTRAST ? accent : q.ink,
   }
   const out = {} as Record<`--${Token}`, string>
   for (const [k, v] of Object.entries(made)) out[`--${k as Token}`] = v
   return out
+}
+
+/** The ANSI names xterm takes, in the order of a palette's 16. */
+const ANSI_NAMES = [
+  'black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white',
+  'brightBlack', 'brightRed', 'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan', 'brightWhite',
+] as const
+
+/**
+ * What the terminal draws in: the ink on a clear ground, so the panel shows
+ * through, the theme's cursor and selection (`tokens`), and its 16 colours,
+ * or ttyl's when it sets none or the owner picks ttyl's. Selected text keeps
+ * its colour unless the theme sets one. xterm lays a see-through selection
+ * over its own ground, which is clear, so the accent is mixed over the card
+ * the terminal sits on instead.
+ */
+export function terminalColours(p: Palette, scheme: Scheme, accentOverride: Hex | null, pick: TerminalColours) {
+  const v = tokens(p, scheme, accentOverride)
+  const ansi = (pick === 'theme' && p.ansi) || TTYL_ANSI[scheme]
+  return {
+    background: 'rgba(0, 0, 0, 0)',
+    foreground: v['--text'],
+    cursor: v['--cursor'],
+    cursorAccent: v['--cursor-text'],
+    selectionBackground: p.selection ?? mix(accentOverride ?? p.accent, RATIO.selection, quietOf(p, scheme).card),
+    ...(p.selection_text && { selectionForeground: p.selection_text }),
+    ...(Object.fromEntries(ANSI_NAMES.map((name, i) => [name, ansi[i]!])) as Record<(typeof ANSI_NAMES)[number], Hex>),
+  }
 }

@@ -120,6 +120,12 @@ describe('menu bar items act on the current box', () => {
     expect(keyboardIn(null, doc)).toBe(false)
   })
 
+  test('with the Project home showing, View › Command Palette is replayed so the home pulls the Captain (H3)', () => {
+    const { seen, target } = calls('c1')
+    expect(runMenuAction('CmdOrCtrl+K', { ...target, inHome: true })).toBe(false)
+    expect(seen).toEqual([])
+  })
+
   test('Inbox has no direct action and Router replays when no toggleRouter handler is given', () => {
     const { target } = calls('c1')
     expect(runMenuAction('CmdOrCtrl+B', target)).toBe(false)

@@ -16,6 +16,7 @@ import {
   MAX_THEME_NAME,
   pickOf,
   SCHEMES,
+  terminalColours,
   ThemeRefused,
   shown,
   themeOf,
@@ -24,7 +25,10 @@ import {
   type Appearance,
   type Refusal,
   type Scheme,
+  type Slot,
+  type TerminalColours,
   type Theme,
+  type Token,
 } from '../lib/theme.ts'
 import { t } from '../lib/i18n/index.ts'
 import { keyLabel } from '../lib/keys.ts'
@@ -270,6 +274,97 @@ function ThemeGroup({ look: { a, scheme, pick }, s }: { look: Look; s: Scheme })
 }
 
 /**
+ * The picked theme's cursor, caret and selection for one scheme, each its
+ * own colour or what ttyl works out when the theme leaves it out (E6).
+ */
+function CursorAndSelection({ look: { a }, s, onScheme }: { look: Look; s: Scheme; onScheme(s: Scheme): void }) {
+  const { scheme, palette } = shown(themeOf(pickOf(a, s), a.themes), s)
+  const v = tokens(palette, scheme, a.accent)
+  const rows: { slot: Slot; token: Token; title: string; hint: string; from: string }[] = [
+    { slot: 'cursor', token: 'cursor', title: t('Cursor'), hint: t('Terminal cursor and the caret in every text box'), from: t('from accent') },
+    { slot: 'cursor_text', token: 'cursor-text', title: t('Cursor text'), hint: t('The letter under a block cursor'), from: t('from ground') },
+    { slot: 'caret', token: 'caret', title: t('Streaming caret'), hint: t('The bar after a reply that is still being written'), from: t('from accent') },
+    { slot: 'selection', token: 'selection', title: t('Selection'), hint: t('Behind selected text in the terminal, replies and inputs'), from: t('from accent {n}%', { n: 28 }) },
+    { slot: 'selection_text', token: 'text', title: t('Selected text'), hint: t('Selected text keeps its colour unless this is set'), from: t('unchanged') },
+  ]
+  return (
+    <Section
+      title={
+        <span className="look-head">
+          {t('Cursor & selection')}
+          <Seg value={s} label={t('Cursor & selection')} options={(['dark', 'light'] as const).map((x) => ({ value: x, label: optionLabel(x) }))} onChange={onScheme} />
+        </span>
+      }
+    >
+      <Card className="look-slots">
+        {rows.map((r) => {
+          const own = palette[r.slot]
+          return (
+            <Row key={r.slot} title={r.title} hint={r.hint}>
+              <span className="look-slot">
+                {own ? <span className="mono">{own.toUpperCase()}</span> : <span>{r.from}</span>}
+                <span className="look-chip" style={{ background: v['--card'] }} aria-hidden>
+                  <span style={{ background: own ?? v[`--${r.token}`] }} />
+                </span>
+              </span>
+            </Row>
+          )
+        })}
+      </Card>
+    </Section>
+  )
+}
+
+/**
+ * The terminal's 16 colours for one scheme: the theme's own, or ttyl's,
+ * which the owner can pick for every theme.
+ */
+function TerminalColoursSection({ look: { a, set }, s }: { look: Look; s: Scheme }) {
+  const { scheme, palette } = shown(themeOf(pickOf(a, s), a.themes), s)
+  const c = terminalColours(palette, scheme, a.accent, a.terminal_colours)
+  const ansi = [c.black, c.red, c.green, c.yellow, c.blue, c.magenta, c.cyan, c.white, c.brightBlack, c.brightRed, c.brightGreen, c.brightYellow, c.brightBlue, c.brightMagenta, c.brightCyan, c.brightWhite]
+  const row = (label: string, from: number) => (
+    <div className="look-ansi-row">
+      <span>{label}</span>
+      {ansi.slice(from, from + 8).map((colour, i) => (
+        <span key={i} className="look-ansi" title={colour}>
+          <span style={{ background: colour }} />
+          <span className="mono">{from + i}</span>
+        </span>
+      ))}
+    </div>
+  )
+  return (
+    <Section
+      title={
+        <span className="look-head">
+          {t('Terminal colours')}
+          <Seg<TerminalColours>
+            value={a.terminal_colours}
+            label={t('Terminal colours')}
+            options={[
+              { value: 'theme', label: t("The theme's") },
+              { value: 'ttyl', label: t('ttyl default') },
+            ]}
+            onChange={(terminal_colours) => set({ terminal_colours })}
+          />
+        </span>
+      }
+    >
+      <Card className="look-ansi-card">
+        {row(t('normal'), 0)}
+        {row(t('bright'), 8)}
+        <p className="set-note">
+          {palette.ansi
+            ? t("Sixteen colours for the shell, Run tabs and nvim. Background and text are the theme's ground and ink, so the terminal sits in the panel with no slab of its own.")
+            : t("This theme has no terminal colours of its own, so the terminal uses ttyl's. Background and text are the theme's ground and ink.")}
+        </p>
+      </Card>
+    </Section>
+  )
+}
+
+/**
  * Import: a Ghostty, iTerm or ttyl theme file joins its group and is picked
  * at once; a bad one is refused with what is wrong. Removing the picked
  * theme picks the default.
@@ -300,7 +395,7 @@ function ImportTheme({ look: { a, set } }: { look: Look }) {
         <Row
           className="look-import"
           title={t('Import a theme file')}
-          hint={t('Ghostty and iTerm colour files, or a ttyl theme in JSON. ttyl files it under Dark or Light by its background, next to the built-in themes.')}
+          hint={t('Ghostty and iTerm files bring their cursor, cursor text, selection and all 16 colours, and a ttyl theme in JSON brings all it sets. ttyl files it under Dark or Light by its background, next to the built-in themes.')}
         >
           <button type="button" className="btn" onClick={() => input.current?.click()}>
             {t('Import…')}
@@ -332,6 +427,9 @@ function ImportTheme({ look: { a, set } }: { look: Look }) {
 export function LookAndFeel({ bridge }: { bridge: Bridge }) {
   const look = useLook(bridge)
   const { a, scheme, set, error } = look
+  // The painted scheme until the owner looks at the other one.
+  const [slotPick, setSlotPick] = useState<Scheme | null>(null)
+  const slotScheme = slotPick ?? scheme
 
   return (
     <Page title={t('Look & feel')}>
@@ -363,7 +461,14 @@ export function LookAndFeel({ bridge }: { bridge: Bridge }) {
       </Section>
       <ThemeGroup look={look} s="dark" />
       <ThemeGroup look={look} s="light" />
+      <CursorAndSelection look={look} s={slotScheme} onScheme={setSlotPick} />
+      <TerminalColoursSection look={look} s={slotScheme} />
       <ImportTheme look={look} />
+      <Section title={t('Left out of a theme file')}>
+        <p className="set-note">
+          {t("Each colour is optional. Missing, it is worked out: cursor from the accent, cursor text from the ground, streaming caret from the accent, selection from the accent at 28%, selected text unchanged, and the 16 colours from ttyl's own dark or light set.")}
+        </p>
+      </Section>
       <Section title={t('Window')}>
         <Card className="look-window">
           <Row title={t('Color scheme')} hint={t('Auto follows the system.')}>

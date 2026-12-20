@@ -1,7 +1,7 @@
 // Copied from Rare UI (https://rareui.com, https://github.com/swamimalode07/rare-ui).
 // Copyright (c) 2026 Swami Malode. MIT + Commons Clause License Condition v1.0 + Attribution.
 // The copyright notice and credit must stay; see app/THIRD_PARTY.md.
-// Changed for ttyl: a `showLabel` prop, so the orb can sit inline in the input bar.
+// Changed for ttyl: a `showLabel` prop, so the orb can sit inline in the input bar; it draws in the text colour by default.
 
 
 import React, { useEffect, useRef, useSyncExternalStore } from 'react'
@@ -99,7 +99,7 @@ const MatrixOrb = ({
   state = 'idle',
   level,
   size = 240,
-  color = '#F75001',
+  color = 'currentcolor',
   dots = 11,
   labels,
   showLabel = true,

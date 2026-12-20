@@ -275,7 +275,7 @@ export function paletteActions(
   out.push({ id: 'setup', group: 'Settings', label: t('Set up ttyl'), hint: t('the first-run steps again'), run: h.setup })
   out.push({ id: 'router', group: 'Settings', label: t('Captain model…'), hint: t('which agent picks the mate for a message with no target'), run: () => h.settings('router') })
   for (const tab of SETTINGS_TABS) out.push({ id: `settings:${tab}`, group: 'Settings', label: t('Settings: {tab}', { tab: tabLabel(tab) }), run: () => h.settings(tab) })
-  out.push({ id: 'crew-map', group: 'Settings', label: t('Settings: Crew map'), hint: t('Workspaces › Crew map: Crew on or off, its stages and edges'), run: () => h.crewMap(o.active) })
+  out.push({ id: 'crew-map', group: 'Settings', label: t('Crew map'), hint: t('Project home › Map: who works each stage, and where work goes next'), run: () => h.crewMap(o.active) })
   for (const c of o.commands)
     out.push({ id: `cmd:${c.name}`, group: 'Commands', label: `/${c.name}`, hint: c.description, run: () => h.command(c.name) })
   return out

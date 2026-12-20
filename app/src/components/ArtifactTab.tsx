@@ -496,7 +496,7 @@ function Version({ a, bytes, source, onExpand }: { a: ArtifactView; bytes: Uint8
   const language = a.kind === 'page' ? 'markup' : a.kind === 'doc' ? 'markdown' : a.kind === 'table' || a.kind === 'diagram' ? 'text' : prismLanguage(ext || 'text')
   return (
     <Suspense fallback={<pre className="mono">{text}</pre>}>
-      <CodeBlock className="reply-code" code={text} language={language} filename={a.name} palette="github" showLineNumbers style={GLASS} />
+      <CodeBlock className="reply-code" code={text} language={language} filename={a.name} showLineNumbers style={GLASS} />
     </Suspense>
   )
 }

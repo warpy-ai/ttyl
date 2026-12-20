@@ -10,7 +10,9 @@ import {
   quietOf,
   schemeOf,
   shown,
+  terminalColours,
   THEMES,
+  TTYL_ANSI,
   ThemeRefused,
   themeOf,
   tokens,
@@ -118,6 +120,15 @@ describe('tokens', () => {
   test('a running ring is ink, whatever the accent', () => {
     expect(tokens(ink, 'dark', h('#3d6ef5'))['--ring']).toBe('rgba(255, 255, 255, 0.8)')
   })
+
+  test('a link is the accent when it reads apart from the text, otherwise the text', () => {
+    expect(tokens(ink, 'dark', h('#6cb4ff'))['--link']).toBe('#6cb4ff')
+    expect(tokens(paper, 'light')['--link']).toBe('#0000ff')
+    // The accent is the text colour, or too faint on a card to read.
+    expect(tokens(ink, 'dark', h('#ffffff'))['--link']).toBe('#ffffff')
+    expect(tokens(ink, 'dark', h('#202020'))['--link']).toBe('#ffffff')
+    expect(tokens(paper, 'light', h('#f2c94c'))['--link']).toBe('#000000')
+  })
 })
 
 describe('the cursor, caret and selection slots (E6)', () => {
@@ -176,6 +187,61 @@ describe('Warm ink, the default theme', () => {
   })
 })
 
+describe('the terminal (E6)', () => {
+  const sixteen = (c: ReturnType<typeof terminalColours>) => [
+    c.black, c.red, c.green, c.yellow, c.blue, c.magenta, c.cyan, c.white,
+    c.brightBlack, c.brightRed, c.brightGreen, c.brightYellow, c.brightBlue, c.brightMagenta, c.brightCyan, c.brightWhite,
+  ]
+  const sea = themeOf('deep-sea').dark!
+  const mix28 = (c: string, over: string) => {
+    const n = (x: string) => [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16))
+    const [a, b] = [n(c), n(over)]
+    return `#${a.map((v, i) => Math.round(b[i]! + (v - b[i]!) * 0.28).toString(16).padStart(2, '0')).join('')}`
+  }
+
+  test("a dark theme without its own 16 gets ttyl's dark set, not xterm's", () => {
+    const c = terminalColours(ink, 'dark', null, 'theme')
+    expect(sixteen(c)).toEqual([...TTYL_ANSI.dark])
+    expect(c.red).not.toBe('#cd3131')
+    expect(sixteen(terminalColours(paper, 'light', null, 'theme'))).toEqual([...TTYL_ANSI.light])
+  })
+
+  test("a theme's own 16 paint the terminal, unless the owner picks ttyl's", () => {
+    expect(sixteen(terminalColours(sea, 'dark', null, 'theme'))).toEqual([...sea.ansi!])
+    expect(terminalColours(sea, 'dark', null, 'theme').red).toBe(h('#ff6b6f'))
+    expect(sixteen(terminalColours(sea, 'dark', null, 'ttyl'))).toEqual([...TTYL_ANSI.dark])
+  })
+
+  test('the cursor and selection follow the accent, and selected text keeps its colour', () => {
+    const c = terminalColours(ink, 'dark', null, 'theme')
+    // The accent at 28% over the card, solid: xterm would lay a see-through one over black.
+    expect([c.foreground, c.cursor, c.cursorAccent, c.selectionBackground]).toEqual(['#ffffff', '#ff0000', '#000000', mix28('#ff0000', quietOf(ink, 'dark').card)])
+    expect('selectionForeground' in c).toBe(false)
+    expect(terminalColours(ink, 'dark', h('#00ff00'), 'theme').cursor).toBe('#00ff00')
+  })
+
+  test("a theme's own cursor and selection reach the terminal", () => {
+    const set: Palette = { ...ink, cursor: h('#ffd166'), cursor_text: h('#101010'), selection: h('#264f78'), selection_text: h('#ffffff') }
+    const c = terminalColours(set, 'dark', null, 'theme')
+    expect([c.cursor, c.cursorAccent, c.selectionBackground, c.selectionForeground]).toEqual(['#ffd166', '#101010', '#264f78', '#ffffff'])
+  })
+
+  test("ttyl's sets are 16 colours each, readable on their own scheme's card", () => {
+    for (const s of ['dark', 'light'] as const) {
+      const card = quietOf(themeOf(s === 'dark' ? 'ttyl-dark' : 'ttyl-light')[s]!, s).card
+      expect(TTYL_ANSI[s].length).toBe(16)
+      // Red, green, yellow, blue, magenta and cyan, normal and bright.
+      for (const i of [1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14]) expect([s, i, contrast(TTYL_ANSI[s][i]!, card) >= 3]).toEqual([s, i, true])
+    }
+  })
+
+  test('an old look keeps the theme\'s own 16, and a bad pick reads as the theme\'s', () => {
+    expect(parseAppearance({ theme: 'default' }).terminal_colours).toBe('theme')
+    expect(parseAppearance({ terminal_colours: 'ttyl' }).terminal_colours).toBe('ttyl')
+    expect(parseAppearance({ terminal_colours: 'neon' }).terminal_colours).toBe('theme')
+  })
+})
+
 /** Each scheme a theme declares, with its palette. */
 const declared = (t: Theme) => (['dark', 'light'] as const).flatMap((s) => (t[s] ? [[s, t[s]] as [Scheme, Palette]] : []))
 
@@ -183,7 +249,7 @@ const declared = (t: Theme) => (['dark', 'light'] as const).flatMap((s) => (t[s]
 const TOKENS = [
   'window-bg', 'solid', 'glass', 'glass-idle', 'sidebar', 'card', 'raised', 'hover', 'text', 'body', 'text-dim', 'faint',
   'edge', 'edge-strong', 'fill', 'fill-soft', 'ring', 'accent', 'on-accent', 'accent-soft', 'accent-ring',
-  'cursor', 'cursor-text', 'caret', 'selection', 'selection-text',
+  'cursor', 'cursor-text', 'caret', 'selection', 'selection-text', 'link',
 ].map((k) => `--${k}`)
 
 const COLOUR = /^#[0-9a-f]{6}$|^rgba\(\d+(\.\d+)?, \d+(\.\d+)?, \d+(\.\d+)?, (0|1|0?\.\d+)\)$/
@@ -266,7 +332,7 @@ describe('parseAppearance', () => {
   })
 
   test('a valid appearance passes through', () => {
-    const a = { theme: 'pine', dark_theme: 'ink', light_theme: 'pine', scheme: 'light', style: 'seamless', density: 'compact', accent: '#3d6ef5', translucent: false, input: 'inline', themes: [] }
+    const a = { theme: 'pine', dark_theme: 'ink', light_theme: 'pine', scheme: 'light', style: 'seamless', density: 'compact', accent: '#3d6ef5', translucent: false, input: 'inline', terminal_colours: 'ttyl', themes: [] }
     expect(parseAppearance(a)).toEqual(a as never)
   })
 

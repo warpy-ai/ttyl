@@ -1,15 +1,19 @@
 // Theme files from elsewhere (Look & feel › Import): a ttyl theme in JSON,
 // a Ghostty theme (`background = #282a36` lines) or an iTerm2
 // `.itermcolors` plist. A terminal theme becomes a ttyl theme with one
-// scheme, dark or light by its background, its blue as the accent.
+// scheme, dark or light by its background, its blue as the accent. It
+// keeps its cursor, cursor text, selection and selected text, and its 16
+// colours when it sets all of them; what it leaves out is worked out
+// (`tokens`).
 
-import { contrast, parseHex, parseTheme, parseThemeFile, THEMES, ThemeRefused, MAX_THEME_NAME, type Hex, type Theme } from './theme.ts'
+import { contrast, parseHex, parseTheme, parseThemeFile, THEMES, ThemeRefused, MAX_THEME_NAME, type Hex, type Palette, type Theme } from './theme.ts'
 
-interface Colours {
-  bg: Hex
-  fg: Hex
-  accent: Hex
-}
+type Colours = Omit<Palette, 'quiet' | 'caret'>
+
+const SIXTEEN = Array.from({ length: 16 }, (_, i) => i)
+
+/** All 16, or none: a theme with only some keeps ttyl's 16. */
+const sixteen = (palette: (Hex | undefined)[]): Palette['ansi'] => (palette.every(Boolean) ? (palette as unknown as Palette['ansi']) : undefined)
 
 const missing = (key: string): never => {
   throw new ThemeRefused({ why: 'missing', key })
@@ -35,8 +39,24 @@ function ghostty(text: string): Colours {
   }
   const bg = ghosttyColour('background', keys.get('background')) ?? missing('background')
   const fg = ghosttyColour('foreground', keys.get('foreground')) ?? missing('foreground')
-  const accent = ghosttyColour('palette 4', keys.get('palette 4')) ?? ghosttyColour('cursor-color', keys.get('cursor-color')) ?? fg
-  return { bg, fg, accent }
+  // Past the background and text, a colour Ghostty takes by name or keyword
+  // (`cell-foreground`) is worked out instead, so the file still imports.
+  const slot = (key: string) => {
+    const v = keys.get(key)
+    return v === undefined ? undefined : (parseHex(v.startsWith('#') ? v : `#${v}`) ?? undefined)
+  }
+  const palette = SIXTEEN.map((i) => slot(`palette ${i}`))
+  const cursor = slot('cursor-color')
+  return {
+    bg,
+    fg,
+    accent: palette[4] ?? cursor ?? fg,
+    cursor,
+    cursor_text: slot('cursor-text'),
+    selection: slot('selection-background'),
+    selection_text: slot('selection-foreground'),
+    ansi: sixteen(palette),
+  }
 }
 
 /** One `<key>Name</key><dict>…components…</dict>` colour of an iTerm2 plist. */
@@ -54,7 +74,18 @@ function itermColour(text: string, name: string): Hex | undefined {
 function iterm(text: string): Colours {
   const bg = itermColour(text, 'Background Color') ?? missing('Background Color')
   const fg = itermColour(text, 'Foreground Color') ?? missing('Foreground Color')
-  return { bg, fg, accent: itermColour(text, 'Ansi 4 Color') ?? itermColour(text, 'Cursor Color') ?? fg }
+  const palette = SIXTEEN.map((i) => itermColour(text, `Ansi ${i} Color`))
+  const cursor = itermColour(text, 'Cursor Color')
+  return {
+    bg,
+    fg,
+    accent: palette[4] ?? cursor ?? fg,
+    cursor,
+    cursor_text: itermColour(text, 'Cursor Text Color'),
+    selection: itermColour(text, 'Selection Color'),
+    selection_text: itermColour(text, 'Selected Text Color'),
+    ansi: sixteen(palette),
+  }
 }
 
 /** `Tokyo Night Storm.itermcolors` → `tokyo-night-storm`, kept clear of the built-in ids. */
