@@ -991,10 +991,10 @@ function NoRuns({ chat }: { chat(): void }) {
   return (
     <div className="crew-card">
       <b>{t('No runs yet')}</b>
-      <p className="dim">{t('Give the router a task, or tag an issue for triage. It starts at the top.')}</p>
+      <p className="dim">{t('Give the Captain a task, or tag an issue for triage. It starts at the top.')}</p>
       <div className="crew-card-actions">
         <button type="button" className="btn" onClick={chat}>
-          {t('Open the router chat')}
+          {t('Open the Captain chat')}
         </button>
       </div>
     </div>

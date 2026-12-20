@@ -275,13 +275,13 @@ describe('routeLine', () => {
     expect(routeLine({ ...decided, rule: 'router', decision: { clear: { mate_id: 'c2', title: 'CSV export' } }, session_title: 'CSV export' }, nameOf)).toBe(
       '→ #2 eng · new session “CSV export”',
     )
-    expect(routeLine({ ...decided, rule: 'lead', decision: { continue: { mate_id: 'c1' } }, why: 'timeout' }, nameOf)).toBe('→ #1 pm · lead: the router timed out')
+    expect(routeLine({ ...decided, rule: 'lead', decision: { continue: { mate_id: 'c1' } }, why: 'timeout' }, nameOf)).toBe('→ #1 pm · lead: the Captain timed out')
     expect(routeLine({ ...decided, rule: 'lead', decision: { continue: { mate_id: 'c1' } }, why: 'no such mate' }, nameOf)).toBe('→ #1 pm · lead: no such mate')
-    expect(routeLine({ ...decided, rule: 'last_used', decision: { continue: { mate_id: 'c2' } }, why: 'timeout' }, nameOf)).toBe('→ #2 eng · last used: the router timed out')
+    expect(routeLine({ ...decided, rule: 'last_used', decision: { continue: { mate_id: 'c2' } }, why: 'timeout' }, nameOf)).toBe('→ #2 eng · last used: the Captain timed out')
     expect(routeLine({ ...decided, rule: 'last_used', decision: { continue: { mate_id: 'c2' } }, why: 'error: out of quota' }, nameOf)).toBe(
       '→ #2 eng · last used: error: out of quota',
     )
-    // Shown as a chip, like the router's own pick.
+    // Shown as a chip, like the Captain's own pick.
     expect(chipped({ ...decided, rule: 'last_used', decision: { continue: { mate_id: 'c2' } }, why: 'timeout' })).toBe(true)
   })
 
@@ -301,7 +301,7 @@ describe('routeLine', () => {
   test('what you did with it since', () => {
     const owner = { ...decided, rule: 'owner' as const, decision: { continue: { mate_id: 'c1' } } }
     expect(routeLine({ ...owner, reassigned_from: 'c2' }, nameOf)).toBe('→ #1 pm · reassigned from #2 eng')
-    // Taken from the router before it picked anyone.
+    // Taken from the Captain before it picked anyone.
     expect(routeLine(owner, nameOf)).toBe('→ #1 pm · reassigned')
     const eng = { continue: { mate_id: 'c2' } }
     expect(routeLine({ ...decided, rule: 'router', state: 'reassigned', decision: eng, reassigned_to: 'c1' }, nameOf)).toBe('reassigned to #1 pm')
@@ -508,12 +508,12 @@ describe('Ask me which mate', () => {
     const list = withProposal([], asking)
     expect(list.map((r) => r.id)).toEqual(['rt_a'])
     expect(chipped(asking)).toBe(false)
-    expect(proposalLine(asking)).toBe('which mate? The router couldn’t decide')
+    expect(proposalLine(asking)).toBe('which mate? The Captain couldn’t decide')
     expect(withProposal(list, { ...asking, state: 'reassigned' })).toEqual([])
   })
 
   test('its chip in a box reads as the question', () => {
-    expect(routeLine(asking, (id) => id)).toBe('which mate? The router couldn’t decide')
+    expect(routeLine(asking, (id) => id)).toBe('which mate? The Captain couldn’t decide')
   })
 })
 

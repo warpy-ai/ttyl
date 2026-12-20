@@ -250,8 +250,8 @@ export function paletteActions(
   for (const n of o.workspaces)
     out.push({ id: `ws-memory:${n}`, group: 'Workspaces', label: t('Open {project} memory', { project: projectName(n, o.names) }), hint: t('what every mate there knows, in Finder'), run: () => h.openMemory({ workspace: n }) })
   // The router panel (Mod+0, #663); where Crew is off it opens the Crew map, to turn it on.
-  out.push({ id: 'router-panel', group: 'Windows', label: t('Router'), hint: t('give the router a task; it hands it to the crew'), keys: hint('router'), run: h.router })
-  out.push({ id: 'chat-with', group: 'Windows', label: t('Switch Chat with'), hint: t('Mates and router, or Router only'), keys: hint('chat-with'), run: h.chatWith })
+  out.push({ id: 'router-panel', group: 'Windows', label: t('Captain'), hint: t('give the Captain a task; it hands it to the crew'), keys: hint('router'), run: h.router })
+  out.push({ id: 'chat-with', group: 'Windows', label: t('Switch Chat with'), hint: t('Mates and Captain, or Captain only'), keys: hint('chat-with'), run: h.chatWith })
   // The Crew tab has no key of its own yet (brief #644, open decision 1).
   const c = o.crew
   if (c) {
@@ -272,7 +272,7 @@ export function paletteActions(
     out.push({ id: 'open-nvim', group: 'Windows', label: t('Open Neovim'), hint: name, run: () => h.view(p, 'nvim') })
   }
   out.push({ id: 'setup', group: 'Settings', label: t('Set up ttyl'), hint: t('the first-run steps again'), run: h.setup })
-  out.push({ id: 'router', group: 'Settings', label: t('Router model…'), hint: t('which agent picks the mate for a message with no target'), run: () => h.settings('router') })
+  out.push({ id: 'router', group: 'Settings', label: t('Captain model…'), hint: t('which agent picks the mate for a message with no target'), run: () => h.settings('router') })
   for (const tab of SETTINGS_TABS) out.push({ id: `settings:${tab}`, group: 'Settings', label: t('Settings: {tab}', { tab: tabLabel(tab) }), run: () => h.settings(tab) })
   out.push({ id: 'crew-map', group: 'Settings', label: t('Settings: Crew map'), hint: t('Workspaces › Crew map: Crew on or off, its stages and edges'), run: () => h.crewMap(o.active) })
   for (const c of o.commands)

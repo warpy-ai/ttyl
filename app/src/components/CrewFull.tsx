@@ -356,7 +356,7 @@ function RunScores({ rubric, scores, who }: { rubric: RunRubricScore | null | un
             <span className="dim">{t('rubric {name} · passing {n}', { name: run.rubric, n: two(run.passing) })}</span>
           </div>
           <Criteria r={run} />
-          <p className="dim crew-score-note">{t("The tick on each bar is the passing score. A low criterion shows here and in the router chat, even when the run passes.")}</p>
+          <p className="dim crew-score-note">{t("The tick on each bar is the passing score. A low criterion shows here and in the Captain chat, even when the run passes.")}</p>
         </>
       ) : (
         <p className="dim">{t('No run rubric applies to this run.')}</p>

@@ -48,7 +48,7 @@ export type TalkSize = 12 | 14 | 16
 export function talkLabel(k: TalkKind): string {
   switch (k) {
     case 'router':
-      return t('Router')
+      return t('Captain')
     case 'delegate':
       return t('Delegated')
     case 'handoff':
@@ -174,7 +174,7 @@ export function TalkChip({
 export function RouterMark({ size = 22 }: { size?: number }) {
   const glyph = (size <= 18 ? 12 : size <= 26 ? 14 : 16) as TalkSize
   return (
-    <span className="router-mark" style={{ width: size, height: size }} role="img" aria-label={t('Router')}>
+    <span className="router-mark" style={{ width: size, height: size }} role="img" aria-label={t('Captain')}>
       <Glyph kind="router" size={glyph} />
     </span>
   )

@@ -78,7 +78,7 @@ export function Proposal({
 
 /** Settings → Router "Ask me which mate": the router couldn't decide, so the message waits for your pick. */
 function WhichMate({ r, keys, onGive, onBack, keep }: { r: RouteView; keys: boolean; onGive(): void; onBack(): void; keep(e: MouseEvent): void }) {
-  const why = r.why === 'timeout' ? t('the router timed out') : r.why
+  const why = r.why === 'timeout' ? t('the Captain timed out') : r.why
   return (
     <div className="ask-strip proposal glass" role="alertdialog" aria-label={t('Which mate should get it?')}>
       <span className="what" title={why ?? undefined}>
