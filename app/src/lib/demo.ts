@@ -369,6 +369,36 @@ export function createDemoBridge(): Shell {
       ...(typeof location !== 'undefined' && n === 1 && new URLSearchParams(location.search).has('crew') ? { crew: true } : {}),
     }
   }
+  /** `GET /v1/crew/debug` under `?crew`: a run waiting on another, three queued (one offered to a mate first), two claims and a block. */
+  const crewBoardDemo = () => {
+    const t = now()
+    const who = (name: string) => mate(name)?.id ?? name
+    const stage = (name: string, role: string, to: string) => ({ stage: name, role, queued: 0, mates: [{ mate_id: who(role), label: role, busy: false, run: null }], to: [{ stage: to }] })
+    return {
+      crew: true,
+      stages: [stage('triage', 'research', 'implement'), stage('implement', 'code', 'review'), stage('review', 'inbox', 'end')],
+      queue: [
+        { stage: 'implement', role: 'code', kind: 'rework', run: 'r_77', run_tag: 'LIN-77', from: 'review', task: 'Rework: tidy the share sheet errors', enqueued_at: t - 4 * 60_000, prefer: who('code'), prefer_until: t + 6 * 60_000 },
+        { stage: 'review', role: 'inbox', kind: 'new', run: 'r_80', run_tag: 'LIN-80', from: 'code', task: 'Review #618 Rate limit /share', enqueued_at: t - 14 * 60_000 },
+        { stage: 'review', role: 'inbox', kind: 'new', run: 'r_81', run_tag: 'LIN-81', from: 'code', task: 'Review #620 Faster cold start', enqueued_at: t - 9 * 60_000 },
+      ],
+      leases: [
+        { stage: 'implement', run: 'r_73', run_tag: 'LIN-73', mate_id: who('code'), epoch: 3, lease_until: t + 221_000, task: 'Rate limit the share endpoint', claimed_at: t - 25 * 60_000 },
+        { stage: 'review', run: 'r_613', run_tag: '#613', mate_id: who('inbox'), epoch: 2, lease_until: t + 69_000, task: 'Share links: 3 s timeout', claimed_at: t - 125 * 60_000 },
+      ],
+      tasks: [
+        { id: 'k_73', run: 'r_73', stage: 'implement', state: 'claimed', needs: [], task: 'Rate limit the share endpoint' },
+        { id: 'k_75', run: 'r_73', stage: 'implement', state: 'waiting', needs: ['k_73'], task: 'Replay endpoint in ttyld' },
+        { id: 'k_60', run: 'r_60', stage: 'implement', state: 'blocked', needs: [], block_kind: 'needs_failed', block_reason: 'A slice failed CI twice; the merge step waits.', task: 'Wake handler in ttyld' },
+      ],
+      talking: [],
+      claims: [],
+      events: [],
+      last_seq: 0,
+      warnings: [],
+      max_running: 9,
+    }
+  }
   // The highest workspace number ever used: as in ttyld, a removed one never comes back.
   let wsSeq = 0
   const workspaceApi = (method: string, rid: string | undefined, body: unknown): unknown => {
@@ -2235,6 +2265,11 @@ export function createDemoBridge(): Shell {
         if (!sc) fail('not scored yet')
         return sc as T
       }
+    }
+    // `?crew` without the story: work in every column of the Board's Tasks view (H7, frame B2).
+    if (res === 'crew' && method === 'GET' && (rid === 'debug' || rid === 'events') && typeof location !== 'undefined' && new URLSearchParams(location.search).has('crew')) {
+      if (rid === 'events') return { events: [], cursor: 0, more: false } as T
+      return crewBoardDemo() as T
     }
     if (res === 'workspaces' && sub === 'router' && parts[4] === 'chat') {
       const n = Number(rid)

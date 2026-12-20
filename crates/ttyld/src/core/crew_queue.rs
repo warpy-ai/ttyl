@@ -1075,7 +1075,7 @@ impl Core {
         out.leases = inner
             .db
             .prepare(
-                "SELECT stage, run, mate_id, epoch, lease_until FROM crew_claims
+                "SELECT stage, run, mate_id, epoch, lease_until, task, claimed_at FROM crew_claims
                  WHERE workspace = ?1 AND state = 'claimed' ORDER BY claimed_at, rowid",
             )?
             .query_map([n], |r| {
@@ -1086,6 +1086,8 @@ impl Core {
                     mate_id: r.get(2)?,
                     epoch: r.get(3)?,
                     lease_until: r.get(4)?,
+                    task: r.get(5)?,
+                    claimed_at: r.get(6)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;

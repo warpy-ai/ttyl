@@ -3,13 +3,14 @@
 // then one tab per view of the project. It fills the place of the boxes:
 // Mod+P opens it, and a workspace with no panel open rests on it. Graph and
 // Lanes are Crew's full view (C2) and the run detail (C6); Map is the crew
-// map. Activity, Threads and Board say what comes next until they land.
+// map. Activity is the crew's year, Threads its talks, Board its tasks.
 
 import { useEffect, useRef, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { CrewFull } from '../components/CrewFull.tsx'
 import { CrewMap } from '../components/CrewMap.tsx'
 import { HomeActivity } from '../components/HomeActivity.tsx'
+import { HomeBoard } from '../components/HomeBoard.tsx'
 import { CrewOff, mateAvatar } from '../components/Crew.tsx'
 import { Threads } from '../components/Threads.tsx'
 import { HOME_TABS, homeTabName, stepTab, type HomeTab } from '../lib/home.ts'
@@ -155,19 +156,9 @@ export function ProjectHome({
             <CrewMap bridge={bridge} workspace={workspace} board={board} mates={mates} />
           </div>
         ) : (
-          <Next />
+          <HomeBoard bridge={bridge} state={state} workspace={workspace} crewOn={crewOn} />
         )}
       </div>
-    </div>
-  )
-}
-
-/** The Board tab until its unit lands: what it will show. */
-function Next() {
-  return (
-    <div className="home-next">
-      <b>{t('Coming next')}</b>
-      <p className="dim">{t('Channels, tasks, who talks to whom, and what is for you.')}</p>
     </div>
   )
 }

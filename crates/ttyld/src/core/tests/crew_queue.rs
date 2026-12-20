@@ -650,6 +650,12 @@ async fn crew_debug_shows_queue_stages_claims_and_the_log_tail() {
     assert_eq!(review.to[0].when.as_deref(), Some("changes are needed"));
     assert_eq!(d.claims.len(), 1);
     assert_eq!(d.claims[0].mate_id.as_deref(), Some(r1.id.as_str()));
+    // The held claim carries its task and when it was taken.
+    assert_eq!(d.leases.len(), 1);
+    assert_eq!(d.leases[0].mate_id, r1.id);
+    assert_eq!(d.leases[0].task, "PR 1");
+    assert!(d.leases[0].claimed_at > 0);
+    assert!(d.leases[0].lease_until > d.leases[0].claimed_at);
     assert!(d.events.iter().any(|e| e.kind == "handoff"));
     assert!(d.last_seq >= d.events.last().unwrap().seq);
     // The tail is the newest events, oldest of them first.

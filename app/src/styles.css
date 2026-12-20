@@ -3855,9 +3855,44 @@ h2.crew-run-title { font-size: 24px; }
 .home-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--edge); }
 .home-body > .crew-full.bare { position: static; flex: 1; border-radius: 0; background: none; animation: none; }
 .home-map { flex: 1; min-height: 0; overflow: auto; width: 100%; max-width: 900px; box-sizing: border-box; margin: 0 auto; padding: 16px 24px; }
-.home-next { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 100%; max-width: 900px; box-sizing: border-box; margin: 0 auto; padding: 32px 24px; }
-.home-next p { margin: 0; }
-.home-next .btn { margin-top: 8px; }
+.home-board { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; width: 100%; box-sizing: border-box; padding: 12px 24px 24px; text-align: left; }
+.home-board-seg { align-self: flex-start; flex: none; }
+.home-board-seg button { font: var(--t-small) var(--font); }
+.home-board-next { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 20px 0; }
+.home-board-next p { margin: 0; }
+.home-board-tasks { display: flex; flex-direction: column; gap: 12px; }
+.home-board-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.home-board-head h3, .home-board-sub { margin: 0 auto 0 0; font: var(--t-ui) var(--font); font-weight: 600; }
+.home-board-head h3 .dim, .home-board-sub .dim { font-weight: 400; }
+.home-board-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.home-board-chip { padding: 2px 9px; border: 1px solid var(--edge); border-radius: 999px; background: none; color: var(--text-dim); font: var(--t-small) var(--font); cursor: pointer; }
+.home-board-chip:hover { color: var(--text); border-color: var(--edge-strong); }
+.home-board-chip.on { color: var(--text); background: var(--fill); border-color: var(--edge-strong); }
+.home-board-cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.home-board-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.home-board-col header { display: flex; align-items: baseline; gap: 6px; font: var(--t-ui) var(--font); }
+.home-board-col p, .home-board-col ol { margin: 0; }
+.home-board-why { font: var(--t-small) var(--font); }
+.home-board-col ol { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.home-board-none { padding: 8px 0; font: var(--t-small) var(--font); }
+.home-board-card { display: flex; flex-direction: column; gap: 4px; width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--edge); border-radius: 8px; background: var(--fill-soft); color: var(--text); font: var(--t-small) var(--font); text-align: left; }
+.home-board-claim { cursor: pointer; }
+.home-board-claim:hover { border-color: var(--edge-strong); background: var(--fill); }
+.home-board-where { display: flex; gap: 6px; font: var(--t-tag) var(--font); }
+.home-board-run { font-family: var(--mono); white-space: nowrap; }
+.home-board-chipline { display: flex; gap: 4px; }
+.home-board-tag { padding: 0 6px; border-radius: 5px; background: var(--fill); color: var(--text-dim); font: var(--t-tag) var(--font); }
+.home-board-tag.rework { color: var(--ask); }
+.home-board-tag.needs { color: var(--working); }
+.home-board-tag.bad { color: var(--error); font-family: var(--mono); }
+.home-board-task { font: var(--t-ui) var(--font); overflow-wrap: anywhere; }
+.home-board-holder { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.home-board-holder .mate-tile { flex: none; }
+.home-board-mate { flex: 1 1 4ch; min-width: 4ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-board-lease { margin-left: auto; flex: none; font-family: var(--mono); }
+.home-board-line { font: var(--t-small) var(--font); }
+.home-board-error { margin: 0; color: var(--error); font: var(--t-small) var(--font); }
+.home-board-log { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--edge); }
 
 /* The Project home's Threads tab (components/Threads.tsx, H2; frame H3). */
 .threads { text-align: left; width: 100%; max-width: 900px; box-sizing: border-box; margin: 0 auto; padding: 12px 24px 24px; overflow: auto; }
