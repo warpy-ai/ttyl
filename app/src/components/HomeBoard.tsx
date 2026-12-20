@@ -35,7 +35,7 @@ export function HomeBoard({ bridge, state, workspace, crewOn }: { bridge: Bridge
   const [view, setView] = useState<BoardView>('tasks')
   return (
     <div className="home-board">
-      <div className="seg home-board-seg" role="tablist" aria-label={t('Board view')}>
+      <div className="crew-seg home-board-seg" role="tablist" aria-label={t('Board view')}>
         {VIEWS.map((v) => (
           <button key={v} type="button" role="tab" aria-selected={v === view} className={v === view ? 'on' : ''} onClick={() => setView(v)}>
             {viewName(v)}

@@ -65,10 +65,14 @@ export function addToDraft(id: string, text: string, attached: Pending[]) {
   const d = drafts.get(id)
   drafts.set(id, { ...d, text: d?.text.trim() ? `${text}\n${d.text}` : text, attached: addAll(d?.attached ?? [], attached) })
 }
-/** The last transcript a line took, so a remount doesn't take it again. */
-let tookHeard = 0
+/**
+ * The last transcript any line took. A line reads it only as it mounts, so a
+ * remount doesn't take that one again; past that, each mounted line keeps its
+ * own count, and another line with the same aim can't take a transcript from it.
+ */
+let takenUpTo = 0
 /** For tests: the next line starts empty. */
-export const forgetDrafts = () => (drafts.clear(), (tookHeard = 0))
+export const forgetDrafts = () => (drafts.clear(), (takenUpTo = 0))
 
 export const stopMate = (bridge: Pick<Bridge, 'api'>, id: string) => bridge.api('POST', `/v1/mates/${id}/stop`)
 
@@ -190,12 +194,16 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
   const hearing = voice.hearing?.owner === aim ? voice.hearing : null
   const micError = voice.error?.owner === aim ? voice.error.message : null
   const [pending, setPending] = useState<{ n: number; before: string } | null>(null)
+  // Set where the line mounts or changes aim: from there on it counts its own.
+  const took = useRef({ aim, n: takenUpTo })
   const typed = useRef(text)
   typed.current = text
   useEffect(() => {
     const h = voice.heard
-    if (!h || h.owner !== aim || h.n <= tookHeard) return
-    tookHeard = h.n
+    if (took.current.aim !== aim) took.current = { aim, n: Math.max(took.current.n, takenUpTo) }
+    if (!h || h.owner !== aim || h.n <= took.current.n) return
+    took.current.n = h.n
+    takenUpTo = Math.max(takenUpTo, h.n)
     const before = typed.current
     toEnd.current = true
     setText(before.trim() ? `${before.trimEnd()} ${h.text}` : h.text)
