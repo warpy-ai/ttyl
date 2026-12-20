@@ -424,30 +424,35 @@ export function createDemoBridge(): Shell {
     raw.sort((a, b) => b[0] - a[0])
     return raw.map(([ago, kind, name, run, detail], i) => ({ seq: i + 1, at: t - ago * min, kind, mate_id: name ? who(name) : null, run, detail }))
   }
-  /** `GET /v1/crew/debug` under `?crew`: a run waiting on another, four queued (one offered to a mate first), two claims and a block, the log (with a lane clash) and today's counts. */
+  /** `GET /v1/crew/debug` under `?crew`: H8's five stages, five queued (one offered to a mate first), six claims and a block, the log (with a lane clash) and today's counts. */
   const crewBoardDemo = () => {
     const t = now()
     const who = (name: string) => mate(name)?.id ?? name
-    const stage = (name: string, role: string, run: string | null, to: { stage: string; when?: string }[]) => ({ stage: name, role, queued: 0, mates: [{ mate_id: who(role), label: role, busy: !!run, run }], to })
+    // H8's five stages, each staffed across agents: research (Claude) on pm, code (Codex) and perf on eng, inbox (Gemini, ACP) on review, release on qa.
+    const stage = (name: string, role: string, mate: string, run: string | null, to: { stage: string; when?: string }[]) => ({ stage: name, role, queued: 0, mates: [{ mate_id: who(mate), label: mate, busy: !!run, run }], to })
     return {
       crew: true,
       stages: [
-        stage('triage', 'research', null, [{ stage: 'implement' }]),
-        { ...stage('implement', 'code', 'r_73', [{ stage: 'review' }]), mates: [{ mate_id: who('code'), label: 'code', busy: true, run: 'r_73' }, { mate_id: who('perf'), label: 'perf', busy: true, run: 'r_74' }] },
-        stage('review', 'inbox', 'r_613', [{ stage: 'implement', when: 'changes asked' }, { stage: 'qa' }]),
-        stage('qa', 'release', 'r_604', [{ stage: 'end' }]),
+        stage('triage', 'pm', 'research', 'r_83', [{ stage: 'plan', when: 'it touches 2+ services' }, { stage: 'implement' }, { stage: 'end' }]),
+        stage('plan', 'pm', 'research', 'r_79', [{ stage: 'implement' }]),
+        { ...stage('implement', 'eng', 'code', 'r_73', [{ stage: 'review' }]), mates: [{ mate_id: who('code'), label: 'code', busy: true, run: 'r_73' }, { mate_id: who('perf'), label: 'perf', busy: true, run: 'r_74' }] },
+        stage('review', 'review', 'inbox', 'r_613', [{ stage: 'implement', when: 'changes asked' }, { stage: 'qa' }]),
+        stage('qa', 'qa', 'release', null, [{ stage: 'implement', when: 'checks fail' }, { stage: 'end' }]),
       ],
       queue: [
-        { stage: 'implement', role: 'code', kind: 'rework', run: 'r_77', run_tag: 'LIN-77', from: 'review', task: 'Rework: tidy the share sheet errors', enqueued_at: t - 4 * 60_000, prefer: who('code'), prefer_until: t + 6 * 60_000 },
-        { stage: 'review', role: 'inbox', kind: 'new', run: 'r_80', run_tag: 'LIN-80', from: 'code', task: 'Review #618 Rate limit /share', enqueued_at: t - 14 * 60_000 },
-        { stage: 'review', role: 'inbox', kind: 'new', run: 'r_81', run_tag: 'LIN-81', from: 'code', task: 'Review #620 Faster cold start', enqueued_at: t - 9 * 60_000 },
-        { stage: 'triage', role: 'research', kind: 'new', run: 'r_82', run_tag: 'LIN-82', from: 'router', task: 'Faster cold start on battery', enqueued_at: t - 2 * 60_000 },
+        { stage: 'implement', role: 'eng', kind: 'rework', run: 'r_77', run_tag: 'LIN-77', from: 'review', task: 'Rework: tidy the share sheet errors', enqueued_at: t - 4 * 60_000, prefer: who('code'), prefer_until: t + 6 * 60_000 },
+        { stage: 'implement', role: 'eng', kind: 'new', run: 'r_80', run_tag: 'LIN-80', from: 'plan', task: 'Rate limit /share per token', enqueued_at: t - 14 * 60_000 },
+        { stage: 'implement', role: 'eng', kind: 'new', run: 'r_81', run_tag: 'LIN-81', from: 'triage', task: 'Faster cold start', enqueued_at: t - 9 * 60_000 },
+        { stage: 'triage', role: 'pm', kind: 'new', run: 'r_82', run_tag: 'LIN-82', from: 'router', task: 'Faster cold start on battery', enqueued_at: t - 2 * 60_000 },
+        { stage: 'qa', role: 'qa', kind: 'new', run: 'r_604', run_tag: '#604', from: 'review', task: 'Share sheet copy', enqueued_at: t - 6 * 60_000 },
       ],
       leases: [
         { stage: 'implement', run: 'r_73', run_tag: 'LIN-73', mate_id: who('code'), epoch: 3, lease_until: t + 221_000, task: 'Rate limit the share endpoint', claimed_at: t - 25 * 60_000 },
+        { stage: 'implement', run: 'r_51', run_tag: 'LIN-51', mate_id: who('code'), epoch: 1, lease_until: t + 240_000, task: 'Replay endpoint in ttyld', claimed_at: t - 41 * 60_000 },
         { stage: 'review', run: 'r_613', run_tag: '#613', mate_id: who('inbox'), epoch: 2, lease_until: t + 69_000, task: 'Share links: 3 s timeout', claimed_at: t - 125 * 60_000 },
         { stage: 'implement', run: 'r_74', run_tag: 'LIN-74', mate_id: who('perf'), epoch: 1, lease_until: t + 300_000, task: 'Link previews in the bar', claimed_at: t - 84 * 60_000 },
-        { stage: 'qa', run: 'r_604', run_tag: '#604', mate_id: who('release'), epoch: 1, lease_until: t + 120_000, task: 'Share sheet copy', claimed_at: t - 34 * 60_000 },
+        { stage: 'triage', run: 'r_83', run_tag: 'LIN-83', mate_id: who('research'), epoch: 1, lease_until: t + 180_000, task: 'Crash on wake from sleep', claimed_at: t - 6 * 60_000 },
+        { stage: 'plan', run: 'r_79', run_tag: 'LIN-79', mate_id: who('research'), epoch: 1, lease_until: t + 200_000, task: 'Spec: offline drafts', claimed_at: t - 18 * 60_000 },
       ],
       tasks: [
         { id: 'k_73', run: 'r_73', stage: 'implement', state: 'claimed', needs: [], task: 'Rate limit the share endpoint' },
