@@ -882,6 +882,7 @@ export function createDemoBridge(): Shell {
     setStatus(review, 'ask', 'waiting for your merge')
     if (facts && ago === 0) {
       setTimeout(() => {
+        if (merges.get(m.id) !== m) return
         Object.assign(m, facts)
         events.emit({ type: 'merge', merge: { ...m } })
       }, 1200)
@@ -941,11 +942,11 @@ export function createDemoBridge(): Shell {
       repo: REPO,
       emit: (ev) => events.emit(ev),
       dropMerge: (run) => {
-        // The card closes on screen too, as a declined one does, then goes.
+        // The card leaves the screen too. Anything still in flight for it (its facts, a merge click) sees it gone and stops.
         for (const [k, m] of [...merges]) {
           if (m.run !== run) continue
-          events.emit({ type: 'merge', merge: { ...m, state: 'declined', resolved_at: now() } })
           merges.delete(k)
+          events.emit({ type: 'merge_removed', id: k })
         }
       },
       askMerge: (number, run, summary, title) => {
@@ -2207,7 +2208,7 @@ export function createDemoBridge(): Shell {
       return { workspace: Number(rid), messages: story.chat(Number(rid)) } as T
     }
     if (story && inStory && sub === 'router' && parts[4] === 'asks' && method === 'POST') {
-      story.answer((body as { text: string }).text)
+      story.answer((body as { text: string }).text, parts[5])
       return { ok: true } as T
     }
     if (story && inStory && sub === 'crew' && parts[4] === 'map' && !parts[5] && method === 'GET') return story.map(Number(rid)) as T
@@ -2629,9 +2630,11 @@ export function createDemoBridge(): Shell {
         events.emit({ type: 'merge', merge: { ...m } })
         // The red one goes green a little later, and the set merges itself.
         setTimeout(() => {
+          if (merges.get(m.id) !== m) return
           for (const p of m.set ?? []) p.green = true
           events.emit({ type: 'merge', merge: { ...m } })
           setTimeout(() => {
+            if (merges.get(m.id) !== m) return
             m.waiting = false
             for (const p of m.set ?? []) p.state = 'merged'
             Object.assign(m, { state: 'merged', resolved_at: now() })
@@ -2644,6 +2647,7 @@ export function createDemoBridge(): Shell {
       m.state = 'merging'
       events.emit({ type: 'merge', merge: { ...m } })
       await new Promise((r) => setTimeout(r, 900))
+      if (merges.get(rid) !== m) fail('no such merge request')
       if (open.length && scope === 'green') {
         for (const p of open) if (p.green) p.state = 'merged'
         const left = open.filter((p) => p.state !== 'merged').map((p) => `${p.repo}#${p.number}`)

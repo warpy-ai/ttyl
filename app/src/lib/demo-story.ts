@@ -160,8 +160,9 @@ export function createDemoStory(h: StoryHooks) {
   }
 
   /** The owner answers the ask: the limiter lane goes on, opens its PR, and review scores it. */
-  function answer(text: string): RouterChatLine | null {
-    if (!asked || asked.state === 'answered') return null
+  function answer(text: string, askId?: string): RouterChatLine | null {
+    // An answer addressed to an earlier goal's ask must not release this one.
+    if (!asked || asked.state === 'answered' || (askId !== undefined && askId !== asked.id)) return null
     choice = text === 'Per IP' ? 'Per IP' : 'Per user'
     log('reply', 'eng', ASKER, `owner: ${text}`)
     log('status', 'eng', ASKER, `Working: ${choice === 'Per IP' ? 'keying the limit by IP' : 'keying the limit by user'}`)
@@ -231,7 +232,7 @@ export function createDemoStory(h: StoryHooks) {
 
   /** The merge the owner clicked: the log and the chat say so. */
   function merged(m: MergeView) {
-    if (m.run !== ASKER || m.state !== 'merged') return
+    if (!carded || m.run !== ASKER || m.state !== 'merged') return
     log('merge', 'review', ASKER, `merged ${ref}`)
     say({ role: 'router', text: `Merged ${ref}. Rate limit /share is live.`, kind: 'status', run: ASKER, run_tag: 'LIN-81', state: 'done' })
   }
