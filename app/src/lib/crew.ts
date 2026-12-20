@@ -1303,7 +1303,10 @@ export interface CrewFlow {
   from: string
   to: string
   run: string | null
+  /** The mate that sent it (none for a route). */
   mate: string | null
+  /** The mate that took it at `to` next, once one claimed it there. */
+  by: string | null
   at: number
 }
 
@@ -1327,23 +1330,38 @@ function stageOfMate(board: CrewBoard, mate: string | null): string | null {
 export function crewFlows(events: CrewEvent[], board: CrewBoard): CrewFlow[] {
   const rank = (s: string) => (s === END ? Infinity : board.stages.findIndex((x) => x.stage === s))
   const claimedAt = new Map<string, string>()
+  // Flows waiting for a mate to claim their run at the stage they went to, by `run>stage`.
+  const unclaimed = new Map<string, CrewFlow[]>()
   const out: CrewFlow[] = []
+  const push = (f: CrewFlow) => {
+    out.push(f)
+    if (f.run && f.to !== CAPTAIN) unclaimed.set(`${f.run}>${f.to}`, [...(unclaimed.get(`${f.run}>${f.to}`) ?? []), f])
+  }
   for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
     const from = () => (e.run && claimedAt.get(e.run)) || stageOfMate(board, e.mate_id)
     if (e.kind === 'claim') {
       const m = CLAIM.exec(e.detail)
-      if (m && e.run) claimedAt.set(e.run, m[1]!)
+      if (m && e.run) {
+        claimedAt.set(e.run, m[1]!)
+        for (const f of unclaimed.get(`${e.run}>${m[1]}`) ?? []) f.by = e.mate_id
+        unclaimed.delete(`${e.run}>${m[1]}`)
+      }
     } else if (e.kind === 'handoff' && !e.mate_id) {
       const m = ROUTED.exec(e.detail)
-      if (m) out.push({ kind: 'route', from: CAPTAIN, to: m[1]!, run: e.run, mate: null, at: e.at })
+      if (m) push({ kind: 'route', from: CAPTAIN, to: m[1]!, run: e.run, mate: null, by: null, at: e.at })
     } else if (e.kind === 'handoff') {
       const m = STAGE_OF_HANDOFF.exec(e.detail)
       const a = from()
-      if (m && a) out.push({ kind: rank(m[1]!) <= rank(a) ? 'bounce' : 'handoff', from: a, to: m[1]!, run: e.run, mate: e.mate_id, at: e.at })
+      if (m && a) push({ kind: rank(m[1]!) <= rank(a) ? 'bounce' : 'handoff', from: a, to: m[1]!, run: e.run, mate: e.mate_id, by: null, at: e.at })
     } else if (e.kind === 'claim_done' && e.run && e.mate_id && !NOT_A_RESULT.has(e.detail)) {
       const a = from()
-      if (a) out.push({ kind: 'result', from: a, to: CAPTAIN, run: e.run, mate: e.mate_id, at: e.at })
+      if (a) push({ kind: 'result', from: a, to: CAPTAIN, run: e.run, mate: e.mate_id, by: null, at: e.at })
     }
+  }
+  // A run still queued has no taker yet; a lease says who holds it now.
+  for (const [k, fs] of unclaimed) {
+    const l = board.leases?.find((x) => `${x.run}>${x.stage}` === k)
+    if (l) for (const f of fs) f.by = l.mate_id
   }
   return out
 }
@@ -1363,6 +1381,343 @@ export function liveLines(flows: CrewFlow[], ends: GraphEnds, now: number): Set<
   const live = new Set(flows.filter((f) => now - f.at < LIVE_MS).map((f) => `${f.kind}:${f.from}>${f.to}`))
   for (const s of ends.asks) live.add(`ask:${s}>${YOU}`)
   return live
+}
+
+/** The Graph tab's two drawings: the mates graph (H7), or the stages of the map (C2 before it). The pick is kept, and the drawer follows it. */
+export type GraphMode = 'mates' | 'stages'
+const GRAPH_KEY = 'ttyl.crew.graph'
+
+export function graphMode(): GraphMode {
+  try {
+    return localStorage.getItem(GRAPH_KEY) === 'stages' ? 'stages' : 'mates'
+  } catch {
+    return 'mates'
+  }
+}
+
+export function useGraphMode(): [GraphMode, (m: GraphMode) => void] {
+  const [mode, setMode] = useState(graphMode)
+  return [
+    mode,
+    (m) => {
+      setMode(m)
+      try {
+        localStorage.setItem(GRAPH_KEY, m)
+      } catch {
+        // No storage: the pick lasts until the view closes.
+      }
+    },
+  ]
+}
+
+// ---- Mates graph (H7, C1, C2): the Captain on the left, a lane per run to each mate on the right. ----
+
+/** A run as a person reads it: its tag from the board (`#613`), else its id. */
+export function runTag(board: CrewBoard | null, run: string): string {
+  return board?.leases?.find((l) => l.run === run)?.run_tag || board?.queue.find((q) => q.run === run)?.run_tag || run
+}
+
+/** A mate on the graph: the stage it works (the first that lists it), the runs it holds, and whether it waits on you. */
+export interface CrewMate {
+  id: string
+  stage: string
+  runs: string[]
+  state: 'busy' | 'idle' | 'asking'
+}
+
+/** The board's mates in map order, each once. */
+export function crewMates(board: CrewBoard, asking: string[]): CrewMate[] {
+  const out: CrewMate[] = []
+  for (const s of board.stages)
+    for (const m of s.mates) {
+      if (out.some((x) => x.id === m.mate_id)) continue
+      const runs = [...new Set(board.stages.flatMap((st) => st.mates.filter((x) => x.mate_id === m.mate_id).flatMap((x) => stageMateRuns(st, x, board.leases))))]
+      out.push({ id: m.mate_id, stage: s.stage, runs: runs.map((r) => runTag(board, r)), state: asking.includes(m.mate_id) ? 'asking' : runs.length > 0 ? 'busy' : 'idle' })
+    }
+  return out
+}
+
+/** A line of the mates graph: a run between the Captain and a mate, a handoff or bounce between two mates, the Captain's line to you and to Done. */
+export interface CrewLane {
+  kind: EdgeKind
+  /** `CAPTAIN`, a mate id; `to` may also be `YOU` or `END`. */
+  from: string
+  to: string
+  run: string | null
+  /** When something last moved along it (ms); 0 for a line that stands. */
+  at: number
+  live: boolean
+}
+
+/** How long a finished run's lanes stay on the graph. */
+export const LANE_MS = 60 * 60_000
+/** The most lanes a mate draws from the Captain: the newest. */
+const MATE_LANES = 4
+
+/** The flows the graph shows: those of runs still open, and anything that moved in the last `LANE_MS`. */
+function shownFlows(board: CrewBoard, flows: CrewFlow[], now: number): CrewFlow[] {
+  const open = new Set([...(board.leases ?? []).map((l) => l.run), ...board.queue.map((q) => q.run)])
+  return flows.filter((f) => (f.run && open.has(f.run)) || now - f.at < LANE_MS)
+}
+
+/**
+ * The mates graph's lines (C2: every line is a run moving between the
+ * Captain and a mate): one from the Captain to the mate holding each open
+ * run (a queued run goes to the mate it is offered to, or its stage's only
+ * mate), one back for each result returned lately (the newest few per
+ * mate), one per pair of mates a run was handed or bounced between, the
+ * Captain's line to you (pulsing while a mate waits on you) and, with
+ * `done`, to Done. A run's line pulses while something moved on it in the
+ * last `LIVE_MS`. A flow whose taker is unknown is left out, not guessed.
+ */
+export function crewLanes(board: CrewBoard, flows: CrewFlow[], mates: CrewMate[], asking: string[], now: number, done = true): CrewLane[] {
+  const ids = new Set(mates.map((m) => m.id))
+  const only = (stage: string) => {
+    const s = board.stages.find((x) => x.stage === stage)
+    return s?.mates.length === 1 ? s.mates[0]!.mate_id : null
+  }
+  const moved = (run: string) => Math.max(0, ...flows.filter((f) => f.run === run).map((f) => f.at))
+  const lanes = new Map<string, CrewLane>()
+  const put = (kind: EdgeKind, from: string, to: string, run: string | null, at: number) => {
+    const k = `${kind}:${from}>${to}:${run ?? ''}`
+    if ((lanes.get(k)?.at ?? -1) < at) lanes.set(k, { kind, from, to, run, at, live: now - at < LIVE_MS })
+  }
+  for (const l of board.leases ?? []) if (ids.has(l.mate_id)) put('route', CAPTAIN, l.mate_id, l.run, Math.max(l.claimed_at ?? 0, moved(l.run)))
+  for (const s of board.stages)
+    for (const m of s.mates) if (m.busy && m.run && ids.has(m.mate_id) && !(board.leases ?? []).some((l) => l.run === m.run)) put('route', CAPTAIN, m.mate_id, m.run, moved(m.run))
+  for (const q of board.queue) {
+    if ((board.leases ?? []).some((l) => l.run === q.run) || board.stages.some((s) => s.mates.some((m) => m.busy && m.run === q.run))) continue
+    const to = (q.prefer && ids.has(q.prefer) ? q.prefer : null) ?? only(q.stage)
+    if (to && ids.has(to)) put('route', CAPTAIN, to, q.run, Math.max(q.enqueued_at, moved(q.run)))
+  }
+  for (const f of shownFlows(board, flows, now)) {
+    if (f.kind === 'result') {
+      if (f.mate && ids.has(f.mate)) put('result', f.mate, CAPTAIN, f.run, f.at)
+    } else if (f.kind === 'handoff' || f.kind === 'bounce') {
+      const to = f.by ?? only(f.to)
+      if (f.mate && to && f.mate !== to && ids.has(f.mate) && ids.has(to)) put(f.kind, f.mate, to, null, f.at)
+    }
+  }
+  const all = [...lanes.values()]
+  const side = (l: CrewLane) => (l.from === CAPTAIN ? l.to : l.to === CAPTAIN ? l.from : null)
+  const out: CrewLane[] = []
+  const first = new Set(board.stages[0]?.mates.map((m) => m.mate_id) ?? [])
+  for (const m of mates) {
+    const mine = all.filter((l) => side(l) === m.id).sort((a, b) => b.at - a.at).slice(0, MATE_LANES)
+    out.push(...mine.sort((a, b) => (a.kind === b.kind ? a.at - b.at : a.kind === 'route' ? -1 : 1)))
+    // The Captain queues new runs at the first stage: its mates keep a line even with nothing open.
+    if (mine.length === 0 && first.has(m.id)) out.push({ kind: 'route', from: CAPTAIN, to: m.id, run: null, at: 0, live: false })
+  }
+  out.push(...all.filter((l) => side(l) === null).sort((a, b) => a.at - b.at))
+  out.unshift({ kind: 'ask', from: CAPTAIN, to: YOU, run: null, at: 0, live: asking.some((m) => ids.has(m)) })
+  if (done) out.push({ kind: 'result', from: CAPTAIN, to: END, run: null, at: 0, live: false })
+  return out
+}
+
+/** The pill between the mates: handoffs and bounces among the shown flows. */
+export function crewMoves(board: CrewBoard, flows: CrewFlow[], now: number): { handoffs: number; bounces: number } {
+  const shown = shownFlows(board, flows, now)
+  return { handoffs: shown.filter((f) => f.kind === 'handoff').length, bounces: shown.filter((f) => f.kind === 'bounce').length }
+}
+
+export interface FlowNode {
+  id: string
+  kind: 'captain' | 'you' | 'done' | 'mate'
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface FlowLine extends CrewLane {
+  key: string
+  /** SVG path, drawn from the Captain (or the sending mate) out. */
+  d: string
+  /** The work goes back along the path: a result to the Captain. */
+  rev: boolean
+}
+
+export interface FlowLayout {
+  /** H7's left-to-right flow; false is C1's narrow column, the Captain on top. */
+  wide: boolean
+  width: number
+  height: number
+  nodes: FlowNode[]
+  lines: FlowLine[]
+  /** Where lines meet a node. */
+  ports: { x: number; y: number; captain: boolean }[]
+  /** The tie round the Captain's bundle. */
+  tie: { x: number; y: number; w: number; h: number } | null
+  /** Where the runs pill sits: centred on `x` when wide, from `x` when narrow. */
+  runs: { x: number; y: number }
+  /** Where the handoffs pill sits, centred on `x`; null when there is no room or nothing moved. */
+  moves: { x: number; y: number } | null
+}
+
+/** Below this width the graph is C1's column: the Captain on top, the bundle down its left. */
+export const FLOW_WIDE = 600
+const FPAD = 8
+const STEP = 8
+const CORNER = 8
+
+/** A path out along `y0`, down or up at `x`, and on along `y1` to `x1`, its corners rounded. */
+function elbow(x0: number, y0: number, x: number, y1: number, x1: number): string {
+  const dy = y1 - y0
+  if (Math.abs(dy) < 1) return `M${r(x0)},${r(y0)} H${r(x1)}`
+  const c = Math.min(CORNER, Math.abs(dy) / 2, Math.abs(x - x0), Math.abs(x1 - x))
+  const s = Math.sign(dy)
+  const sx = Math.sign(x - x0) || 1
+  const ex = Math.sign(x1 - x) || 1
+  return `M${r(x0)},${r(y0)} H${r(x - sx * c)} Q${r(x)},${r(y0)} ${r(x)},${r(y0 + s * c)} V${r(y1 - s * c)} Q${r(x)},${r(y1)} ${r(x + ex * c)},${r(y1)} H${r(x1)}`
+}
+
+/** A path down from `y0` at `x`, then right along `y1` to `x1` (C1's bundle). */
+function drop(x: number, y0: number, y1: number, x1: number): string {
+  const c = Math.min(CORNER, Math.abs(y1 - y0), x1 - x)
+  return `M${r(x)},${r(y0)} V${r(y1 - c)} Q${r(x)},${r(y1)} ${r(x + c)},${r(y1)} H${r(x1)}`
+}
+
+/** `n` ports `STEP` apart, centred on `mid`. */
+const spread = (mid: number, n: number, i: number) => mid + (i - (n - 1) / 2) * STEP
+
+/**
+ * Lays the mates graph out for `width`, so its text stays at its own size:
+ * wide, the Captain on the left, You and Done in the middle and the mates
+ * in a column on the right, each lane of the Captain's bundle turning off
+ * to its node without crossing the others; narrow, C1's column with the
+ * bundle down the Captain's left. Lanes between mates go round the right.
+ */
+export function layoutFlow(mates: CrewMate[], lanes: CrewLane[], width: number, opts: { moves?: boolean } = {}): FlowLayout {
+  const w = Math.max(280, Math.floor(width))
+  const wide = w >= FLOW_WIDE
+  const done = lanes.some((l) => l.to === END)
+  const index = new Map(mates.map((m, i) => [m.id, i]))
+  const other = (l: CrewLane) => (l.from === CAPTAIN ? l.to : l.from)
+  const rank = (id: string) => (id === YOU ? -1 : id === END ? mates.length : (index.get(id) ?? mates.length))
+  const known = (id: string) => id === YOU || (id === END && done) || index.has(id)
+  const side = lanes.filter((l) => (l.from === CAPTAIN || l.to === CAPTAIN) && known(other(l))).sort((a, b) => rank(other(a)) - rank(other(b)))
+  const back = lanes.filter((l) => l.from !== CAPTAIN && l.to !== CAPTAIN && index.has(l.from) && index.has(l.to))
+  const nodes: FlowNode[] = []
+  const at = new Map<string, FlowNode>()
+  const add = (n: FlowNode) => (nodes.push(n), at.set(n.id, n))
+  const lines: FlowLine[] = []
+  const ports: FlowLayout['ports'] = []
+  const line = (l: CrewLane, d: string) => lines.push({ ...l, key: `${lines.length}:${l.kind}:${l.from}>${l.to}:${l.run ?? ''}`, d, rev: l.to === CAPTAIN })
+  // Each node's ports on one edge: how many lanes meet it there, and which is next.
+  const edgePorts = (ls: CrewLane[], end: (l: CrewLane) => string[]) => {
+    const count = new Map<string, number>()
+    for (const l of ls) for (const id of end(l)) count.set(id, (count.get(id) ?? 0) + 1)
+    const next = new Map<string, number>()
+    return (id: string) => {
+      const i = next.get(id) ?? 0
+      next.set(id, i + 1)
+      const n = at.get(id)!
+      return spread(n.y + n.h / 2, count.get(id)!, i)
+    }
+  }
+
+  if (wide) {
+    const nodeW = Math.max(140, Math.min(210, Math.round(w * 0.21)))
+    const right = Math.max(24, 14 + 12 * back.length)
+    const mateX = w - right - nodeW
+    const split = opts.moves && mates.length > 1 ? Math.ceil(mates.length / 2) - 1 : -1
+    let y = FPAD
+    mates.forEach((m, i) => {
+      add({ id: m.id, kind: 'mate', x: mateX, y, w: nodeW, h: 46 })
+      y += 70 + (i === split ? 36 : 0)
+    })
+    const span = (side.length - 1) * STEP
+    const capH = Math.max(112, span + 44)
+    const height = Math.max(mates.length ? y - 24 + FPAD : 0, span + 2 * (46 + 44) + 2 * FPAD, capH + 2 * FPAD)
+    const cy = height / 2
+    add({ id: CAPTAIN, kind: 'captain', x: 0, y: Math.round(cy - capH / 2), w: nodeW, h: capH })
+    const capR = nodeW
+    const midW = Math.min(nodeW, Math.max(120, mateX - capR - 120))
+    const gapL = Math.max(40, Math.round((mateX - capR - midW) * 0.4))
+    const midX = capR + gapL
+    add({ id: YOU, kind: 'you', x: midX, y: FPAD, w: midW, h: 46 })
+    if (done) add({ id: END, kind: 'done', x: midX, y: height - FPAD - 46, w: midW, h: 46 })
+    const left = edgePorts(side, (l) => [other(l)])
+    const top = cy - span / 2
+    const ys = side.map((l, i) => [top + i * STEP, left(other(l))] as const)
+    const up = side.filter((_, i) => ys[i]![1] < ys[i]![0] - 0.5)
+    const down = side.filter((_, i) => ys[i]![1] > ys[i]![0] + 0.5 && rank(other(side[i]!)) < mates.length)
+    const regionL = midX + midW + 10
+    const step = Math.min(10, Math.max(2, (mateX - 24 - regionL) / Math.max(1, Math.max(up.length, down.length) - 1)))
+    side.forEach((l, i) => {
+      const [y0, y1] = ys[i]!
+      const n = at.get(other(l))!
+      const turn = n.kind === 'mate' ? (up.includes(l) ? regionL + up.indexOf(l) * step : regionL + (down.length - 1 - down.indexOf(l)) * step) : capR + gapL / 2
+      line(l, elbow(capR, y0, turn, y1, n.x))
+      ports.push({ x: capR, y: y0, captain: true }, { x: n.x, y: y1, captain: false })
+    })
+    // Lanes between mates go round the right, the shortest innermost.
+    const rightPort = edgePorts(back, (l) => [l.from, l.to])
+    const byLength = [...back].sort((a, b) => Math.abs(index.get(a.to)! - index.get(a.from)!) - Math.abs(index.get(b.to)! - index.get(b.from)!))
+    const mateR = mateX + nodeW
+    for (const l of back) {
+      const x = mateR + 14 + byLength.indexOf(l) * 12
+      const ya = rightPort(l.from)
+      const yb = rightPort(l.to)
+      line(l, elbow(mateR, ya, x, yb, mateR))
+      ports.push({ x: mateR, y: ya, captain: false }, { x: mateR, y: yb, captain: false })
+    }
+    const tieX = midX + midW / 2
+    const gap = split >= 0 ? at.get(mates[split]!.id)! : null
+    return {
+      wide,
+      width: w,
+      height,
+      nodes,
+      lines,
+      ports,
+      tie: side.length > 1 ? { x: tieX - 4, y: top - 8, w: 8, h: span + 16 } : null,
+      runs: { x: tieX, y: top - 34 },
+      moves: gap ? { x: mateX + nodeW / 2 + 15, y: gap.y + gap.h + 19 } : null,
+    }
+  }
+
+  // Narrow (C1): the Captain on top left, one column of You, the mates and Done.
+  const right = Math.max(16, 8 + 6 * back.length)
+  const colW = Math.max(120, Math.min(210, Math.round((w - right) * 0.42)))
+  const colX = w - right - colW
+  const capW = Math.max(110, Math.min(170, colX - 30))
+  add({ id: CAPTAIN, kind: 'captain', x: 0, y: 0, w: capW, h: 46 })
+  const col = [YOU, ...mates.map((m) => m.id), ...(done ? [END] : [])]
+  col.forEach((id, i) => add({ id, kind: id === YOU ? 'you' : id === END ? 'done' : 'mate', x: colX, y: 6 + i * 54, w: colW, h: 34 }))
+  const height = 6 + col.length * 54 - 20 + 4
+  const left = edgePorts(side, (l) => [other(l)])
+  const bundle = side.filter((l) => other(l) !== YOU)
+  // The bottom target leaves the Captain leftmost, so the lanes nest.
+  const fan = [...bundle].reverse()
+  for (const l of side) {
+    const n = at.get(other(l))!
+    const y1 = left(other(l))
+    if (n.id === YOU) line(l, `M${capW},${r(y1)} H${r(n.x)}`)
+    else line(l, drop(20 + fan.indexOf(l) * 7, 46, y1, n.x))
+    ports.push({ x: n.x, y: y1, captain: false })
+  }
+  const rightPort = edgePorts(back, (l) => [l.from, l.to])
+  const colR = colX + colW
+  back.forEach((l, k) => {
+    const x = colR + 6 + k * 6
+    const ya = rightPort(l.from)
+    const yb = rightPort(l.to)
+    line(l, elbow(colR, ya, x, yb, colR))
+    ports.push({ x: colR, y: ya, captain: false }, { x: colR, y: yb, captain: false })
+  })
+  const fanW = Math.max(0, bundle.length - 1) * 7
+  return {
+    wide,
+    width: w,
+    height,
+    nodes,
+    lines,
+    ports,
+    tie: bundle.length > 1 && height > 120 ? { x: 14, y: 96, w: fanW + 12, h: 8 } : null,
+    runs: { x: 20 + fanW + 16, y: 90 },
+    moves: null,
+  }
 }
 
 // ---- Runs strip (H4): each open run, two minutes a cell. ----

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { FULL_GRAPH, axisTicks, laneTotals, laneClashes, packRows, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, firstMatch, stepBranch, runJourney, type RunStep, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage, type CrewBoard, CAPTAIN, YOU, STRIP_CELLS, crewFlows, graphEnds, liveLines, runStrip } from './crew.ts'
+import { FULL_GRAPH, axisTicks, laneTotals, laneClashes, packRows, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, firstMatch, stepBranch, runJourney, type RunStep, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage, type CrewBoard, CAPTAIN, YOU, STRIP_CELLS, crewFlows, graphEnds, liveLines, runStrip, crewMates, crewLanes, crewMoves, layoutFlow, END, type FlowLayout, type CrewLane } from './crew.ts'
 
 const ev = (seq: number, kind = 'handoff', mate_id: string | null = 'c_1'): CrewEvent => ({ seq, at: seq * 1000, kind, mate_id, run: null, detail: `d${seq}` })
 
@@ -628,4 +628,144 @@ test('runStrip: open runs, claimed first, two minutes a cell from their start, w
   expect([cells[0]!.shade, cells[8]!.shade, cells[16]!.shade]).toEqual([0, 1, 0])
   // A queued run the log doesn't know yet waits from when it was queued.
   expect(rows[1]!.cells.slice(0, 3).map((c) => c.state)).toEqual(['wait', 'wait', 'wait'])
+})
+
+// ---- H7 / C1: the mates graph ----
+
+/** Two eng mates on implement, one holding LIN-9's rework offer; a review bounce and a result in the log. */
+const mateMap = (): CrewBoard => ({
+  ...flowMap(),
+  stages: [
+    flowMap().stages[0]!,
+    { ...flowMap().stages[1]!, mates: [{ mate_id: 'eng', label: 'eng', busy: true, run: 'r_c' }, { mate_id: 'eng2', label: 'eng-2', busy: false, run: null }] },
+    flowMap().stages[2]!,
+  ],
+  queue: [{ stage: 'implement', role: 'eng', kind: 'rework', run: 'r_b', run_tag: 'LIN-9', from: 'review', task: 'fix', enqueued_at: 0, prefer: 'eng2' }],
+  leases: [
+    { stage: 'review', run: 'r_a', run_tag: '#613', mate_id: 'rev', claimed_at: 21 * 60_000 },
+    { stage: 'implement', run: 'r_c', run_tag: 'LIN-7', mate_id: 'eng', claimed_at: 2 * 60_000 },
+  ],
+})
+const mateEvents = [
+  fe(1, 0, 'handoff', null, 'r_a', 'router to stage triage, queued: a'),
+  fe(2, 1, 'claim', 'pm', 'r_a', 'took stage triage, epoch 1'),
+  fe(3, 5, 'handoff', 'pm', 'r_a', 'to stage implement, queued: a'),
+  fe(4, 6, 'claim', 'eng', 'r_a', 'took stage implement, epoch 1'),
+  fe(5, 20, 'handoff', 'eng', 'r_a', 'to stage review, queued: a'),
+  fe(6, 21, 'claim', 'rev', 'r_a', 'took stage review, epoch 1'),
+  fe(7, 25, 'handoff', 'rev', 'r_b', 'to stage implement, queued: changes'),
+  fe(8, 26, 'claim_done', 'rev', 'r_d', 'completed'),
+]
+
+test('crewFlows notes who took each run where it went: the claim after it, else the lease', () => {
+  const flows = crewFlows(mateEvents, mateMap())
+  expect(flows.map((f) => `${f.kind} ${f.run} ${f.mate ?? '-'}>${f.by ?? '?'}`)).toEqual([
+    'route r_a ->pm',
+    'handoff r_a pm>eng',
+    'handoff r_a eng>rev',
+    // LIN-9 waits in implement's queue: nobody took it yet.
+    'bounce r_b rev>?',
+    `result r_d rev>?`,
+  ])
+})
+
+test('crewMates lists each mate once in map order, with its stage, the runs it holds as tags, and whether it waits on you', () => {
+  expect(crewMates(mateMap(), ['eng2'])).toEqual([
+    { id: 'pm', stage: 'triage', runs: [], state: 'idle' },
+    { id: 'eng', stage: 'implement', runs: ['LIN-7'], state: 'busy' },
+    { id: 'eng2', stage: 'implement', runs: [], state: 'asking' },
+    { id: 'rev', stage: 'review', runs: ['#613'], state: 'busy' },
+  ])
+})
+
+test('crewLanes: a lane from the Captain to each open run\'s mate, results back, handoffs between mates, the Captain\'s lines to You and Done', () => {
+  const board = mateMap()
+  const mates = crewMates(board, [])
+  const now = 30 * 60_000
+  const lanes = crewLanes(board, crewFlows(mateEvents, board), mates, [], now)
+  const line = (l: CrewLane) => `${l.kind} ${l.from}>${l.to}${l.run ? ` ${l.run}` : ''}${l.live ? ' live' : ''}`
+  expect(lanes.map(line)).toEqual([
+    `ask ${CAPTAIN}>${YOU}`,
+    // pm holds nothing, but the Captain queues new runs at its stage.
+    `route ${CAPTAIN}>pm`,
+    `route ${CAPTAIN}>eng r_c`,
+    // LIN-9 waits for the mate it is offered to; it bounced five minutes ago, so its line is live.
+    `route ${CAPTAIN}>eng2 r_b live`,
+    `route ${CAPTAIN}>rev r_a live`,
+    `result rev>${CAPTAIN} r_d live`,
+    'handoff pm>eng',
+    'handoff eng>rev',
+    `result ${CAPTAIN}>${END}`,
+  ])
+  const kinds = (ls: CrewLane[]) => Object.fromEntries(['route', 'handoff', 'result', 'bounce', 'ask'].map((k) => [k, ls.filter((l) => l.kind === k).length]))
+  expect(kinds(lanes)).toEqual({ route: 4, handoff: 2, result: 2, bounce: 0, ask: 1 })
+  // The bounce's taker is unknown with two mates on implement: left out of the lanes, counted on the pill.
+  expect(crewMoves(board, crewFlows(mateEvents, board), now)).toEqual({ handoffs: 2, bounces: 1 })
+  // Someone waiting on you lights the Captain's line to You; no Done line when the map has no end.
+  const asked = crewLanes(board, [], mates, ['eng2'], now, false)
+  expect(asked[0]).toMatchObject({ kind: 'ask', live: true })
+  expect(asked.some((l) => l.to === END)).toBe(false)
+})
+
+/** Whether two boxes overlap. */
+const overlap = (a: { x: number; y: number; w: number; h: number }, b: typeof a) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+
+function checkFlow(g: FlowLayout, width: number) {
+  for (const [i, a] of g.nodes.entries()) {
+    expect(a.x).toBeGreaterThanOrEqual(0)
+    expect(a.x + a.w).toBeLessThanOrEqual(width)
+    expect(a.y + a.h).toBeLessThanOrEqual(g.height)
+    for (const b of g.nodes.slice(i + 1)) expect(overlap(a, b)).toBe(false)
+  }
+}
+
+test('layoutFlow, wide (H7): the Captain left, You and Done in the middle, the mates in a column on the right, nothing overlapping', () => {
+  const board = mateMap()
+  const mates = crewMates(board, [])
+  const lanes = crewLanes(board, crewFlows(mateEvents, board), mates, [], 30 * 60_000)
+  const g = layoutFlow(mates, lanes, 1000, { moves: true })
+  expect(g.wide).toBe(true)
+  expect(g.width).toBe(1000)
+  checkFlow(g, 1000)
+  const at = new Map(g.nodes.map((n) => [n.id, n]))
+  const cap = at.get(CAPTAIN)!
+  const you = at.get(YOU)!
+  const done = at.get(END)!
+  expect(g.nodes.filter((n) => n.kind === 'mate').map((n) => n.id)).toEqual(['pm', 'eng', 'eng2', 'rev'])
+  // Left to right: the Captain, then You over Done, then the mates top to bottom.
+  expect(cap.x + cap.w).toBeLessThan(you.x)
+  expect(you.x).toBe(done.x)
+  expect(you.y).toBeLessThan(done.y)
+  const col = g.nodes.filter((n) => n.kind === 'mate')
+  for (const m of col) expect(m.x).toBeGreaterThan(you.x + you.w)
+  for (const [i, m] of col.slice(1).entries()) expect(m.y).toBeGreaterThan(col[i]!.y)
+  // Every Captain lane leaves its right side; handoffs leave and land on the mates' right side.
+  for (const l of g.lines.filter((x) => x.from === CAPTAIN || x.to === CAPTAIN)) expect(l.d).toStartWith(`M${cap.x + cap.w},`)
+  const mateR = col[0]!.x + col[0]!.w
+  for (const l of g.lines.filter((x) => x.kind === 'handoff')) {
+    expect(l.d).toStartWith(`M${mateR},`)
+    expect(l.d).toEndWith(`H${mateR}`)
+  }
+  // A result runs back to the Captain; the pill between the mates sits in the gap under the second.
+  expect(g.lines.find((l) => l.kind === 'result' && l.to === CAPTAIN)!.rev).toBe(true)
+  expect(g.moves!.y).toBeGreaterThan(at.get('eng')!.y + at.get('eng')!.h)
+  expect(g.moves!.y + 22).toBeLessThan(at.get('eng2')!.y)
+})
+
+test('layoutFlow, narrow (C1): one column of You, the mates and Done right of the Captain, at the drawer\'s width', () => {
+  const board = mateMap()
+  const mates = crewMates(board, [])
+  const lanes = crewLanes(board, crewFlows(mateEvents, board), mates, [], 30 * 60_000)
+  const g = layoutFlow(mates, lanes, 376)
+  expect(g.wide).toBe(false)
+  checkFlow(g, 376)
+  expect(g.nodes.map((n) => n.id)).toEqual([CAPTAIN, YOU, 'pm', 'eng', 'eng2', 'rev', END])
+  const col = g.nodes.slice(1)
+  for (const n of col) expect(n.x).toBe(col[0]!.x)
+  // The Captain's line to You is straight; the rest drop down its left and turn into their node.
+  expect(g.lines.find((l) => l.to === YOU)!.d).not.toContain('V')
+  for (const l of g.lines.filter((x) => x.from === CAPTAIN && x.to !== YOU)) expect(l.d).toStartWith('M')
+  // Laid out for the width it gets, never shrunk: a wider drawer gives a wider column.
+  const wider = layoutFlow(mates, lanes, 520)
+  expect(wider.nodes[1]!.w).toBeGreaterThan(col[0]!.w)
 })
