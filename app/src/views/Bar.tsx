@@ -1359,7 +1359,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     }
   }
 
-  /** `spoken` marks a voice transcript, so replies to it can talk back. */
+  /** `spoken` marks a voice transcript. */
   /** `steer` hands it to a mate mid-turn instead of queueing it (⌥⏎). */
   /** `background` (Mod+Enter) opens nothing: the mate works unseen and the bar
    * is free for the next thing. */
@@ -1430,7 +1430,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       )
       if (res.created.length || made) setNewModel(null)
       if (made) setNewHost('')
-      if (spoken) void bridge.speechExpect(res.deliveries.map((d) => d.msg_id)).catch(() => {})
       const names = res.deliveries.map((d) => {
         const c = open.find((x) => x.id === d.mate_id) ?? (made?.id === d.mate_id ? made : undefined)
         return c ? label(c) : req.new_name ? t('new: {name}', { name: req.new_name }) : t('new mate')

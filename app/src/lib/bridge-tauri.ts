@@ -135,7 +135,7 @@ export function createTauriBridge(): Shell {
     speechRead: (mateId, text, speak) => invoke('speech_read', { mateId, text, speak: speak ?? null }),
     speechPreview: (voice, text) => invoke('speech_preview', { voice, text }),
     speechStop: () => invoke('speech_stop'),
-    speechExpect: (msgIds) => invoke('speech_expect', { msgIds }),
+    speechSetCall: (mateIds) => invoke('speech_set_call', { mateIds }),
     speechKeys: () => invoke('speech_keys'),
     speechSetKey: (provider, key) => invoke('speech_set_key', { provider, key }),
     onSpeech: (cb) => sub<SpeechEvent>('ttyl://speech', cb),

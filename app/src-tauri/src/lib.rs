@@ -129,7 +129,7 @@ pub fn run() {
             speech::speech_read,
             speech::speech_preview,
             speech::speech_stop,
-            speech::speech_expect,
+            speech::speech_set_call,
             speech::speech_keys,
             speech::speech_set_key,
             alerts::alert_prefs,

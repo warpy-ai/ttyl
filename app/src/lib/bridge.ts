@@ -218,8 +218,8 @@ export interface Shell {
   speechRead(mateId: string, text: string, speak?: string): Promise<void>
   speechPreview(voice: string | null, text: string): Promise<void>
   speechStop(): Promise<void>
-  /** Marks messages the owner said out loud, so replies can talk back. */
-  speechExpect(msgIds: string[]): Promise<void>
+  /** The mates of the call on screen, or `[]` once it closes, for "In a call". */
+  speechSetCall(mateIds: string[]): Promise<void>
   /** Which cloud providers have a key in the Keychain. */
   speechKeys(): Promise<Record<'openai' | 'elevenlabs', boolean>>
   /** Saves a provider key to the Keychain; an empty key removes it. */

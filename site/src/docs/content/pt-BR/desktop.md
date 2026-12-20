@@ -72,7 +72,7 @@ Workspaces…  Daily do time
 Skills…  Rotinas…  Perfis…  Apps…  Celular…
 Reabrir ›                    parças arquivados nos últimos 30 dias
 Voz: Desligado ›             Desligado · Segurar para falar (⌃⌥Space) · Microfone aberto ⌥⌘V
-Ler respostas em voz alta ›  Desligado · Quando eu falar · Curto · Toda resposta · Parar de falar
+Ler respostas em voz alta ›  Nunca · Numa chamada · Sempre · Parar de falar
 Vozes e notificações…
 Configuração…  Sobre o ttyl
 Sair do ttyl                 ⌘Q

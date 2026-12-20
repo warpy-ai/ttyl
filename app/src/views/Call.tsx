@@ -71,6 +71,13 @@ export function Call({ bridge, mates, workspace, name, mode = 'call', style }: P
   const roster = useRef(mates)
   roster.current = mates
 
+  // "Speak replies: In a call" reads aloud the replies of this call's mates while it is open.
+  const ids = mates.map((c) => c.id).join(',')
+  useEffect(() => {
+    void bridge.speechSetCall(ids ? ids.split(',') : []).catch(() => {})
+    return () => void bridge.speechSetCall([]).catch(() => {})
+  }, [bridge, ids])
+
   // Joining turns the mic on. Leaving puts back the mode from before, only
   // if joining turned the mic on and once that has landed: a mic you muted
   // in the call stays off.
