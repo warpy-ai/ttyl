@@ -34,7 +34,9 @@ export type StoryHooks = {
   repo: string
   emit(ev: { type: 'router_chat'; workspace: number; message: RouterChatLine }): void
   /** Open the merge card the owner sees, for `run`. */
-  askMerge(number: number, run: string, summary: string): void
+  askMerge(number: number, run: string, summary: string, title: string): void
+  /** Take the merge card for `run` away: a new goal starts over. */
+  dropMerge(run: string): void
   /** Wait `ms`, as a timer the story can cancel when a new goal starts. */
   later(fn: () => void, ms: number): ReturnType<typeof setTimeout>
 }
@@ -54,6 +56,8 @@ export function createDemoStory(h: StoryHooks) {
   let timers: ReturnType<typeof setTimeout>[] = []
   let asked: RouterChatLine | null = null
   let released: (() => void) | null = null
+  let choice = 'Per user'
+  let carded = false
 
   const id = (m: string) => h.mateId(m) ?? m
   const ref = `${h.repo}#${PR}`
@@ -82,7 +86,12 @@ export function createDemoStory(h: StoryHooks) {
     leases = leases.filter((x) => !(x.run === run && x.stage === stage))
   }
 
+  // `seq` is never reset: the Crew tab polls with a cursor, and a log that
+  // restarted at 1 would sit behind it and hide every lane of the new run.
   function reset() {
+    if (carded) h.dropMerge(ASKER)
+    carded = false
+    choice = 'Per user'
     for (const t of timers) clearTimeout(t)
     timers = []
     events = []
@@ -94,7 +103,6 @@ export function createDemoStory(h: StoryHooks) {
     scores = []
     asked = null
     released = null
-    seq = 0
   }
 
   /** The owner says a goal: the story plays from here. Returns the lines to show now. */
@@ -138,7 +146,7 @@ export function createDemoStory(h: StoryHooks) {
         role: 'router',
         text: 'Should /share limit per IP or per user?',
         kind: 'ask',
-        id: 'story-ask',
+        id: `story-ask-${++n}`,
         from_label: LANES[0]!.mate,
         mate_id: id(a.mate),
         options: ['Per IP', 'Per user'],
@@ -154,8 +162,9 @@ export function createDemoStory(h: StoryHooks) {
   /** The owner answers the ask: the limiter lane goes on, opens its PR, and review scores it. */
   function answer(text: string): RouterChatLine | null {
     if (!asked || asked.state === 'answered') return null
+    choice = text === 'Per IP' ? 'Per IP' : 'Per user'
     log('reply', 'eng', ASKER, `owner: ${text}`)
-    log('status', 'eng', ASKER, `Working: ${text === 'Per user' ? 'keying the limit by user' : 'keying the limit by IP'}`)
+    log('status', 'eng', ASKER, `Working: ${choice === 'Per IP' ? 'keying the limit by IP' : 'keying the limit by user'}`)
     change(asked, { state: 'answered', answer: text })
     const go = released
     released = null
@@ -165,6 +174,7 @@ export function createDemoStory(h: StoryHooks) {
 
   function finish(task: RouterChatLine) {
     const a = LANES[0]!
+    const by = choice === 'Per IP' ? 'IP' : 'user'
     at(3500, () => {
       log('pr', a.mate, a.run, `${ref} opened`)
       log('ci', a.mate, a.run, `${ref} running`)
@@ -203,7 +213,7 @@ export function createDemoStory(h: StoryHooks) {
           ],
         },
         stages: [
-          { stage: 'implement', rubric: 'implement', score: 0.84, passing: 0.7, pass: true, criteria: [crit('plan', 'Followed the owner’s answer', 'Limits per user, as answered', 0.9), crit('tests', 'Ran its tests', '9 passed', 0.78)] },
+          { stage: 'implement', rubric: 'implement', score: 0.84, passing: 0.7, pass: true, criteria: [crit('plan', 'Followed the owner’s answer', `Limits per ${by}, as answered`, 0.9), crit('tests', 'Ran its tests', '9 passed', 0.78)] },
           { stage: 'review', rubric: 'review', score: 0.9, passing: 0.7, pass: true, criteria: [crit('read', 'Read the whole diff', 'Every file opened', 0.9), crit('notes', 'Findings are specific', 'Two nits, both with a line', 0.9)] },
         ],
       }
@@ -214,7 +224,8 @@ export function createDemoStory(h: StoryHooks) {
       log('status', 'review', a.run, `Done: Review ${ref}`)
       change(task, { state: 'done', since: at0 })
       say({ role: 'router', text: `Rate limit /share is ready to merge: scored 0.86, passing is 0.70.`, kind: 'status', run: a.run, run_tag: a.tag, state: 'scored' })
-      h.askMerge(PR, a.run, 'Limits /share to 30 requests a minute per user and sends Retry-After. Docs and tests ride the same branch. CI green.')
+      carded = true
+      h.askMerge(PR, a.run, `Limits /share to 30 requests a minute per ${by} and sends Retry-After. Docs and tests ride the same branch. CI green.`, 'Rate limit /share')
     })
   }
 
@@ -257,7 +268,7 @@ export function createDemoStory(h: StoryHooks) {
     merged,
     map,
     board,
-    chat: () => [...lines],
+    chat: (workspace: number = h.workspace) => (workspace === h.workspace ? [...lines] : []),
     /** `GET /v1/crew/debug`: the board and the newest `tail` events. */
     debug: (tail: number) => ({ ...board(), events: events.slice(-tail), last_seq: seq }),
     /** `GET /v1/crew/events`: what came after `after`. */
@@ -266,8 +277,11 @@ export function createDemoStory(h: StoryHooks) {
       const page = rest.slice(0, limit)
       return { events: page, cursor: page.length ? page[page.length - 1]!.seq : after, more: rest.length > page.length }
     },
-    score: () => scored,
-    scores: () => scores,
+    /** The run's score, or null for a run this story never played. */
+    score: (run: string) => (scored && scored.run === run ? scored : null),
+    scores: (workspace: number) => (workspace === h.workspace ? scores : []),
+    /** Whether `GET .../workspaces/{n}/...` is the workspace the story plays in. */
+    owns: (workspace: number) => workspace === h.workspace,
     reset,
   }
 }

@@ -940,9 +940,17 @@ export function createDemoBridge(): Shell {
       mateId: (name) => mate(name)?.id,
       repo: REPO,
       emit: (ev) => events.emit(ev),
-      askMerge: (number, run, summary) => {
+      dropMerge: (run) => {
+        // The card closes on screen too, as a declined one does, then goes.
+        for (const [k, m] of [...merges]) {
+          if (m.run !== run) continue
+          events.emit({ type: 'merge', merge: { ...m, state: 'declined', resolved_at: now() } })
+          merges.delete(k)
+        }
+      },
+      askMerge: (number, run, summary, title) => {
         const review = mate('review')
-        if (review) askMerge(review, number, summary, run, 0, { title: 'Rate limit /share', additions: 94, deletions: 6, files: 4, review_state: 'approved', ci_state: 'green', score: 0.86, scorer: 'evals' })
+        if (review) askMerge(review, number, summary, run, 0, { title, additions: 94, deletions: 6, files: 4, review_state: 'approved', ci_state: 'green', score: 0.86, scorer: 'evals' })
       },
       later: (fn, ms) => setTimeout(fn, ms),
     })
@@ -2189,26 +2197,29 @@ export function createDemoBridge(): Shell {
     // `?team`: the router's chat in workspace 1, for the R3 frames: a run in flight with a peek-able mate, and a bounce past its limit.
     // `?team`: the router's chat in workspace 1, for the R3 frames: a run in flight with a peek-able mate, and a bounce past its limit.
     // It takes the owner's words with their attachments (#914's contract), and the demo router acknowledges.
-    if (story && res === 'workspaces' && sub === 'router' && parts[4] === 'chat') {
+    // The story plays in its own workspace only: another one reads the plain demo, and so does a run it never played.
+    const inStory = !!story && res === 'workspaces' && story.owns(Number(rid))
+    if (story && inStory && sub === 'router' && parts[4] === 'chat') {
       if (method === 'POST') {
         const b = body as { text: string }
         story.goal(b.text)
       }
-      return { workspace: Number(rid), messages: story.chat() } as T
+      return { workspace: Number(rid), messages: story.chat(Number(rid)) } as T
     }
-    if (story && res === 'workspaces' && sub === 'router' && parts[4] === 'asks' && method === 'POST') {
+    if (story && inStory && sub === 'router' && parts[4] === 'asks' && method === 'POST') {
       story.answer((body as { text: string }).text)
       return { ok: true } as T
     }
-    if (story && res === 'workspaces' && sub === 'crew' && parts[4] === 'map' && !parts[5] && method === 'GET') return story.map(Number(rid)) as T
-    if (story && res === 'crew') {
+    if (story && inStory && sub === 'crew' && parts[4] === 'map' && !parts[5] && method === 'GET') return story.map(Number(rid)) as T
+    if (story && res === 'crew' && story.owns(Number(new URLSearchParams(path.split('?')[1] ?? '').get('workspace') ?? 1))) {
       const q = new URLSearchParams(path.split('?')[1] ?? '')
+      const ws = Number(q.get('workspace') ?? 1)
       if (rid === 'debug') return { ...story.debug(Number(q.get('tail') ?? 1)), talking: [] } as T
       if (rid === 'events') return story.page(Number(q.get('after') ?? 0), Number(q.get('limit') ?? 100)) as T
-      if (rid === 'scores') return { scores: story.scores() } as T
+      if (rid === 'scores') return { scores: story.scores(ws) } as T
       if (rid === 'touches') return { touches: [] } as T
       if (rid === 'runs' && parts[4] === 'score') {
-        const sc = story.score()
+        const sc = story.score(parts[3] ?? '')
         if (!sc) fail('not scored yet')
         return sc as T
       }
