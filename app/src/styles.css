@@ -3886,9 +3886,9 @@ h2.crew-run-title { font-size: 24px; }
 .home-board-tag.needs { color: var(--working); }
 .home-board-tag.bad { color: var(--error); font-family: var(--mono); }
 .home-board-task { font: var(--t-ui) var(--font); overflow-wrap: anywhere; }
-.home-board-holder { display: flex; align-items: center; gap: 6px; }
+.home-board-holder { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .home-board-holder .mate-tile { flex: none; }
-.home-board-mate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-board-mate { flex: 1 1 4ch; min-width: 4ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-board-lease { margin-left: auto; flex: none; font-family: var(--mono); }
 .home-board-line { font: var(--t-small) var(--font); }
 .home-board-error { margin: 0; color: var(--error); font: var(--t-small) var(--font); }
