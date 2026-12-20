@@ -273,6 +273,10 @@ export interface CrewStage {
   mates: CrewStageMate[]
   queued: number
   to?: CrewEdge[]
+  /** The owner held the stage (#948): it hands nothing out until released. */
+  held?: boolean
+  held_at?: number
+  held_by?: string
 }
 
 /** A claim a mate holds (`leases` of `GET /v1/crew/debug`): one per lane at work. */

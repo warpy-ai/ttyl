@@ -543,6 +543,7 @@ export function Graph({
   run,
   path,
   onRun,
+  onHold,
 }: {
   board: CrewBoard
   who: (id: string) => string
@@ -557,8 +558,12 @@ export function Graph({
   run?: string | null
   path?: Set<string>
   onRun?(run: string): void
+  /** Hold or release a stage (`POST /v1/crew/stages/{stage}/hold`); rejects when ttyld refuses. */
+  onHold?(stage: string, held: boolean): Promise<void>
 }) {
   const [open, setOpen] = useState<string | null>(null)
+  const [holding, setHolding] = useState(false)
+  const [holdErr, setHoldErr] = useState(false)
   const badStage = new Map(problems.flatMap((p) => (p.stage ? [[p.stage, p.text] as const] : [])))
   const badEdge = (from: string, to: string) => problems.some((p) => p.edge?.from === from && p.edge.to === to)
   const g = layoutGraph(board.stages, size)
@@ -700,8 +705,25 @@ export function Graph({
           <div className="crew-stage-head">
             <b>{sel.stage}</b>
             <span className="dim">{t('role {role}', { role: sel.role })}</span>
+            {sel.held && <span className="crew-chip-limit">{t('Held')}</span>}
             <span className="dim crew-stage-count">{stageBusy(sel)}</span>
+            {onHold && (
+              <button
+                type="button"
+                className="btn"
+                disabled={holding}
+                title={sel.held ? t('Hand out queued runs again') : t('Stop handing out runs; claims already held carry on')}
+                onClick={() => {
+                  setHolding(true)
+                  setHoldErr(false)
+                  onHold(sel.stage, !sel.held).catch(() => setHoldErr(true)).finally(() => setHolding(false))
+                }}
+              >
+                {sel.held ? t('Release') : t('Hold')}
+              </button>
+            )}
           </div>
+          {holdErr && <p className="crew-error" role="alert">{t('Could not change the hold. Try again.')}</p>}
           <ul className="crew-mates">
             {sel.mates.length === 0 && <li className="dim">{t('No mate works this stage.')}</li>}
             {sel.mates.map((m) => {
@@ -1013,6 +1035,10 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
     const r = m && railModel(m)
     return r ?? null
   }
+  const hold = async (stage: string, held: boolean) => {
+    await bridge.api('POST', `/v1/crew/stages/${encodeURIComponent(stage)}/hold?workspace=${workspace}`, { held })
+    retryBoard()
+  }
   const crewMap = () => void bridge.showManage('workspaces', workspace, undefined, 'crew').catch(() => {})
   const retry = () => (retryEvents(), retryBoard())
   const down = view === 'graph' ? boardError : error
@@ -1044,7 +1070,7 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
           {view === 'graph' && board?.crew && (
             <>
               {problems.length > 0 && <Problems problems={problems} fix={crewMap} />}
-              <Graph board={board} who={who} mateOf={(id) => mates.get(id)} problems={problems} stale={down} foot={!down && noRuns(board, events) ? <NoRuns chat={() => bridge.showRouter()} /> : undefined} />
+              <Graph board={board} who={who} mateOf={(id) => mates.get(id)} problems={problems} stale={down} onHold={hold} foot={!down && noRuns(board, events) ? <NoRuns chat={() => bridge.showRouter()} /> : undefined} />
             </>
           )}
           {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={handle} avatar={avatar} board={board} modelOf={modelOf} openMates={(ids) => ids.forEach((id) => void bridge.openBox(id).catch(() => {}))} />}

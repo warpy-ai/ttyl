@@ -491,3 +491,55 @@ test("Feed shows the box mate's urgent, digest and held, and reads held items on
   expect(paths.length).toBe(n)
   await act(async () => (root.unmount(), el.remove()))
 })
+
+test('Hold and Release post to the stage, and the card follows the board; At limit shows on Lanes', async () => {
+  const posts: { path: string; body: unknown }[] = []
+  let held = false
+  const board = () => ({
+    crew: true,
+    events: [],
+    last_seq: 0,
+    max_running: 1,
+    leases: [{ stage: 'build', run: 'LIN-1', run_tag: 'LIN-1', mate_id: 'c_2', epoch: 1, lease_until: Date.now() + 60_000 }],
+    stages: [{ stage: 'build', role: 'eng', mates: [{ mate_id: 'c_2', label: 'desktop-ui', busy: true, run: 'LIN-1' }], queued: 0, ...(held ? { held: true, held_at: 1, held_by: 'owner' } : {}) }],
+    queue: [],
+    warnings: [],
+  })
+  const bridge = {
+    api: async (method: string, path: string, body?: unknown) => {
+      if (method === 'POST') {
+        posts.push({ path, body })
+        held = (body as { held: boolean }).held
+        return {}
+      }
+      return path.startsWith('/v1/crew/debug') ? board() : { events: [], cursor: 0, more: false }
+    },
+    onEvent: () => () => {},
+  } as unknown as Bridge
+  const { el, done } = await mount(bridge)
+  await tab(el, 'Graph')
+  const click = async (sel: string) =>
+    act(async () => {
+      el.querySelector<HTMLElement>(sel)!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await new Promise((r) => setTimeout(r, 20))
+    })
+  await click('.crew-node[role="button"]')
+  const btn = () => [...el.querySelectorAll<HTMLButtonElement>('.crew-stage-head .btn')][0]
+  expect(btn().textContent).toBe('Hold')
+  await act(async () => {
+    btn().click()
+    await new Promise((r) => setTimeout(r, 30))
+  })
+  expect(posts).toEqual([{ path: '/v1/crew/stages/build/hold?workspace=1', body: { held: true } }])
+  expect(btn().textContent).toBe('Release')
+  expect(el.querySelector('.crew-stage-head .crew-chip-limit')?.textContent).toBe('Held')
+  await act(async () => {
+    btn().click()
+    await new Promise((r) => setTimeout(r, 30))
+  })
+  expect(posts[1]!.body).toEqual({ held: false })
+  expect(btn().textContent).toBe('Hold')
+  await tab(el, 'Lanes')
+  expect(el.querySelector('.crew-filters .crew-chip-limit')?.textContent).toBe('At limit')
+  await done()
+})
