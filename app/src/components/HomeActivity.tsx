@@ -91,7 +91,7 @@ export function HomeActivity({ bridge, state, workspace }: { bridge: Bridge; sta
           <span className="dim"> · {t('in the last year')}</span>
         </p>
         {busiest && <p className="dim home-activity-busiest">{t('Busiest {day} · {n}', { day: dayName(busiest.date), n: busiest.count })}</p>}
-        <div className="seg home-activity-seg" role="tablist" aria-label={t('Activity view')}>
+        <div className="crew-seg home-activity-seg" role="tablist" aria-label={t('Activity view')}>
           <button type="button" role="tab" aria-selected={view === 'all'} className={view === 'all' ? 'on' : ''} onClick={() => setView('all')}>
             {t('All')}
           </button>

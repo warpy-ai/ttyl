@@ -1656,7 +1656,7 @@ input, textarea, [contenteditable] { caret-color: var(--cursor); }
 .home-activity-n { font: var(--t-tag) var(--mono); }
 .home-activity-who { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .home-activity-name { font: var(--t-ui) var(--font); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-activity-bar { display: block; height: 2px; min-width: 2px; border-radius: 1px; background: var(--text-dim); }
+.home-activity-bar { display: block; height: 2px; min-width: 2px; border-radius: 1px; background: var(--faint); }
 .home-activity-count { font: var(--t-ui) var(--font); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; color: var(--text); }
 .home-activity-empty { margin: 0; padding: 24px 0; }
 .home-activity-error { margin: 8px 0 0; font: var(--t-small) var(--font); color: var(--error); }
