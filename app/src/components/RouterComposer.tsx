@@ -151,8 +151,8 @@ export const RouterComposer = forwardRef<RouterComposerHandle, Props>(function R
           ref={field}
           value={text}
           rows={1}
-          placeholder={t('Ask the router')}
-          aria-label={t('Ask the router')}
+          placeholder={t('Ask the Captain')}
+          aria-label={t('Ask the Captain')}
           spellCheck
           onChange={(e) => setText(e.target.value)}
           onPaste={attach.onPaste}

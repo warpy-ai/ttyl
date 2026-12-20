@@ -55,7 +55,7 @@ describe('the settings sidebar', () => {
   })
   test('search finds pages by name first, then by a setting on them', () => {
     expect(searchTabs('tailscale')).toEqual(['phone', 'hosts'])
-    expect(searchTabs('ro')).toEqual(['routines', 'profiles', 'router', 'workspaces'])
+    expect(searchTabs('ro')).toEqual(['routines', 'profiles', 'workspaces'])
     expect(searchTabs('language')).toEqual(['general'])
     expect(searchTabs('  ')).toHaveLength(13)
     expect(searchTabs('zzz')).toEqual([])

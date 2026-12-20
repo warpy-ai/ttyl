@@ -74,12 +74,12 @@ function RouterRow({ bridge }: { bridge: Bridge }) {
   }, [bridge])
   const model = view?.pick ? modelLabel(pickModel(view.pick)) : t('Fast model · Auto')
   return (
-    <Field label={t('Router')}>
+    <Field label={t('Captain')}>
       <span className="set-router-row">
         <RouterMark size={16} />
         <span>{model}</span>
         <button type="button" className="set-link" onClick={() => void bridge.showManage('router')}>
-          {t('Settings › Router')}
+          {t('Settings › Captain')}
         </button>
       </span>
     </Field>
@@ -359,7 +359,7 @@ export function WorkspaceSettings({
                 label={t('Chat with')}
                 hint={
                   current && !current.crew
-                    ? t('The router needs Crew: turn it on in the Crew map tab. Until then every mate keeps its own panel.')
+                    ? t('The Captain needs Crew: turn it on in the Crew map tab. Until then every mate keeps its own panel.')
                     : tx('Mates keep their runs either way. Switch any time with {key}.', { key: <kbd className="set-kbd">{keyLabel('Mod+Shift+0')}</kbd> })
                 }
               >

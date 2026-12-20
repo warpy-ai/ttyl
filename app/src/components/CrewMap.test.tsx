@@ -202,7 +202,7 @@ test('bounces are a segmented control on the stage, set on its rework rules', as
   await click([...el.querySelectorAll<HTMLButtonElement>('.crew-edit-tabs [role="tab"]')][1]!)
   const bounce = () => [...el.querySelectorAll<HTMLButtonElement>('[role="radiogroup"][aria-label="Bounces"] button')]
   expect(bounce().map((b) => b.textContent)).toEqual(['1', '2', '3'])
-  expect(el.textContent).toContain('rounds back to plan, then the router asks you')
+  expect(el.textContent).toContain('rounds back to plan, then the Captain asks you')
   await click(bounce()[1]!)
   await settle()
   expect(calls.at(-1)![2]).toEqual({ text: expect.stringContaining('when: changes asked\n        bounces: 2') })
@@ -295,7 +295,7 @@ test('Rescan says what came of it', async () => {
   await done()
 })
 
-test('a proposal shows its change and Accept saves it through the router card', async () => {
+test('a proposal shows its change and Accept saves it through the Captain card', async () => {
   const calls: Call[] = []
   const scan = { workspace: 1, text: SCAN_TEXT, changed: true, valid: true, error: null, stages: [], reasons: [], pinned: [PIN] }
   const { el, done } = await mount(bridgeWith(calls, () => null, { scan, proposal: { card: 'c1', text: SCAN_TEXT } }))

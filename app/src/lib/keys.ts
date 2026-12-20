@@ -73,6 +73,7 @@ export const SCOPES = {
   'sheet:manage': { parent: 'window', where: 'Settings' },
   'sheet:setup': { parent: 'window', where: 'Setup' },
   'sheet:project': { parent: 'window', where: 'The project view' },
+  home: { parent: 'window', where: 'The Project home' },
 } as const satisfies Record<string, { parent: string | null; where: string }>
 
 export type Scope = keyof typeof SCOPES
@@ -104,8 +105,8 @@ export const KEYS = [
   { id: 'palette', scope: 'window', keys: ['Mod+K'], label: 'The command palette over the input bar (mates, workspaces, boxes, settings and every / command)' },
   { id: 'mate', scope: 'window', keys: digits('Mod+'), label: 'The current project’s mate on that key: Mod+1 is its lead, then its own mates by number, then the global mates invited in. Opens its box and puts the caret in the input bar. Hold Mod to see each key in the current tab’s card', palette: 'talk' },
   { id: 'project', scope: 'window', keys: digits('Alt+Mod+'), label: 'Switch to the 1st to 9th project in the list; deleting one moves the rest up', palette: 'ws' },
-  { id: 'router', scope: 'window', keys: ['Mod+0'], label: 'The router panel, pinned leftmost while Crew is on: opens it with the caret in its field; again from the panel to close it. Where Crew is off, the team stand-up dialog', palette: 'router-panel' },
-  { id: 'chat-with', scope: 'window', keys: ['Mod+Shift+0'], label: 'Switch this workspace between Mates and router and Router only; Router only turns Crew on', palette: 'chat-with' },
+  { id: 'router', scope: 'window', keys: ['Mod+0'], label: 'The Captain panel, pinned leftmost while Crew is on: opens it with the caret in its field; again from the panel to close it. Where Crew is off, the team stand-up dialog', palette: 'router-panel' },
+  { id: 'chat-with', scope: 'window', keys: ['Mod+Shift+0'], label: 'Switch this workspace between Mates and Captain and Captain only; Captain only turns Crew on', palette: 'chat-with' },
   { id: 'inbox-column', scope: 'window', keys: ['Mod+B'], label: 'The Inbox column: every workspace’s mates by what they need; again to close it', palette: 'inbox-column' },
   { id: 'arrange', scope: 'window', keys: ['Alt+Mod+A'], label: 'Arrange the boxes', palette: 'arrange' },
   { id: 'minimize-all', scope: 'window', keys: ['Alt+Mod+M'], label: 'Minimize every box; again to bring them back', palette: 'minimize-all' },
@@ -114,7 +115,7 @@ export const KEYS = [
   // ---- the input bar ----
   { id: 'send', scope: 'bar', keys: ['Enter'], label: 'Send' },
   { id: 'newline', scope: 'bar', keys: ['Shift+Enter'], label: 'A new line' },
-  { id: 'bar-target', scope: 'bar', keys: ['Tab', 'Shift+Tab'], label: 'In the workspace bar: the next or the previous target (Router, All mates, @call, @unhinged)' },
+  { id: 'bar-target', scope: 'bar', keys: ['Tab', 'Shift+Tab'], label: 'In the workspace bar: the next or the previous target (Captain, All mates, @call, @unhinged)' },
   { id: 'background', scope: 'bar', keys: ['Mod+Enter'], label: 'With text in the input bar: send it to the background. Nothing opens, an open box of that mate tucks away and the bar is free again' },
   { id: 'steer', scope: 'bar', keys: ['Alt+Enter'], label: 'Send to a busy mate as a steer: it joins the running turn instead of queueing (see [Stopping and the queue](#stopping-and-the-queue))' },
   { id: 'paste-inline', scope: 'bar', keys: ['Mod+Shift+V'], label: 'Paste inline, however long (a long `Mod+V` paste goes as a text file)' },
@@ -186,7 +187,9 @@ export const KEYS = [
   { id: 'setup-page', scope: 'sheet:setup', keys: ['←', '→'], label: 'The previous or the next page' },
 
   // ---- the project view (docs/PROJECTS-PHASE-6.md, 6.3) ----
-  { id: 'project-view', scope: 'window', keys: ['Mod+P'], label: 'The project view: the current project’s roster, backlog and sessions, as a sheet', palette: 'project' },
+  { id: 'project-view', scope: 'window', keys: ['Mod+P'], label: 'The Project home: the project’s header and Captain line, then Activity, Threads, Graph, Lanes, Board and Map', palette: 'home' },
+  { id: 'home-tab', scope: 'home', keys: ['Alt+1', 'Alt+2', 'Alt+3', 'Alt+4', 'Alt+5', 'Alt+6'], label: 'Go to that tab of the Project home, in order' },
+  { id: 'home-tab-step', scope: 'home', keys: ['Ctrl+Tab', 'Ctrl+Shift+Tab'], label: 'The next or the previous tab of the Project home' },
   { id: 'project-column', scope: 'sheet:project', keys: ['Tab', 'Shift+Tab'], label: 'The next or the previous column' },
   { id: 'project-move', scope: 'sheet:project', keys: ['↑', '↓'], label: 'Move between rows. Typing filters the column: every word must match the title, the agent or the mate' },
   { id: 'project-enter', scope: 'sheet:project', keys: ['Enter'], label: 'Roster: open the mate’s box. Backlog: pick the mate that picks it up (1–9 or a name). Sessions: open it in its mate’s box, resuming it' },

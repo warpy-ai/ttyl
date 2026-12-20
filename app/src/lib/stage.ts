@@ -5,6 +5,7 @@
 // the shell into the Bridge everything inside the window uses, and runs
 // what the shell asks to show (lib/bridge.ts, `Show`).
 
+import type { HomeTab } from './home.ts'
 import type { CallMode } from './call.ts'
 import type { Bridge, ManageTab, NumberKey, PaneView, RouteMove, Shell, Show, WorkspaceSection } from './bridge.ts'
 import type { ArtifactRef, MateView, RouteView, SessionView } from './types.ts'
@@ -66,7 +67,8 @@ export interface StageState {
    * Crew's full view (C2) in place of the boxes, on a run's detail (C6) when
    * `run` is set. It ends as the call does; a call ends it.
    */
-  crew: { run: string | null } | null
+  /** `tab` null: the home's own first tab, Graph with Crew on and Threads without. */
+  crew: { run: string | null; tab: HomeTab | null } | null
   /** The workspace the window shows. */
   workspace: number
   /** Boxes put away by Alt+Mod+M, to bring back with the next Alt+Mod+M. */
@@ -372,8 +374,8 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       s.call = null
       publish()
     },
-    showCrew: async (run = null) => {
-      s.crew = { run }
+    showCrew: async (run = null, tab) => {
+      s.crew = { run, tab: tab ?? (run ? 'graph' : (s.crew?.tab ?? null)) }
       s.call = null
       s.routerExpanded = s.routerExpanded.filter((n) => n !== s.workspace)
       s.sheet = null

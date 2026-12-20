@@ -113,7 +113,7 @@ export function CrewRail({ bridge, workspace, mates, peek, onPeek }: { bridge: B
       <section className="crew-rail-sec">
         <h3>{t('Talking now')}</h3>
         {talking.length === 0 ? (
-          <p className="dim crew-rail-quiet">{t('The router is talking to nobody right now.')}</p>
+          <p className="dim crew-rail-quiet">{t('The Captain is talking to nobody right now.')}</p>
         ) : (
           <ul className="crew-rail-talk">
             {talking.map((x) => {
@@ -141,7 +141,7 @@ export function CrewRail({ bridge, workspace, mates, peek, onPeek }: { bridge: B
             const talk = talkingNow(live, workspace).find((x) => x.to_id === m.id)
             const held = holding(board, m.id)
             const waits = !held && m.status !== 'running' && (board?.queue ?? []).filter((q) => board?.stages.find((s) => s.stage === q.stage)?.mates.some((x) => x.mate_id === m.id)).length
-            const words = talk ? (talk.kind === 'consult' ? t('Answering the router') : talk.kind === 'handoff' ? t('Picking up {run}', { run: talk.run_tag || talk.summary || '' }) : st.words) : st.words
+            const words = talk ? (talk.kind === 'consult' ? t('Answering the Captain') : talk.kind === 'handoff' ? t('Picking up {run}', { run: talk.run_tag || talk.summary || '' }) : st.words) : st.words
             const signal = talk ? 'talk' : waits ? 'wait' : st.signal
             return (
               <li key={m.id}>
