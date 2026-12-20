@@ -3761,7 +3761,6 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-head b { color: var(--text); font-weight: 600; }
 .router-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .router-watch { margin-left: auto; white-space: nowrap; font-size: 12px; }
-.router-head .router-key { flex: none; padding: 2px 6px; border-radius: 6px; background: var(--p-raised); color: var(--text-dim); font: 11px var(--mono); }
 .router-empty { margin: 0; padding: 8px 14px; font-size: 13px; }
 .router-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 /* R1, R2: a short chat sits at the foot, by the line, and grows up. */
@@ -3788,10 +3787,10 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-task { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--body); }
 .router-state { flex: none; margin-left: auto; display: inline-flex; flex-direction: row; align-items: center; gap: 6px; font-size: 12px; color: var(--body); white-space: nowrap; }
 .router-state.live { --dot: var(--working); }
-.router-state.waiting { color: var(--ask); }
+.router-state.waiting { --dot: var(--ask); color: var(--text-dim); }
 .router-state.failed { color: var(--error); }
 .router-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--dot, currentColor); }
-.router-state.waiting .router-dot { background: none; box-shadow: inset 0 0 0 1.2px currentColor; }
+.router-state.waiting .router-dot { background: none; box-shadow: inset 0 0 0 1.5px var(--dot); }
 .router-state.done .router-dot { display: none; }
 .router-note { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 .router-note.done .talk-icon { color: var(--done); }
@@ -3799,18 +3798,16 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-note-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .router-note .router-run { color: var(--text); }
 .router-time { flex: none; font-size: 11px; }
-.router-alert.proposal, .router-alert.router-fanout { background: color-mix(in srgb, var(--ask) 12%, var(--p-card)); }
-/* R1, R3 3: the ask is amber at 8%, its head the quiet line of every card. */
-.router-alert.router-ask { background: color-mix(in srgb, var(--ask) 8%, var(--p-card)); }
-.router-alert.router-ask .router-card-head { color: var(--text-dim); font-weight: 400; }
-.router-ask .router-actions { gap: 6px; padding-top: 2px; }
-.router-alert .router-card-head { color: var(--text); font-weight: 500; }
-.router-alert .router-card-head .talk-icon { color: var(--ask); }
 .router-alert .router-run { color: var(--text); }
-.router-waits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
-.router-wait { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* R1, R3 3 and 8: what needs you is amber at 8%; a blocked fanout and a stuck run are plain cards (R3 5, 9). */
+.router-alert.proposal, .router-alert.router-ask { background: color-mix(in srgb, var(--ask) 8%, var(--p-card)); }
+.router-alert .router-actions { gap: 6px; padding-top: 2px; }
+.router-waits { list-style: none; margin: 0; padding: 2px 0; display: flex; flex-direction: column; }
+.router-wait { display: flex; align-items: center; gap: 8px; min-width: 0; height: 26px; font-size: 13px; }
+.router-wait .mate-tile { --size: 14px; }
+.router-wait.failed .router-task { color: var(--text); }
 .router-wait .router-task { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.router-wait-state { flex: none; color: var(--text-dim); }
+.router-wait-state { flex: none; margin-left: auto; font-size: 12px; color: var(--text-dim); }
 .router-wait.failed .router-wait-state, .router-wait.canceled .router-wait-state { color: var(--error); }
 .router-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .router-ask-field { flex: 1; min-width: 120px; padding: 4px 8px; border: 0; border-radius: 6px; background: var(--fill-soft); box-shadow: inset 0 0 0 1px var(--edge); color: var(--text); font: inherit; font-size: 13px; outline: none; }
@@ -3849,18 +3846,23 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-peek-btn { flex: none; display: none; padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; }
 .router-row:hover .router-peek-btn { display: inline-flex; }
 .router-peek-btn:hover { color: var(--text); background: var(--fill-soft); }
-.router-peek { margin: 6px 0 4px; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--p-card); box-shadow: inset 0 0 0 1px var(--edge); }
-.router-peek-head { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; }
+/* R3 7: the peek is its own raised card under the row, ringed as a focused panel. */
+.router-peek-at { display: flex; flex-direction: column; gap: 12px; }
+.router-peek { display: flex; flex-direction: column; gap: 10px; padding: 0 0 14px; border-radius: 12px; background: var(--p-raised); box-shadow: inset 0 0 0 1px var(--p-ring); overflow: hidden; }
+.router-peek > :not(.router-peek-head) { margin-inline: 14px; }
+.router-peek-head + * { margin-top: -6px; }
+.router-peek-head { display: flex; align-items: center; gap: 8px; min-width: 0; height: 38px; padding: 0 8px 0 12px; font-size: 13px; }
+.router-peek-head .mate-tile { --size: 16px; }
 .router-peek-head b { flex: none; color: var(--text); font-weight: 600; }
 .router-peek-state { flex: none; margin-left: auto; font-size: 12px; color: var(--working); white-space: nowrap; }
 .router-peek-close { flex: none; width: 20px; height: 20px; font-size: 16px; line-height: 1; }
 .router-peek-body { display: flex; flex-direction: column; gap: 6px; max-height: 180px; overflow-y: auto; font-size: 13px; }
 .router-peek-body p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .router-peek-body .router-peek-steps { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.router-peek-foot { display: flex; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid var(--edge); }
+.router-peek-foot { display: flex; align-items: center; gap: 6px; padding-top: 14px; box-shadow: inset 0 1px 0 var(--p-active); }
 .router-peek-field { flex: 1; min-width: 0; padding: 4px 0; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 14px; }
 .router-peek-field::placeholder { color: var(--text-dim); }
-.router-peek-foot kbd { font: 11px var(--mono); }
+.router-key { flex: none; padding: 2px 6px; border-radius: 6px; background: var(--p-raised); color: var(--text-dim); font: 11px var(--mono); }
 .router-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .router-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; background: var(--fill-soft); color: var(--text-dim); font-size: 12px; white-space: nowrap; }
 .router-chip .mate-tile { --size: 14px; }
@@ -3883,9 +3885,11 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-pill.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .router-pill.primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--text)); }
 .router-pill .key { font: var(--t-key) var(--mono); color: var(--text-dim); }
-.router-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--fill-soft); }
-.router-seg-opt { padding: 2px 10px; border: 0; border-radius: 6px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; }
-.router-seg-opt.on { background: var(--p-raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--edge); }
+/* R3 8: the agent picker is a pill row, the profile a quiet select. */
+.router-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--p-raised); }
+.router-seg-opt { height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: none; color: var(--text-dim); font: 500 12px / 26px var(--font); white-space: nowrap; cursor: pointer; }
+.router-seg-opt.on { background: var(--p-active); color: var(--text); }
+.router-sel { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 8px; background: var(--p-raised); color: var(--body); font: 500 12px / 26px var(--font); white-space: nowrap; }
 .router-seg-opt:disabled { opacity: 0.45; cursor: default; }
 .router-hint { margin: 0; font-size: 12px; }
 .router-alert .router-chip { background: color-mix(in srgb, var(--text) 8%, transparent); }

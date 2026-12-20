@@ -8,7 +8,7 @@
 // - answers that say whose they are ("Per review").
 // Mod+0 opens it and puts the caret in its field; again closes it.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { ENDED, askPath, consultCancelPath, fanoutPath, giveTo, holdPath, reassignPath, routerRows, runTagOf, useRouterChat, watching, withMerges, type BounceStage, type RouterChatAttachment, type RouterChatLine } from '../lib/routerChat.ts'
 import { shortLabel, talkingNow, useLiveTalks } from '../lib/talks.ts'
@@ -60,8 +60,8 @@ export function talkState(state?: string): TalkState {
   }
 }
 
-/** The words after a delegation row's dot. */
-export function stateWords(line: RouterChatLine, now: number): string {
+/** The words after a delegation row's dot; `tagOf` reads a needed run as people do (R2, R3: "After LIN-73", "Needs 74, 75"). */
+export function stateWords(line: RouterChatLine, now: number, tagOf: (run: string) => string = (r) => runTagOf(r)): string {
   const since = line.since ?? line.created_at
   switch (line.state) {
     case 'running':
@@ -79,15 +79,22 @@ export function stateWords(line: RouterChatLine, now: number): string {
     case 'canceled':
       return t('Canceled')
     default:
-      return line.needs?.length ? t('Needs {runs}', { runs: line.needs.map((r) => runTagOf(r)).join(', ') }) : t('Queued')
+      if (line.needs?.length === 1) return t('After {run}', { run: tagOf(line.needs[0]!) })
+      return line.needs?.length ? t('Needs {runs}', { runs: line.needs.map((r) => tagOf(r).replace(/^\D+-/, '')).join(', ') }) : t('Queued')
   }
 }
 
 /** What a card draws under itself when the owner peeks into a mate from it. */
 type PeekFor = (at: string, mate: MateView | undefined, task?: string, words?: string, tag?: string) => ReactNode
 
-function Delegation({ lines, mates, now, peekAt, peekFor, onHover }: { lines: RouterChatLine[]; mates: Map<string, MateView>; now: number; peekAt(at: string, mate: string | null): void; peekFor: PeekFor; onHover(row: { at: string; mate: string } | null): void }) {
+function Delegation({ lines, mates, now, tags, peekAt, peekFor, onHover }: { lines: RouterChatLine[]; mates: Map<string, MateView>; now: number; tags: (run: string) => string; peekAt(at: string, mate: string | null): void; peekFor: PeekFor; onHover(row: { at: string; mate: string } | null): void }) {
+  // A peek opens under the card, not inside it (R3 7).
+  const peeks = lines.flatMap((l) => {
+    const peek = peekFor(l.id, l.mate_id ? mates.get(l.mate_id) : undefined, l.text, stateWords(l, now, tags), tagOf(l))
+    return peek ? [<Fragment key={l.id}>{peek}</Fragment>] : []
+  })
   return (
+    <>
     <li className="router-card router-delegation">
       {lines.map((l) => {
         const mate = l.mate_id ? mates.get(l.mate_id) : undefined
@@ -114,14 +121,15 @@ function Delegation({ lines, mates, now, peekAt, peekFor, onHover }: { lines: Ro
               )}
               <span className={`router-state ${st}`}>
                 <i className="router-dot" aria-hidden />
-                {stateWords(l, now)}
+                {stateWords(l, now, tags)}
               </span>
             </div>
-            {peekFor(l.id, mate, l.text, stateWords(l, now), tagOf(l))}
           </div>
         )
       })}
     </li>
+    {peeks.length > 0 && <li className="router-peek-at">{peeks}</li>}
+    </>
   )
 }
 
@@ -167,16 +175,16 @@ function Alert({ bridge, line, holder, onPeek }: { bridge: Bridge; line: RouterC
       {body && <p className="router-text">{body}</p>}
       <div className="router-actions">
         {holder && onPeek && (
-          <button type="button" className="btn" onClick={() => onPeek(holder.id)}>
+          <button type="button" className="router-pill" onClick={() => onPeek(holder.id)}>
             {t('Peek')}
           </button>
         )}
         {line.run && (
           <>
-            <button type="button" className="btn" disabled={busy} onClick={() => void act('nudge')}>
+            <button type="button" className="router-pill" disabled={busy} onClick={() => void act('nudge')}>
               {holder ? t('Nudge {who}', { who: holder.name ?? `#${holder.number}` }) : t('Nudge')}
             </button>
-            <button type="button" className="btn" disabled={busy} onClick={() => void act('release')}>
+            <button type="button" className="router-pill" disabled={busy} onClick={() => void act('release')}>
               {t('Release to the queue')}
             </button>
           </>
@@ -491,12 +499,10 @@ function Fanout({ bridge, workspace, line, mates }: { bridge: Bridge; workspace:
   return (
     <li className="router-card router-alert router-fanout">
       <div className="router-card-head">
-        <TalkIcon kind="fanout" state={closed ? 'done' : 'waiting'} size={14} />
-        <b>{t('Blocked fanout')}</b>
-        {line.run && <span className="router-run mono">· {tagOf(line)}</span>}
-        <span className="dim">{tn(waits.length, 'blocked on {n} run', 'blocked on {n} runs')}</span>
-        <span className="router-time mono dim" title={new Date(line.created_at).toLocaleString()}>
-          {hm(line.created_at)}
+        <TalkIcon kind="fanout" state={closed ? 'done' : 'failed'} size={14} />
+        <span title={new Date(line.created_at).toLocaleString()}>
+          <b>{t('Blocked fanout')}</b>
+          {line.run && ` · ${tagOf(line)}`} · {tn(waits.length, 'blocked on {n} run', 'blocked on {n} runs')}
         </span>
       </div>
       <p className="router-text">{line.text}</p>
@@ -506,8 +512,7 @@ function Fanout({ bridge, workspace, line, mates }: { bridge: Bridge; workspace:
             <li key={w.task_id} className={`router-wait ${w.state}`} title={w.task}>
               <TalkIcon kind="delegate" state={w.state === 'failed' || w.state === 'canceled' ? 'failed' : w.state === 'completed' ? 'done' : 'waiting'} size={14} />
               <span className="router-run mono dim">{i + 1}/{waits.length}</span>
-              <span className="router-run mono dim">{runTagOf(w.run, w.run_tag)}</span>
-              <span className="router-task">{w.task}</span>
+              <span className="router-task" title={runTagOf(w.run, w.run_tag)}>{w.task}</span>
               {w.mate_id && mates.get(w.mate_id) && <Tile mate={mates.get(w.mate_id)!} emoji={false} />}
               <span className="router-wait-state">{waitState(w.state)}</span>
             </li>
@@ -520,8 +525,8 @@ function Fanout({ bridge, workspace, line, mates }: { bridge: Bridge; workspace:
         </p>
       ) : (
         <div className="router-actions">
-          {DECISIONS.map((d, i) => (
-            <button key={d} type="button" className={`btn${i === 0 ? ' primary' : ''}`} disabled={busy} onClick={() => void decide(d)}>
+          {DECISIONS.map((d) => (
+            <button key={d} type="button" className="router-pill" disabled={busy} onClick={() => void decide(d)}>
               {decisionAction(d)}
             </button>
           ))}
@@ -764,6 +769,9 @@ export function RouterPanel({
   // Stop (K2): ttyld ends the call, the talk and says so in the chat; a second stop is nothing.
   const stopAsking = (talk: LiveTalk) => void bridge.api('POST', consultCancelPath(workspace, talk.id)).catch(() => {})
   const now = useNow(runs > 0, lines ? lines.map((l) => `${l.id}:${l.state ?? ''}`).join() : '')
+  // A run's tag as the chat names it (`LIN-73`), for the runs a row waits on.
+  const tagged = useMemo(() => new Map((lines ?? []).filter((l) => l.run && l.run_tag).map((l) => [l.run!, l.run_tag!])), [lines])
+  const tags = (run: string) => tagged.get(run) ?? runTagOf(run)
   // The mate peeked into from a card, and the row the mouse is over (Space peeks it).
   const [peek, setPeek] = useState<{ at: string; mate: string } | null>(null)
   const hover = useRef<{ at: string; mate: string } | null>(null)
@@ -971,7 +979,7 @@ export function RouterPanel({
                 <MergeCard bridge={bridge} merge={r.merge} name={mateName(byId, r.merge.mate_id)} slim />
               </li>
             ) : r.kind === 'delegation' ? (
-              <Delegation key={r.id} lines={r.lines} mates={byId} now={now} peekAt={peekAt} peekFor={peekFor} onHover={(row) => (hover.current = row)} />
+              <Delegation key={r.id} lines={r.lines} mates={byId} now={now} tags={tags} peekAt={peekAt} peekFor={peekFor} onHover={(row) => (hover.current = row)} />
             ) : r.kind === 'note' && r.line.kind === 'status' && r.line.state === 'proposal' ? (
               <ProposalCard key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} mates={mates} onTime={hm} />
             ) : r.kind === 'note' && r.line.kind === 'status' && r.line.state === 'stuck' ? (

@@ -10,7 +10,7 @@ import { keyLabel } from '../lib/keys.ts'
 import { proposalPath, type RouterChatLine } from '../lib/routerChat.ts'
 import { label, useMessages, useTurns } from '../lib/store.ts'
 import type { MateView } from '../lib/types.ts'
-import { t, tn } from '../lib/i18n/index.ts'
+import { t, tn, tx } from '../lib/i18n/index.ts'
 import { holding, mateState } from './CrewRail.tsx'
 import { stopMate } from '../views/InlineComposer.tsx'
 import { TalkIcon } from './TalkIcon.tsx'
@@ -150,10 +150,10 @@ export function InlinePeek({ bridge, mate, tag, task, words, onClose, onOpen }: 
         }}
       >
         <input ref={field} className="router-peek-field" value={text} placeholder={t('Reply to {name}', { name: mate.name || label(mate) })} aria-label={t('Reply to {name}', { name: mate.name || label(mate) })} onChange={(e) => setText(e.target.value)} />
-        <button type="button" className="btn" onClick={() => onOpen(mate.id)}>
+        <button type="button" className="router-pill" onClick={() => onOpen(mate.id)}>
           {t('Open box')}
-          {mate.number <= 9 && <kbd className="dim"> {keyLabel(`Mod+${mate.number}`)}</kbd>}
         </button>
+        {mate.number <= 9 && <kbd className="router-key">{keyLabel(`Mod+${mate.number}`)}</kbd>}
       </form>
       {error && <span className="router-result err">{error}</span>}
     </div>
@@ -228,10 +228,9 @@ export function ProposalCard({ bridge, workspace, line, mates, onTime }: { bridg
     <li className="router-card router-alert proposal">
       <div className="router-card-head">
         <TalkIcon kind="propose" state="waiting" size={14} />
-        <b>{stage ? t('{stage} stage', { stage }) : t('no free mate')}</b>
-        {info && <span className="dim">{t('{runs} waiting {min} min', { runs: tn(info.count, '{n} run', '{n} runs'), min: info.minutes })}</span>}
-        <span className="router-time mono dim" title={new Date(line.created_at).toLocaleString()}>
-          {onTime(line.created_at)}
+        <span title={`${onTime(line.created_at)} · ${new Date(line.created_at).toLocaleString()}`}>
+          {stage ? tx('{stage} stage', { stage: <b>{stage}</b> }) : t('no free mate')}
+          {info && ` · ${t('{runs} waiting {min} min', { runs: tn(info.count, '{n} run', '{n} runs'), min: info.minutes })}`}
         </span>
       </div>
       <p className="router-text">{line.text}</p>
@@ -244,26 +243,26 @@ export function ProposalCard({ bridge, workspace, line, mates, onTime }: { bridg
           ))}
         </span>
         {info && (
-          <span className="router-chip" title={t('The profile of the mate that already serves this role')}>
+          <span className="router-sel" title={t('The profile of the mate that already serves this role')}>
             {t('Profile · {profile}', { profile: startProfile(info.role, mates, workspace) })} <span aria-hidden>⌄</span>
           </span>
         )}
       </div>
       <div className="router-actions">
-        <button type="button" className="btn primary" disabled={busy} onClick={start}>
+        <button type="button" className="router-pill primary" disabled={busy} onClick={start}>
           {info ? t('Start {name}', { name: info.name }) : t('Start another mate')}
         </button>
-        <button type="button" className="btn" disabled={busy || others.length === 0} aria-expanded={sending} onClick={() => setSending((s) => !s)}>
+        <button type="button" className="router-pill" disabled={busy || others.length === 0} aria-expanded={sending} onClick={() => setSending((s) => !s)}>
           {t('Send to another mate…')}
         </button>
-        <button type="button" className="btn" disabled={busy} onClick={() => void answer({ answer: 'not_now' })}>
+        <button type="button" className="router-pill" disabled={busy} onClick={() => void answer({ answer: 'not_now' })}>
           {t('Not now')}
         </button>
       </div>
       {sending && (
         <div className="router-actions" role="menu" aria-label={t('Send to another mate…')}>
           {others.map((m) => (
-            <button key={m.id} type="button" role="menuitem" className="btn" disabled={busy} onClick={() => void answer({ answer: 'send', mate_id: m.id })}>
+            <button key={m.id} type="button" role="menuitem" className="router-pill" disabled={busy} onClick={() => void answer({ answer: 'send', mate_id: m.id })}>
               <Tile mate={m} emoji={false} /> {m.name || label(m)}
             </button>
           ))}

@@ -2443,6 +2443,7 @@ const ptBR: Record<string, string> = {
   'Blocked': 'Bloqueado',
   'Canceled': 'Cancelado',
   'Needs {runs}': 'Precisa de {runs}',
+  'After {run}': 'Depois de {run}',
   'Queued': 'Na fila',
   '{stage} queue': 'fila de {stage}',
   '{from} handed {run} to {stage}': '{from} passou {run} para {stage}',

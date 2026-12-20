@@ -340,7 +340,7 @@ test('an answered ask shows its answer; Answer… posts the typed text and a fai
   await act(async () => (root.unmount(), el.remove()))
 })
 
-test('a blocked fanout is an amber card: the runs it waits on, three decisions, then the outcome', async () => {
+test('a blocked fanout card (R3 5): the runs it waits on, three decisions, then the outcome', async () => {
   const card = {
     id: 'f1', role: 'router', text: 'Wire the share endpoint is blocked: a need failed.', tasks: [], created_at: 5, kind: 'status', run: 'r_abc123', state: 'fanout', task_id: 'k1',
     waits: [
@@ -356,7 +356,7 @@ test('a blocked fanout is an amber card: the runs it waits on, three decisions, 
   const { el, done } = await mount(bridge)
   const c = el.querySelector('.router-fanout')!
   expect(c.querySelector('.router-card-head')!.textContent).toContain('blocked on 2 runs')
-  expect([...c.querySelectorAll('.router-wait')].map((w) => w.textContent)).toEqual(['1/2def456Add the tableFailed', '2/2def457Add the routeDone'])
+  expect([...c.querySelectorAll('.router-wait')].map((w) => w.textContent)).toEqual(['1/2Add the tableFailed', '2/2Add the routeDone'])
   expect([...c.querySelectorAll('.router-actions button')].map((b) => b.textContent)).toEqual(['Retry the slice', 'Continue without it', 'Cancel the run'])
   await act(async () => c.querySelectorAll('.router-actions button')[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
   expect(calls).toEqual([['POST', '/v1/workspaces/2/router/fanouts/f1', { decision: 'retry' }]])
@@ -429,6 +429,15 @@ test('a blocked delegation row says its stage and how long (#720)', async () => 
   const line = { id: 't', role: 'router', text: 'x', tasks: [{ id: 'k', run: 'r_a', stage: 'review', task: 'x' }], created_at: 0, kind: 'task', state: 'blocked', since: 0 } as never
   expect(stateWords(line, 12 * 60_000)).toBe('Blocked · review · 12m')
   expect(stateWords({ ...(line as object), tasks: [] } as never, 5 * 60_000)).toBe('Blocked · 5m')
+})
+
+test('a row waiting on runs says After one run by its tag, or Needs and their numbers (R2, R3 1)', async () => {
+  const { stateWords } = await import('./RouterChat.tsx')
+  const tags = (run: string) => ({ r_73: 'LIN-73', r_74: 'LIN-74', r_75: 'LIN-75' })[run] ?? run
+  const line = (needs: string[]) => ({ id: 't', role: 'router', text: 'x', tasks: [], created_at: 0, kind: 'task', state: 'ready', needs }) as never
+  expect(stateWords(line(['r_73']), 0, tags)).toBe('After LIN-73')
+  expect(stateWords(line(['r_74', 'r_75']), 0, tags)).toBe('Needs 74, 75')
+  expect(stateWords(line([]), 0, tags)).toBe('Queued')
 })
 
 /** A bridge that serves `messages` for the chat, `talking` for the board and fans stream events out to every subscriber. */
@@ -553,7 +562,7 @@ test('a bounce acted on is an amber note with the run to open; a fanout says Blo
   const head = el.querySelector('.router-fanout .router-card-head')!
   expect(head.textContent).toContain('Blocked fanout')
   expect(head.textContent).toContain('LIN-60')
-  expect(el.querySelector('.router-wait')!.textContent).toBe('1/1LIN-61Wake handlerFailed')
+  expect(el.querySelector('.router-wait')!.textContent).toBe('1/1Wake handlerFailed')
   await done()
 })
 
@@ -565,7 +574,7 @@ test('a proposal: pick an agent, Start, Send to another mate…, or Not now, eac
   const c = el.querySelector('.router-alert.proposal')!
   expect(c.querySelector('.router-card-head')!.textContent).toContain('review stage')
   expect(c.querySelector('.router-card-head')!.textContent).toContain('2 runs waiting 14 min')
-  expect(c.querySelector('.router-chip')!.textContent).toBe('Profile · default ⌄')
+  expect(c.querySelector('.router-sel')!.textContent).toBe('Profile · default ⌄')
   // No Codex or ACP agent installed here: only Claude can be picked.
   expect([...c.querySelectorAll('[role=radio]')].map((r) => [r.textContent, (r as HTMLButtonElement).disabled])).toEqual([['Claude', false], ['Codex', true], ['ACP', true]])
   const posts = () => calls.filter((x) => x[0] === 'POST')
