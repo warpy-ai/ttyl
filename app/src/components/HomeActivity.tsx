@@ -107,7 +107,7 @@ export function HomeActivity({ bridge, state, workspace }: { bridge: Bridge; sta
           <ol>
             {rows.map((r, i) => (
               <li key={r.mate_id}>
-                <button type="button" className="home-activity-row" onClick={r.open}>
+                <button type="button" className="home-activity-row" data-row onClick={r.open}>
                   <span className="home-activity-n dim">{i + 1}</span>
                   {r.face}
                   <span className="home-activity-who">
@@ -143,7 +143,7 @@ function ByMate({ years, today }: { years: (Who & { mate_id: string; total: numb
     <ol className="home-activity-years">
       {years.map((y) => (
         <li key={y.mate_id}>
-          <button type="button" className="home-activity-year" onClick={y.open}>
+          <button type="button" className="home-activity-year" data-row onClick={y.open}>
             <span className="home-activity-whois">
               {y.face}
               <span className="home-activity-who">

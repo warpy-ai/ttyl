@@ -4215,3 +4215,6 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .threads-more { margin-top: 8px; font-size: 12px; color: var(--text-dim); }
 .threads-empty { padding: 24px 0; }
 .threads-error { margin: 8px 0 0; color: var(--error); font-size: 12px; }
+
+/* The list keys (H9): J and K land the keyboard on a row. */
+.home-board-card:focus-visible, .crew-strip-run:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 2px; }

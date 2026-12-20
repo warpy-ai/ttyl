@@ -23,8 +23,8 @@ afterAll(() => GlobalRegistrator.unregister())
 
 const state = {
   mates: [
-    { id: 'pm', number: 1, name: 'pm', workspace: 1, model: 'opus', status: 'waiting' },
-    { id: 'eng', number: 2, name: 'eng', workspace: 1, model: 'codex', status: 'working' },
+    { id: 'pm', number: 1, name: 'pm', workspace: 1, model: 'opus', status: 'waiting', last_reply: 'Shipped.' },
+    { id: 'eng', number: 2, name: 'eng', workspace: 1, model: 'codex', status: 'working', last_reply: 'On it.' },
     { id: 'other', number: 1, name: 'site', workspace: 2, model: 'opus', status: 'waiting' },
   ],
   helpers: [],
@@ -54,6 +54,7 @@ async function mount(tab: HomeTab, opts: { resting?: boolean; crew?: boolean; ru
     showRouter: () => void calls.push('captain'),
     showProject: async () => void calls.push('project'),
     openBox: async (id: string) => void calls.push(`open ${id}`),
+    setTarget: () => {},
     onEvent: () => () => {},
     onConnection: () => () => {},
   } as unknown as Bridge
@@ -209,3 +210,25 @@ test('the Lanes tab says its window and runs right of the tabs, and follows the 
   await act(async () => root.unmount())
   done()
 })
+
+test('J and K walk the Threads rows, the arrows too, and Enter opens the row', async () => {
+  const { el, calls, done } = await mount('threads')
+  const home = el.querySelector('.project-home')!
+  const rows = [...el.querySelectorAll('.thread-row')]
+  expect(rows.length).toBeGreaterThan(1)
+  await key(home, { key: 'j', code: 'KeyJ' })
+  expect(document.activeElement).toBe(rows[0]!)
+  await key(document.activeElement!, { key: 'j', code: 'KeyJ' })
+  expect(document.activeElement).toBe(rows[1]!)
+  await key(document.activeElement!, { key: 'k', code: 'KeyK' })
+  expect(document.activeElement).toBe(rows[0]!)
+  await key(document.activeElement!, { key: 'ArrowDown', code: 'ArrowDown' })
+  expect(document.activeElement).toBe(rows[1]!)
+  // The last row stays put.
+  for (let i = 0; i < rows.length; i++) await key(document.activeElement!, { key: 'j', code: 'KeyJ' })
+  expect(document.activeElement).toBe(rows.at(-1)!)
+  await key(document.activeElement!, { key: 'Enter', code: 'Enter' })
+  expect(calls.filter((c) => c.startsWith('open ')).length).toBe(1)
+  done()
+})
+

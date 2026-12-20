@@ -81,7 +81,7 @@ export function ProjectHome({
         return
       }
       // A resting home keeps no Esc of its own, but a run's detail goes back to the graph.
-      if (e.key !== 'Escape' || (resting && !run)) return
+      if (!matches(e, 'home-back') || (resting && !run)) return
       if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]')) return
       e.preventDefault()
       if (run) void bridge.showCrew(null)
@@ -113,12 +113,25 @@ export function ProjectHome({
   const said = chat.lines ? [...new Set(chat.lines.filter((l) => l.role === 'owner').map((l) => l.text).reverse())].slice(0, 50) : []
 
   // ⌥1–6 while the home has the keyboard: the bar's ⌥digit answers a question, so the home takes it only here (D2).
+  // The arrows, J and K walk the tab's list and Enter opens the row (H9).
   const onKeyDown = (e: ReactKeyboardEvent) => {
-    if ((e.target as HTMLElement).closest('input, textarea, select')) return
-    const i = keyIndex(e.nativeEvent, 'home-tab')
-    if (i < 0) return
+    if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return
+    const n = e.nativeEvent
+    const i = keyIndex(n, 'home-tab')
+    const step = keyIndex(n, 'home-move')
+    if (i >= 0) go(HOME_TABS[i]!)
+    else if (step >= 0) moveRow(root.current, step % 2 ? 1 : -1)
+    else if (!(matches(n, 'home-open') && openRow())) return
     e.preventDefault()
-    go(HOME_TABS[i]!)
+  }
+  // Enter on a row: a run in the strip opens its detail (C6), any other row does what its click does.
+  const openRow = () => {
+    const row = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-row]')
+    if (!row || !root.current?.contains(row)) return false
+    // The detail takes the strip's place, so the keyboard goes back to the home for its Esc and list keys.
+    if (row.dataset.run) void bridge.showCrew(row.dataset.run).then(() => root.current?.focus())
+    else row.click()
+    return true
   }
 
   const meta: string[] = [
@@ -279,4 +292,18 @@ function RunCrumb({ bridge, workspace, run }: { bridge: Bridge; workspace: numbe
     return () => void (live = false)
   }, [bridge, workspace, run])
   return <span className="home-tabs-note home-run-crumb dim">{tx('{tab} › {run} · esc back', { tab: homeTabName('graph'), run: <span className="ink">{tag}</span> })}</span>
+}
+
+/**
+ * The list keys (H9): the next or the previous row of the tab's list, with
+ * the keyboard on it. A row marked `data-row="pick"` (a run in the strip) is
+ * picked as the keyboard lands on it, as a click would.
+ */
+function moveRow(home: HTMLElement | null, by: 1 | -1) {
+  const rows = [...(home?.querySelectorAll<HTMLElement>('.home-body [data-row]') ?? [])]
+  if (!rows.length) return
+  const at = rows.findIndex((r) => r.contains(document.activeElement))
+  const next = rows[at < 0 ? (by > 0 ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, at + by))]!
+  next.focus()
+  if (next.dataset.row === 'pick') next.click()
 }

@@ -126,7 +126,7 @@ function Tasks({ bridge, state, workspace }: { bridge: Bridge; state: DaemonStat
           {cols.waiting.map((x) => {
             const needs = x.needs.flatMap((id) => taskText.get(id) ?? [])
             return (
-              <li key={x.id} className="home-board-card">
+              <li key={x.id} className="home-board-card" data-row tabIndex={-1}>
                 {where(x.run, x.stage)}
                 <span className="home-board-chipline">
                   <span className="home-board-tag">{tn(x.needs.length, 'needs 1 task', 'needs {n} tasks')}</span>
@@ -139,7 +139,7 @@ function Tasks({ bridge, state, workspace }: { bridge: Bridge; state: DaemonStat
         </Column>
         <Column title={t('Ready')} why={t('In drain order: rework, then needs, then new.')} n={cols.ready.length}>
           {cols.ready.map((q) => (
-            <li key={`${q.stage} ${q.run} ${q.enqueued_at}`} className="home-board-card">
+            <li key={`${q.stage} ${q.run} ${q.enqueued_at}`} className="home-board-card" data-row tabIndex={-1}>
               {where(q.run, q.stage)}
               <span className="home-board-chipline">
                 <span className={`home-board-tag ${q.kind}`}>{kindWord(q.kind)}</span>
@@ -152,7 +152,7 @@ function Tasks({ bridge, state, workspace }: { bridge: Bridge; state: DaemonStat
         <Column title={t('Claimed')} why={t('Each claim is a lease. ttyld renews it during a turn.')} n={cols.claimed.length}>
           {cols.claimed.map((l) => (
             <li key={`${l.stage} ${l.run} ${l.mate_id}`}>
-              <button type="button" className="home-board-card home-board-claim" title={t('Open {mate}', { mate: name(l.mate_id) })} onClick={() => void openMate(l.mate_id)}>
+              <button type="button" className="home-board-card home-board-claim" data-row title={t('Open {mate}', { mate: name(l.mate_id) })} onClick={() => void openMate(l.mate_id)}>
                 {where(l.run, l.stage)}
                 {l.task && <span className="home-board-task">{l.task}</span>}
                 <span className="home-board-holder">
@@ -167,7 +167,7 @@ function Tasks({ bridge, state, workspace }: { bridge: Bridge; state: DaemonStat
         </Column>
         <Column title={t('Blocked')} why={t('Held for a person. The Captain brings it to you.')} n={cols.blocked.length}>
           {cols.blocked.map((x) => (
-            <li key={x.id} className="home-board-card">
+            <li key={x.id} className="home-board-card" data-row tabIndex={-1}>
               {where(x.run, x.stage)}
               <span className="home-board-chipline">
                 <span className="home-board-tag bad">{x.block_kind ?? x.state}</span>
