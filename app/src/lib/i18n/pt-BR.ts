@@ -2670,7 +2670,7 @@ const ptBR: Record<string, string> = {
   'Project settings': 'Ajustes do projeto',
   'Coming next': 'Vem a seguir',
   // The Board tab (components/HomeBoard.tsx, H7).
-  'Board view': 'Visão do quadro',
+  'Board views': 'Visões do quadro',
   'Channels': 'Canais',
   'Talk': 'Conversa',
   'For You': 'Para você',

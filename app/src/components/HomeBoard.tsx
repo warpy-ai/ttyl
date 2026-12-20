@@ -1,5 +1,5 @@
-// The Project home's Board tab (H7; frame B2): a switch between Channels,
-// Tasks, Talk and For You. Tasks lays every run out by its claim state from
+// The Project home's Board tab (H7; frames B1–B5): Channels, Tasks, Talk
+// and For You, switched from the right of the home's tab row. Tasks lays every run out by its claim state from
 // `GET /v1/crew/debug`: Waiting (tasks that need another), Ready (the queue
 // in drain order), Claimed (the leases, ticking down) and Blocked, then the
 // crew log below. A Claimed card opens the mate that holds it. Channels,
@@ -14,8 +14,9 @@ import { CrewOff, Stream, Unreachable } from './Crew.tsx'
 import { RouterMark } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
 
-type BoardView = 'channels' | 'tasks' | 'talk' | 'you'
-const VIEWS: BoardView[] = ['channels', 'tasks', 'talk', 'you']
+export const BOARD_VIEWS = ['channels', 'tasks', 'talk', 'you'] as const
+export type BoardView = (typeof BOARD_VIEWS)[number]
+const BOARD_KEY = 'ttyl.home.board'
 
 const viewName = (v: BoardView) => (v === 'channels' ? t('Channels') : v === 'tasks' ? t('Tasks') : v === 'talk' ? t('Talk') : t('For You'))
 const viewNext = (v: BoardView) =>
@@ -31,17 +32,45 @@ const clock = (ms: number) => {
 }
 const hours = (ms: number) => `${Math.floor(ms / HOUR)}h ${two(Math.floor((ms % HOUR) / 60_000))}m`
 
-export function HomeBoard({ bridge, state, workspace, crewOn }: { bridge: Bridge; state: DaemonState; workspace: number; crewOn: boolean }) {
-  const [view, setView] = useState<BoardView>('tasks')
+/** The Board's view, kept across visits: Channels the first time. */
+export function useBoardView(): [BoardView, (v: BoardView) => void] {
+  const [view, setView] = useState<BoardView>(() => {
+    try {
+      const v = localStorage.getItem(BOARD_KEY)
+      return (BOARD_VIEWS as readonly string[]).includes(v ?? '') ? (v as BoardView) : 'channels'
+    } catch {
+      return 'channels'
+    }
+  })
+  return [
+    view,
+    (v) => {
+      setView(v)
+      try {
+        localStorage.setItem(BOARD_KEY, v)
+      } catch {
+        // No storage: the pick lasts until the home closes.
+      }
+    },
+  ]
+}
+
+/** The Board's views, at the right of the home's tab row (B1–B5). */
+export function BoardSwitch({ view, onView }: { view: BoardView; onView(v: BoardView): void }) {
+  return (
+    <span className="crew-seg home-board-seg" role="group" aria-label={t('Board views')}>
+      {BOARD_VIEWS.map((v) => (
+        <button key={v} type="button" aria-pressed={v === view} className={v === view ? 'on' : ''} onClick={() => onView(v)}>
+          {viewName(v)}
+        </button>
+      ))}
+    </span>
+  )
+}
+
+export function HomeBoard({ bridge, state, workspace, crewOn, view }: { bridge: Bridge; state: DaemonState; workspace: number; crewOn: boolean; view: BoardView }) {
   return (
     <div className="home-board">
-      <div className="crew-seg home-board-seg" role="tablist" aria-label={t('Board view')}>
-        {VIEWS.map((v) => (
-          <button key={v} type="button" role="tab" aria-selected={v === view} className={v === view ? 'on' : ''} onClick={() => setView(v)}>
-            {viewName(v)}
-          </button>
-        ))}
-      </div>
       {!crewOn ? (
         <CrewOff bridge={bridge} workspace={workspace} on={() => {}} />
       ) : view === 'tasks' ? (

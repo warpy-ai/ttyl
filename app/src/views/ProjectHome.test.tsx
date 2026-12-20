@@ -215,11 +215,28 @@ test('the Threads tab shows this project’s threads, not a placeholder', async 
   done()
 })
 
-test('the Board tab is the crew board, opening on Tasks', async () => {
-  const { el, done } = await mount('board')
-  expect(el.querySelector('.home-board [role="tab"][aria-selected="true"]')!.textContent).toBe('Tasks')
-  expect(el.querySelector('.home-board-cols')).not.toBeNull()
-  done()
+test('the Board’s views switch from the right of the tab row, open on Channels and keep the pick', async () => {
+  localStorage.removeItem('ttyl.home.board')
+  try {
+    const { el, done } = await mount('board')
+    const seg = () => [...el.querySelectorAll<HTMLElement>('.home-tabs .home-board-seg button')]
+    expect(seg().map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([
+      ['Channels', 'true'],
+      ['Tasks', 'false'],
+      ['Talk', 'false'],
+      ['For You', 'false'],
+    ])
+    await act(async () => seg()[1]!.click())
+    expect(el.querySelector('.home-board-cols')).not.toBeNull()
+    expect(localStorage.getItem('ttyl.home.board')).toBe('tasks')
+    await done()
+    // Crew off: no switch, the board offers to turn Crew on.
+    const off = await mount('board', { crew: false })
+    expect(off.el.querySelector('.home-board-seg')).toBeNull()
+    await off.done()
+  } finally {
+    localStorage.removeItem('ttyl.home.board')
+  }
 })
 
 test('the Lanes tab says its window and runs right of the tabs, and follows the pick in the lanes', async () => {

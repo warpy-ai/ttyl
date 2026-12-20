@@ -1,11 +1,11 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { act, createElement } from 'react'
-import { createRoot } from 'react-dom/client'
+import { createRoot, isolate } from '../lib/testing.ts'
 import type { Bridge } from '../lib/bridge.ts'
 import type { CrewBoard } from '../lib/crew.ts'
 import type { DaemonState } from '../lib/store.ts'
-import { HomeBoard } from './HomeBoard.tsx'
+import { BoardSwitch, HomeBoard, type BoardView } from './HomeBoard.tsx'
 
 // The Board tab (H7, B2): a switch whose Tasks view lays the crew's work out
 // by claim state, a stage filter, Claimed cards that open their mate, and
@@ -16,6 +16,7 @@ beforeAll(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 })
 afterAll(() => GlobalRegistrator.unregister())
+isolate()
 
 const state = {
   mates: [
@@ -50,7 +51,7 @@ const board: CrewBoard & Record<string, unknown> = {
   warnings: [],
 }
 
-async function mount(crewOn = true) {
+async function mount(crewOn = true, view: BoardView = 'tasks') {
   const calls: string[] = []
   const bridge = {
     api: async (m: string, path: string) => {
@@ -69,7 +70,7 @@ async function mount(crewOn = true) {
   const el = document.createElement('div')
   document.body.append(el)
   const root = createRoot(el)
-  await act(async () => root.render(createElement(HomeBoard, { bridge, state, workspace: 1, crewOn })))
+  await act(async () => root.render(createElement(HomeBoard, { bridge, state, workspace: 1, crewOn, view })))
   await act(async () => await new Promise((r) => setTimeout(r, 0)))
   return { el, calls, done: () => act(() => root.unmount()) }
 }
@@ -78,21 +79,23 @@ const texts = (el: Element, sel: string) => [...el.querySelectorAll(sel)].map((x
 const col = (el: HTMLElement, name: string) => el.querySelector<HTMLElement>(`.home-board-col[aria-label="${name}"]`)!
 const counts = (el: HTMLElement) => texts(el, '.home-board-col .home-board-count')
 
-test('the switch opens on Tasks; the other views say what comes next', async () => {
-  const { el, done } = await mount()
-  const tabs = [...el.querySelectorAll<HTMLElement>('.home-board-seg [role="tab"]')]
-  expect(tabs.map((b) => [b.textContent, b.getAttribute('aria-selected')])).toEqual([
+test('the switch names the four views, marks the one shown and reports a pick', async () => {
+  const picked: string[] = []
+  const el = document.createElement('div')
+  document.body.append(el)
+  const root = createRoot(el)
+  await act(async () => root.render(createElement(BoardSwitch, { view: 'tasks', onView: (v: BoardView) => void picked.push(v) })))
+  const tabs = [...el.querySelectorAll<HTMLElement>('.home-board-seg button')]
+  expect(tabs.map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([
     ['Channels', 'false'],
     ['Tasks', 'true'],
     ['Talk', 'false'],
     ['For You', 'false'],
   ])
-  expect(el.querySelector('.home-board-cols')).not.toBeNull()
   await act(async () => tabs[2]!.click())
-  expect(tabs[2]!.getAttribute('aria-selected')).toBe('true')
-  expect(el.querySelector('.home-board-cols')).toBeNull()
-  expect(el.querySelector('.home-board-next b')!.textContent).toBe('Coming next')
-  await done()
+  expect(picked).toEqual(['talk'])
+  await act(async () => root.unmount())
+  el.remove()
 })
 
 test('each column holds its work, counted, from the board ttyld sends', async () => {
