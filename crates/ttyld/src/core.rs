@@ -292,6 +292,8 @@ struct Inner {
     feed_scoring: HashSet<u32>,
     /// Workspaces whose finished run is with the judge (core/crew_run_scores.rs).
     run_scoring: HashSet<u32>,
+    /// Grouped merge cards still being processed by this daemon.
+    active_set_merges: HashSet<String>,
     /// The heavy builds running now, machine-wide (core/builds.rs).
     builds: builds::Builds,
     /// ttyld's data dir, where crew maps live (core/crew.rs).
@@ -498,6 +500,7 @@ impl Core {
                 routing: HashSet::new(),
                 feed_scoring: HashSet::new(),
                 run_scoring: HashSet::new(),
+                active_set_merges: HashSet::new(),
                 builds: Default::default(),
                 data_dir: cfg.data_dir.clone(),
                 talking: Vec::new(),

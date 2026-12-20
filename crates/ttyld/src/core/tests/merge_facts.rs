@@ -339,6 +339,75 @@ async fn a_late_failure_does_not_reopen_a_card_the_poller_settled() {
     assert!(shown(&mut rx).is_empty());
 }
 
+#[tokio::test]
+async fn a_set_card_stuck_merging_is_settled_from_github() {
+    let f = fixture();
+    let (review, _run, _conns) = asked(&f, &["o/r#7", "o/web#2"]);
+    let mut pr = pull(vec![], vec![]);
+    f.core.record_watch(&review.id, &pr, None);
+    pr.repo = "o/web".into();
+    pr.number = 2;
+    f.core.record_watch(&review.id, &pr, None);
+    let card = || {
+        f.core
+            .merges()
+            .unwrap()
+            .into_iter()
+            .find(|m| m.repo == "o/r")
+            .unwrap()
+    };
+    let id = card().id;
+    let interrupted = || {
+        f.core
+            .lock()
+            .db
+            .execute("UPDATE merges SET state = 'merging' WHERE id = ?1", [&id])
+            .unwrap();
+    };
+
+    interrupted();
+    let cards = f.core.unsettled_cards();
+    assert_eq!(cards.len(), 1);
+    let mut members = cards[0].set.clone();
+    assert_eq!(members.len(), 2);
+    members[0].state = PrState::Merged;
+
+    // A live request may still make progress on the other PR.
+    f.core.lock().active_set_merges.insert(id.clone());
+    assert!(f.core.unsettled_cards().is_empty());
+    f.core.reconcile_set_card(&id, &members).unwrap();
+    assert_eq!(card().state, MergeState::Merging);
+    f.core.lock().active_set_merges.remove(&id);
+
+    f.core.reconcile_set_card(&id, &members).unwrap();
+    let partial = card();
+    assert_eq!(partial.state, MergeState::Open);
+    assert_eq!(partial.note.as_deref(), Some("Still open: o/web#2."));
+    assert_eq!(partial.set[0].state, PrState::Merged);
+
+    // GitHub has both results after a second interruption, even though
+    // the watch still has the second PR open.
+    interrupted();
+    members[1].state = PrState::Merged;
+    let mut rx = f.core.event_sender().subscribe();
+    f.core.reconcile_set_card(&id, &members).unwrap();
+    let settled = card();
+    assert_eq!(settled.state, MergeState::Merged);
+    assert!(settled
+        .set
+        .iter()
+        .all(|member| member.state == PrState::Merged));
+    let updates = shown(&mut rx);
+    assert_eq!(updates.len(), 2);
+    assert!(updates.iter().all(|m| m.state == MergeState::Merged));
+    assert!(f.core.unsettled_cards().is_empty());
+
+    members[1].state = PrState::Open;
+    f.core.reconcile_set_card(&id, &members).unwrap();
+    assert_eq!(card(), settled);
+    assert!(shown(&mut rx).is_empty());
+}
+
 /// A pull request closed without merging settles its card, and the poller
 /// stops asking about it.
 #[tokio::test]

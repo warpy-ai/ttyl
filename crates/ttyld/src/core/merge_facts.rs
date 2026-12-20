@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use super::prs::check_failed;
 use super::*;
 use crate::github::PullCheck;
-use ttyl_api::api::{MergeState, MergeView, PrState, PullDetail};
+use ttyl_api::api::{MergeState, MergeView, PrState, PullDetail, SetPr};
 
 /// How long a card may sit in `merging` before GitHub's word decides it.
 const MERGING_STALE_MS: i64 = 5 * 60_000;
@@ -112,11 +112,9 @@ impl Core {
         });
     }
 
-    /// Cards of lone pull requests that wait on GitHub's word: `merging`
-    /// ones (the merge may have finished with nobody to record it), and
-    /// `open` ones the watch no longer follows because their pull request
-    /// left `open` and `draft`.
-    pub(super) fn unsettled_cards(&self) -> Vec<(String, String, u64)> {
+    /// Merging cards whose result may have gone unrecorded, plus open lone
+    /// cards the watch no longer follows.
+    pub(super) fn unsettled_cards(&self) -> Vec<MergeView> {
         let inner = self.lock();
         let ids: Vec<String> = inner
             .db
@@ -134,9 +132,9 @@ impl Core {
             })
             .unwrap_or_default();
         ids.iter()
+            .filter(|id| !inner.active_set_merges.contains(*id))
             .filter_map(|id| Self::merge_row(&inner, id))
-            .filter(|m| m.set.is_empty())
-            .map(|m| (m.id, m.repo, m.number))
+            .filter(|m| m.set.is_empty() || m.state == MergeState::Merging)
             .collect()
     }
 
@@ -158,7 +156,33 @@ impl Core {
         if !self.reconcile_due(now) {
             return;
         }
-        for (id, repo, number) in self.unsettled_cards() {
+        'cards: for card in self.unsettled_cards() {
+            let MergeView {
+                id,
+                repo,
+                number,
+                mut set,
+                ..
+            } = card;
+            if !set.is_empty() {
+                for member in &mut set {
+                    match github.pull_state(&member.repo, member.number, None).await {
+                        PullCheck::Now { state, .. } => member.state = state,
+                        PullCheck::Unknown => {
+                            self.reconcile_next(now_ms() + RECONCILE_BACKOFF_MS);
+                            return;
+                        }
+                        PullCheck::Unchanged | PullCheck::Missing => {
+                            // There is no reliable group result with one member unknown.
+                            continue 'cards;
+                        }
+                    }
+                }
+                if let Err(e) = self.reconcile_set_card(&id, &set) {
+                    tracing::warn!("couldn't settle the set card {id}: {e}");
+                }
+                continue;
+            }
             // Only the pull request itself: its state and merge commit.
             match github.pull_state(&repo, number, None).await {
                 PullCheck::Now {
@@ -174,6 +198,106 @@ impl Core {
                 }
             }
         }
+    }
+
+    /// An interrupted set merge, with a fresh state for every member.
+    pub(super) fn reconcile_set_card(&self, id: &str, members: &[SetPr]) -> Result<()> {
+        let mut inner = self.lock();
+        let Some(card) = Self::merge_row(&inner, id) else {
+            return Ok(());
+        };
+        if card.state != MergeState::Merging
+            || card.set.is_empty()
+            || inner.active_set_merges.contains(id)
+            || !card
+                .set
+                .iter()
+                .map(|p| (&p.repo, p.number))
+                .eq(members.iter().map(|p| (&p.repo, p.number)))
+        {
+            return Ok(());
+        }
+
+        let left: Vec<_> = members
+            .iter()
+            .filter(|p| p.state.is_live())
+            .map(|p| format!("{}#{}", p.repo, p.number))
+            .collect();
+        let merged = members.iter().any(|p| p.state == PrState::Merged);
+        let remaining_in_set = members
+            .iter()
+            .filter(|p| p.state != PrState::Closed)
+            .count();
+        let anchor_closed = members
+            .iter()
+            .any(|p| p.repo == card.repo && p.number == card.number && p.state == PrState::Closed);
+        let (state, note) = if left.is_empty() && merged {
+            ("merged", None)
+        } else if left.is_empty() {
+            (
+                "declined",
+                Some("The pull requests were closed on GitHub without merging.".into()),
+            )
+        } else if anchor_closed && remaining_in_set < 2 {
+            (
+                "declined",
+                Some(format!(
+                    "The card's pull request was closed. Still open: {}.",
+                    left.join(", ")
+                )),
+            )
+        } else {
+            ("open", Some(format!("Still open: {}.", left.join(", "))))
+        };
+        let now = now_ms();
+        let mut siblings = Vec::new();
+        let inner = &mut *inner;
+        let tx = inner.db.transaction()?;
+        for p in members {
+            tx.execute(
+                "UPDATE mate_prs SET state = ?4 WHERE mate_id = ?1 AND repo = ?2 AND number = ?3",
+                params![card.mate_id, p.repo, p.number as i64, p.state.as_str()],
+            )?;
+            if p.state == PrState::Merged {
+                let sibling: Option<String> = tx
+                    .query_row(
+                        "SELECT id FROM merges WHERE repo = ?1 AND number = ?2 AND id != ?3
+                       AND state IN ('open', 'merging')",
+                        params![p.repo, p.number as i64, id],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                if let Some(sibling) = sibling.filter(|id| !inner.active_set_merges.contains(id)) {
+                    tx.execute(
+                        "UPDATE merges SET state = 'merged', note = NULL, resolved_at = ?2, wait_green = 0
+                         WHERE id = ?1",
+                        params![sibling, now],
+                    )?;
+                    siblings.push(sibling);
+                }
+            }
+        }
+        tx.execute(
+            "UPDATE merges SET state = ?2, note = ?3, resolved_at = ?4, wait_green = 0 WHERE id = ?1",
+            params![id, state, note, (state != "open").then_some(now)],
+        )?;
+        tx.commit()?;
+        for p in members.iter().filter(|p| !p.state.is_live()) {
+            Self::drop_settled_tasks(
+                inner,
+                &card.mate_id,
+                &p.repo,
+                p.number,
+                p.state == PrState::Merged,
+            );
+        }
+        for id in std::iter::once(id).chain(siblings.iter().map(String::as_str)) {
+            if let Some(merge) = Self::merge_row(inner, id) {
+                self.emit(StreamEvent::Merge { merge });
+            }
+        }
+        self.refresh(inner, &card.mate_id, false);
+        Ok(())
     }
 
     /// Whether the cards are due another look at GitHub, and the next one
