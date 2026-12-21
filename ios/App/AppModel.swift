@@ -8,8 +8,10 @@ enum Route: Hashable {
     case mate(String)
     /// The asks waiting, starting with this mate's.
     case review(String)
-    /// A project's roster, backlog and sessions.
+    /// A project's screen: its Captain, mates and artifacts.
     case project(Int)
+    /// A project's Captain chat, where a project opens.
+    case captain(Int)
 }
 
 /// What changed while the phone was put away, for the line at the top of
@@ -174,7 +176,8 @@ final class AppModel: ObservableObject {
 
     #if DEBUG
     private func showDemoBoard() {
-        board = Demo.board()
+        if Demo.canvas { UserDefaults.standard.set(Demo.canvasPins, forKey: Prefs.homePinned) }
+        board = Demo.canvas ? Demo.canvasBoard() : Demo.board()
         agents = Demo.agents
         connection = .live
         if Demo.briefing { briefing = Briefing(board: board, since: Demo.now() - 50 * 60_000) }
@@ -1026,6 +1029,76 @@ final class AppModel: ObservableObject {
         } catch {
             show(error)
         }
+    }
+
+    // ---- a project's Captain and artifacts (canvas I2, I3) ------------------------
+
+    /// Each project's artifacts the phone loaded, newest first.
+    @Published private(set) var projectArtifacts: [Int: [ArtifactView]] = [:]
+
+    func loadArtifacts(project n: Int) async {
+        #if DEBUG
+        if Demo.isOn {
+            projectArtifacts[n] = Demo.canvasArtifacts(n)
+            return
+        }
+        #endif
+        guard let client else { return }
+        do {
+            projectArtifacts[n] = try await client.artifacts(inProject: n).sorted { $0.updatedAt > $1.updatedAt }
+        } catch {
+            show(error)
+        }
+    }
+
+    func loadCaptain(_ n: Int) async {
+        #if DEBUG
+        if Demo.isOn {
+            if board.captain[n] == nil { board.load(captain: CaptainChat(workspace: n, messages: [])) }
+            return
+        }
+        #endif
+        guard let client else { return }
+        do {
+            board.load(captain: try await client.captain(n))
+        } catch {
+            show(error)
+        }
+    }
+
+    /// Says `text` to project `n`'s Captain. Your line shows at once; the
+    /// answer replaces the chat when it comes.
+    func say(_ text: String, toCaptain n: Int) {
+        let now = Self.nowMs()
+        board.merge(captain: n, CaptainLine(id: "pending:\(now)", role: "owner", text: text, createdAt: now))
+        #if DEBUG
+        if Demo.isOn {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1.2))
+                self.board.merge(captain: n, Demo.captainReply(to: text, n: n, now: Self.nowMs()))
+            }
+            return
+        }
+        #endif
+        Task {
+            do {
+                board.load(captain: try await live().say(text, toCaptain: n))
+            } catch {
+                show(error)
+            }
+        }
+    }
+
+    /// Answers an ask the Captain relayed.
+    func answer(captainAsk line: CaptainLine, in n: Int, _ text: String) {
+        var answered = line
+        answered.state = "answered"
+        answered.answer = text
+        board.merge(captain: n, answered)
+        #if DEBUG
+        if Demo.isOn { return }
+        #endif
+        act { try await $0.answer(captainAsk: line.id, in: n, text) }
     }
 
     /// Picks a backlog session up, starts a mate on a new session, or takes

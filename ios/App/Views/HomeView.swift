@@ -67,6 +67,7 @@ struct HomeView: View {
                 case .mate(let id): MatePager(start: id).id(id)
                 case .review(let id): ReviewView(mateId: id)
                 case .project(let n): ProjectScreen(n: n)
+                case .captain(let n): CaptainScreen(n: n)
                 }
             }
         }

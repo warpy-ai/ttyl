@@ -79,6 +79,10 @@ public struct CaptainLine: Codable, Equatable, Sendable, Identifiable {
 public struct CaptainChat: Decodable, Equatable, Sendable {
     public var workspace: Int
     public var messages: [CaptainLine]
+
+    public init(workspace: Int, messages: [CaptainLine]) {
+        self.workspace = workspace; self.messages = messages
+    }
 }
 
 /// What the Captain chat draws, in order.

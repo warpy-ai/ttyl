@@ -1,0 +1,132 @@
+#if DEBUG
+import Foundation
+import TtylKit
+
+/// `-demo -demoCanvas`: the made-up Mac as the iPhone canvas draws it
+/// (I1 to I3). Three pinned projects with their mates' updates, two more
+/// under All, ttyl's Captain chat with an ask, its mates in every state
+/// (Claude, Codex and Gemini) and twelve artifacts.
+extension Demo {
+    static var canvas: Bool { ProcessInfo.processInfo.arguments.contains("-demoCanvas") }
+
+    /// The projects pinned on home.
+    static let canvasPins = "1,2,3"
+
+    private static let folders = [1: "ttyl", 2: "lerio_front", 3: "2u", 4: "vcai", 5: "datastudy"]
+
+    static func canvasBoard() -> Board {
+        let now = now()
+        let min: Int64 = 60_000, hour = 60 * min, day = 24 * hour
+        var b = Board()
+        b.host = "studio-mac"
+        func mate(_ id: String, _ number: Int, _ name: String, slot: Int, _ status: MateStatus, _ att: Attention,
+                  ws: Int, model: String, ago: Int64, note: String? = nil, reply: String? = nil) -> Mate {
+            Mate(id: id, number: number, name: name, slot: slot, status: status, statusNote: note, workspace: ws,
+                 model: model, statusSince: now - ago, attention: att, lastReply: reply)
+        }
+        let mates = [
+            // ttyl: the Captain stands in for c0, the lead.
+            mate("c0", 1, "lead", slot: 0, .waiting, .settled, ws: 1, model: "opus", ago: 6 * day),
+            mate("pm", 2, "pm", slot: 7, .waiting, .settled, ws: 1, model: "opus", ago: 44 * min,
+                 reply: "Split #912 into lanes and hold"),
+            mate("eng", 3, "eng", slot: 5, .running, .working, ws: 1, model: "codex", ago: 2 * min,
+                 note: "Opened PR #962: Lanes hold on stale board"),
+            mate("eng2", 4, "eng-2", slot: 3, .waiting, .settled, ws: 1, model: "opus", ago: 52 * min,
+                 reply: "Rebased feat/912 on main"),
+            mate("review", 5, "review", slot: 4, .ask, .needsYou, ws: 1, model: "gemini", ago: 9 * min),
+            mate("qa", 6, "qa", slot: 6, .running, .working, ws: 1, model: "opus", ago: 31 * min,
+                 note: "Ran the crew suite, 214 passed"),
+            // lerio_front
+            mate("spec", 7, "spec", slot: 7, .waiting, .settled, ws: 2, model: "opus", ago: hour,
+                 reply: "Wrote the onboarding spec, 3 open questions"),
+            mate("shop", 8, "shop", slot: 3, .waiting, .settled, ws: 2, model: "codex", ago: 2 * hour,
+                 reply: "Moved checkout to the new store"),
+            // 2u
+            mate("deploy", 9, "deploy", slot: 5, .error, .needsYou, ws: 3, model: "opus", ago: 3 * day,
+                 note: "Stuck: the staging token expired"),
+            mate("infra", 10, "infra", slot: 1, .waiting, .settled, ws: 3, model: "codex", ago: 3 * day + hour,
+                 reply: "Pinned the Node version"),
+            mate("env", 11, "env", slot: 2, .waiting, .settled, ws: 3, model: "opus", ago: 4 * day,
+                 reply: "Added the staging environment"),
+            // All
+            mate("vc", 12, "vc", slot: 7, .waiting, .settled, ws: 4, model: "opus", ago: 5 * day,
+                 reply: "Tagged v0.3"),
+            mate("ds", 13, "ds", slot: 3, .waiting, .settled, ws: 5, model: "codex", ago: 36 * day,
+                 reply: "Plotted the cohort table"),
+        ]
+        b.mates = Dictionary(uniqueKeysWithValues: mates.map { ($0.id, $0) })
+        b.mates["eng"]?.prs = [PrLink(repo: "warpy-ai/ttyl", number: 962, url: "https://github.com/warpy-ai/ttyl/pull/962",
+                                      state: .open, title: "Lanes hold on stale board")]
+        b.approvals = [
+            "k1": Approval(id: "k1", mateId: "review", toolName: "Bash",
+                           description: "Merge #958 or wait for CI?",
+                           inputPreview: "gh pr merge 958 --squash", createdAt: now - 9 * min, folder: "~/code/ttyl"),
+        ]
+        b.workspaces = Dictionary(uniqueKeysWithValues: folders.map { n, name in
+            (n, Workspace(n: n, name: name, folder: "/Users/you/code/\(name)", crew: n == 1, retiredLead: n == 1 ? "c0" : nil))
+        })
+        b.usage = Usage(windows: [UsageWindow(kind: "five_hour", status: .allowed, used: 62, resetsAt: now + 140 * min)])
+        b.load(captain: CaptainChat(workspace: 1, messages: captainLines(now: now)))
+        return b
+    }
+
+    static func captainLines(now: Int64) -> [CaptainLine] {
+        let at = now - 3 * 60_000
+        return [
+            CaptainLine(id: "cl1", role: "owner", text: "What is everyone on?", createdAt: at),
+            CaptainLine(id: "cl2", role: "router", text: "Two mates are working, one is waiting on you.", createdAt: at + 2_000),
+            CaptainLine(id: "cl3", role: "router", text: "PR #962, lanes hold", createdAt: at + 3_000, kind: .task,
+                        run: "r_962", runTag: "#962", state: "running", mateId: "eng"),
+            CaptainLine(id: "cl4", role: "router", text: "Crew suite, 214 of 260", createdAt: at + 3_000, kind: .task,
+                        run: "r_960", runTag: "#960", state: "running", mateId: "qa"),
+            CaptainLine(id: "cl5", role: "router", text: "Review #958", createdAt: at + 3_000, kind: .task,
+                        run: "r_958", runTag: "#958", state: "blocked", mateId: "review"),
+            CaptainLine(id: "cl6", role: "router", text: "Merge #958 now, or wait for the CI rerun?", createdAt: at + 4_000,
+                        kind: .ask, fromLabel: "review", mateId: "review", options: ["Merge", "Wait for CI"]),
+        ]
+    }
+
+    /// What the Captain says back in the demo.
+    static func captainReply(to text: String, n: Int, now: Int64) -> CaptainLine {
+        CaptainLine(id: "cr\(now)", role: "router", text: "On it: eng takes it after #962.", createdAt: now + 1)
+    }
+
+    /// Project `n`'s artifacts, newest first.
+    static func canvasArtifacts(_ n: Int) -> [ArtifactView] {
+        guard n == 1 else { return [] }
+        let now = now()
+        let hour: Int64 = 3_600_000
+        let list: [(String, String, ArtifactKind, String, Int64)] = [
+            ("ca1", "Crew steering spec", .doc, "pm", 2 * hour),
+            ("ca2", "Lanes hold, before and after", .image, "eng", 3 * hour),
+            ("ca3", "Launch plan", .doc, "c0", 26 * hour),
+            ("ca4", "Board API notes", .doc, "eng", 30 * hour),
+            ("ca5", "Crew suite timings", .table, "qa", 34 * hour),
+            ("ca6", "Hold button states", .image, "eng2", 40 * hour),
+            ("ca7", "Review checklist", .doc, "review", 48 * hour),
+            ("ca8", "Stage map", .diagram, "c0", 52 * hour),
+            ("ca9", "Release script", .code, "eng", 60 * hour),
+            ("ca10", "Flaky tests", .table, "qa", 70 * hour),
+            ("ca11", "Onboarding copy", .doc, "pm", 80 * hour),
+            ("ca12", "Lanes preview", .page, "eng2", 90 * hour),
+        ]
+        return list.map { id, title, kind, mate, ago in
+            ArtifactView(id: id, mateId: mate, workspaceId: 1, title: title, kind: kind, name: "\(id).md", latest: 3,
+                         createdAt: now - ago - hour, updatedAt: now - ago,
+                         versions: (1...3).map { ArtifactVersion(n: $0, size: 900, createdAt: now - ago - Int64(3 - $0) * 600_000) })
+        }
+    }
+
+    static let canvasBodies = [
+        "ca1": """
+        # Crew steering
+
+        A mate's wheel sets its model, effort and how far it may go on its own. The crew's bounds keep every wheel inside the same ring.
+
+        ## What the Captain may change
+
+        Inside the bounds the Captain turns a wheel and says so. Outside them it asks you.
+        """,
+    ]
+}
+#endif
