@@ -211,11 +211,19 @@ public final class Client: @unchecked Sendable {
     /// Project `n`'s Captain chat, its latest lines.
     public func captain(_ n: Int) async throws -> CaptainChat { try await get("/v1/workspaces/\(n)/router/chat") }
 
-    /// Says `text` to project `n`'s Captain. ttyld answers once the Captain
-    /// has (up to 45 s), with the chat as it then stands.
-    public func say(_ text: String, toCaptain n: Int) async throws -> CaptainChat {
-        let body = try JSONSerialization.data(withJSONObject: ["text": text])
+    /// Says something to project `n`'s Captain, with what goes with it.
+    /// ttyld answers once the Captain has (up to 45 s), with the chat as it
+    /// then stands.
+    public func say(_ say: CaptainSay, toCaptain n: Int) async throws -> CaptainChat {
+        let body = try Wire.encoder().encode(say)
         return try Wire.decoder().decode(CaptainChat.self, from: try await raw("POST", "/v1/workspaces/\(n)/router/chat", body: body, timeout: 60))
+    }
+
+    /// An attached image's bytes, by its path on the Mac (`POST /v1/previews`).
+    public func preview(_ path: String) async throws -> Data {
+        let p: Preview = try await post("/v1/previews", ["path": path])
+        guard let data = Data(base64Encoded: p.dataB64) else { throw ClientError(status: 0, message: "Bad preview of \(path)") }
+        return data
     }
 
     /// Answers an ask the Captain relayed: an option or your own words go
