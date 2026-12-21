@@ -110,16 +110,22 @@ private struct CaptainRowView: View {
         }
     }
 
-    /// Your words: a raised bubble on the right.
+    /// Your words: a raised bubble on the right, what you sent with them
+    /// as tiles above it (I5, frame 3).
     private func mine(_ l: CaptainLine) -> some View {
-        Text(verbatim: l.text)
-            .type(.body)
-            .padding(Theme.Metric.bubblePadding)
-            .background(Theme.raised, in: RoundedRectangle(cornerRadius: Theme.Metric.bubbleRadius))
-            .textSelection(.enabled)
-            .frame(maxWidth: Theme.Metric.bubbleWidth + 32, alignment: .trailing)
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.vertical, 10)
+        VStack(alignment: .trailing, spacing: 6) {
+            if !l.attachments.isEmpty { SentAttachments(attachments: l.attachments) }
+            if !l.text.isEmpty {
+                Text(verbatim: l.text)
+                    .type(.body)
+                    .padding(Theme.Metric.bubblePadding)
+                    .background(Theme.raised, in: RoundedRectangle(cornerRadius: Theme.Metric.bubbleRadius))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: Theme.Metric.bubbleWidth + 32, alignment: .trailing)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.vertical, 10)
     }
 
     /// The Captain's words, on the ground.

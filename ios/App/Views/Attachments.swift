@@ -4,8 +4,10 @@ import TtylKit
 import UniformTypeIdentifiers
 
 /// The photos and files going with the next message, each uploaded to the
-/// Mac as soon as it's picked (`POST /v1/uploads`). Home's field and a
-/// mate's input bar each keep one.
+/// Mac as soon as it's picked (`POST /v1/uploads`), and for the Captain
+/// artifacts, which go by id. Home's field and a mate's input bar each keep
+/// one; a project's Captain keeps one on the model, so "Ask about this" on
+/// an artifact can put it there.
 @MainActor @Observable
 final class Attachments {
     /// The most a message carries (`MAX_ATTACHMENTS` in ttyld).
@@ -15,6 +17,8 @@ final class Attachments {
     var pickingPhotos = false
     var pickingFiles = false
     var takingPhoto = false
+    /// Something was put here from elsewhere: the field takes the keyboard.
+    var wantsFocus = false
 
     var isEmpty: Bool { files.isEmpty }
     var full: Bool { files.count >= Self.most }
@@ -25,6 +29,20 @@ final class Attachments {
 
     func remove(_ id: UUID) { files.removeAll { $0.id == id } }
     func clear() { files = [] }
+
+    #if DEBUG
+    /// The demo's: a file the made-up Mac already has.
+    func add(saved: Attachment, thumb: UIImage? = nil) {
+        files.append(PendingFile(id: UUID(), name: saved.name, thumb: thumb, attachment: saved))
+    }
+    #endif
+
+    /// An artifact, by id: nothing to upload, the Mac has it.
+    func add(artifact a: ArtifactView) {
+        guard !full, !files.contains(where: { $0.attachment?.artifact == a.id }) else { return }
+        files.append(PendingFile(id: UUID(), name: a.title, attachment: Attachment(
+            name: a.title, path: "", kind: a.kind == .image ? .image : .file, size: 0, artifact: a.id)))
+    }
 
     func add(_ item: PhotosPickerItem, via model: AppModel) {
         let id = UUID()
@@ -200,8 +218,9 @@ struct Camera: UIViewControllerRepresentable {
     }
 }
 
-/// What goes with the message, above the words: a photo as its thumbnail,
-/// a file as its name and size, each with its own ×.
+/// What goes with the message, above the words (canvas I5, frame 2): an
+/// 88 pt tile each, a photo as itself, a file or an artifact as its icon
+/// over its name, each with an × in its corner.
 struct AttachTray: View {
     let files: Attachments
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -216,10 +235,9 @@ struct AttachTray: View {
                                 .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.85)))
                         }
                     }
-                    // Room for the × that sits over each tile's corner.
                     .padding(.horizontal, 12)
                     .padding(.top, 12)
-                    .padding(.bottom, 2)
+                    .padding(.bottom, 4)
                 }
                 .transition(Motion.slide(.bottom, reduce: reduceMotion))
             }
@@ -228,59 +246,95 @@ struct AttachTray: View {
     }
 }
 
+/// The canvas's icons for attachments, on its 24 pt grid.
+enum AttachIcon {
+    static let camera = "M4 8h4l2-3h4l2 3h4v11H4zM12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7"
+    static let photo = "M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15 9h.01"
+    static let file = "M6 3h8l4 4v14H6zM14 3v4h4"
+    static let x = "M6 6l12 12M18 6L6 18"
+    static let send = "M12 19V5M6 11l6-6 6 6"
+}
+
 private struct PendingTile: View {
     let file: PendingFile
     let onRemove: () -> Void
 
     var body: some View {
-        Group {
-            if let thumb = file.thumb {
-                Image(uiImage: thumb).resizable().scaledToFill()
-                    .frame(width: 52, height: 52)
-            } else {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: file.name).font(.step(.sub)).foregroundStyle(Theme.text)
-                    if let detail {
-                        Text(verbatim: detail).font(.step(.cap)).foregroundStyle(Theme.dim)
-                    }
+        AttachTile(name: file.name, artifact: file.attachment?.artifact != nil, thumb: file.thumb)
+            .overlay {
+                if file.attachment == nil {
+                    Color.black.opacity(0.35)
+                    ProgressView().controlSize(.small).tint(.white)
                 }
-                .lineLimit(1)
-                .frame(maxWidth: 160, alignment: .leading)
-                .padding(.horizontal, 12)
-                .frame(height: 52)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay(alignment: .topTrailing) {
+                Button(action: onRemove) {
+                    PathIcon(d: AttachIcon.x).stroke(Theme.text, size: 12, width: 2.4)
+                        .frame(width: 22, height: 22)
+                        .background(Theme.bg.opacity(0.78), in: Circle())
+                        .padding(5)
+                        .frame(width: 44, height: 44, alignment: .topTrailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(t("Remove {name}", ["name": file.name]))
+            }
+            .accessibilityElement(children: .contain)
+    }
+}
+
+/// One attachment as the canvas draws it (I5): a photo filling the tile, a
+/// file or an artifact as its icon at the top and its name at the foot, or,
+/// `wide`, side by side in a short tile. A hairline inside the edge.
+struct AttachTile: View {
+    let name: String
+    var artifact = false
+    var thumb: UIImage?
+    var width: CGFloat = 88
+    var height: CGFloat = 88
+
+    private var wide: Bool { height < 70 }
+
+    var body: some View {
+        Group {
+            if let thumb {
+                Color.clear.overlay(Image(uiImage: thumb).resizable().scaledToFill())
+            } else if wide {
+                HStack(spacing: 8) {
+                    icon(18)
+                    label
+                }
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .background(Theme.raised)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    icon(20)
+                    Spacer(minLength: 0)
+                    label
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .background(Theme.raised)
             }
         }
-        .overlay {
-            if file.attachment == nil {
-                Color.black.opacity(0.35)
-                ProgressView().controlSize(.small).tint(.white)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.edge))
-        .overlay(alignment: .topTrailing) {
-            Button(action: onRemove) {
-                Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(Theme.text)
-                    .frame(width: 18, height: 18)
-                    .background(Theme.raised, in: Circle())
-                    .overlay(Circle().stroke(Theme.edge))
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .offset(x: 12, y: -12)
-            .accessibilityLabel(t("Remove {name}", ["name": file.name]))
-        }
-        .accessibilityElement(children: .contain)
+        .frame(width: width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.edge, lineWidth: 1))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: name))
     }
 
-    /// `48 KB · log`, once the Mac has it.
-    private var detail: String? {
-        guard let a = file.attachment else { return nil }
-        let size = ByteCountFormatter.string(fromByteCount: a.size, countStyle: .file)
-        let ext = (file.name as NSString).pathExtension.lowercased()
-        return ext.isEmpty ? size : "\(size) · \(ext)"
+    private func icon(_ size: CGFloat) -> some View {
+        PathIcon(d: artifact ? PathIcon.artifacts : AttachIcon.file).stroke(Theme.dim, size: size)
+    }
+
+    private var label: some View {
+        Text(verbatim: name)
+            .font(Theme.sans(Theme.Step.cap.size, .medium, relativeTo: .caption))
+            .foregroundStyle(Theme.text.opacity(0.85))
+            .lineLimit(1)
+            .truncationMode(.tail)
     }
 }

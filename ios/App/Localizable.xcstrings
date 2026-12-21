@@ -181,16 +181,6 @@
         }
       }
     },
-    "About “{title}”": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sobre “{title}”"
-          }
-        }
-      }
-    },
     "Accent": {
       "localizations": {
         "pt-BR": {
@@ -511,12 +501,42 @@
         }
       }
     },
+    "Attach": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anexar"
+          }
+        }
+      }
+    },
+    "Attach 1 item": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anexar 1 item"
+          }
+        }
+      }
+    },
     "Attach photos or files": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Anexar fotos ou arquivos"
+          }
+        }
+      }
+    },
+    "Attach {n} items": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anexar {n} itens"
           }
         }
       }
@@ -1751,6 +1771,16 @@
         }
       }
     },
+    "No artifacts in this project yet.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não há artefatos neste projeto."
+          }
+        }
+      }
+    },
     "No command starts with /{name}.": {
       "localizations": {
         "pt-BR": {
@@ -2057,6 +2087,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abre a conversa com o Capitão"
+          }
+        }
+      }
+    },
+    "Opens the artifact": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre o artefato"
           }
         }
       }
@@ -2521,6 +2561,16 @@
         }
       }
     },
+    "Recent": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recentes"
+          }
+        }
+      }
+    },
     "Record a voice message": {
       "localizations": {
         "pt-BR": {
@@ -2837,6 +2887,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Escanear o QR code"
+          }
+        }
+      }
+    },
+    "Screenshot": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Captura de tela"
           }
         }
       }
@@ -3187,6 +3247,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mostra cada passo"
+          }
+        }
+      }
+    },
+    "Shows only screenshots": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra só capturas de tela"
           }
         }
       }
@@ -3917,16 +3987,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Violeta"
-          }
-        }
-      }
-    },
-    "Voice message": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mensagem de voz"
           }
         }
       }

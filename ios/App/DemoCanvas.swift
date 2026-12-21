@@ -1,6 +1,6 @@
 #if DEBUG
-import Foundation
 import TtylKit
+import UIKit
 
 /// `-demo -demoCanvas`: the made-up Mac as the iPhone canvas draws it
 /// (I1 to I3). Three pinned projects with their mates' updates, two more
@@ -102,8 +102,69 @@ extension Demo {
         return b
     }
 
+    /// `-demoAttach sheet|compose|sent`: the Captain chat as I5's frames
+    /// have it: the `+` sheet open, three attachments in the tray with a
+    /// question typed, or that question sent with them.
+    static var canvasAttach: String? { UserDefaults.standard.string(forKey: "demoAttach") }
+
+    /// What `-demoAttach compose` has typed.
+    static var canvasDraft: String? {
+        canvasAttach == "compose" ? "Why does the app crash on wake? Log and screen attached" : nil
+    }
+
+    /// The three things I5 attaches: a screenshot, a log and the launch plan.
+    private static let sent = [
+        Attachment(name: "shot.png", path: "/tmp/ttyl-demo/shot.png", kind: .image, size: 182_000),
+        Attachment(name: "crash.log", path: "/tmp/ttyl-demo/crash.log", kind: .file, size: 48_000),
+        Attachment(name: "Launch plan", path: "", kind: .file, size: 0, artifact: "ca3"),
+    ]
+
+    @MainActor static func fillTray(_ tray: Attachments, project n: Int) {
+        guard tray.isEmpty else { return }
+        tray.add(saved: sent[0], thumb: screenshot)
+        tray.add(saved: sent[1])
+        tray.add(saved: sent[2])
+    }
+
+    private static func hex(_ v: Int) -> UIColor {
+        UIColor(red: CGFloat(v >> 16 & 0xFF) / 255, green: CGFloat(v >> 8 & 0xFF) / 255, blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+    }
+
+    /// The made-up screenshot: the canvas's grey-blue page with a title bar,
+    /// a line and a block.
+    static let screenshot: UIImage = {
+        let side: CGFloat = 88
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { ctx in
+            let c = ctx.cgContext
+            let colors = [hex(0x2B3A4A).cgColor, hex(0x1A222C).cgColor] as CFArray
+            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+                c.drawLinearGradient(g, start: .zero, end: CGPoint(x: side, y: side), options: [])
+            }
+            func bar(_ r: CGRect, _ radius: CGFloat, _ rgb: Int) {
+                hex(rgb).setFill()
+                UIBezierPath(roundedRect: r, cornerRadius: radius).fill()
+            }
+            bar(CGRect(x: 10, y: 12, width: side - 20, height: 8), 3, 0x4A5B6D)
+            bar(CGRect(x: 10, y: 28, width: 46, height: 6), 3, 0x3A4A5B)
+            bar(CGRect(x: 10, y: 42, width: side - 28, height: 30), 6, 0x22303D)
+        }
+    }()
+
     static func captainLines(now: Int64) -> [CaptainLine] {
         let at = now - 3 * 60_000
+        switch canvasAttach {
+        case "compose":
+            return [
+                CaptainLine(id: "cl1", role: "router", text: "The launch build is tagged Friday. Two things are open: what we offer creators, and whether Windows ships as a preview.", createdAt: at),
+                CaptainLine(id: "cl2", role: "owner", text: "Looks good", createdAt: at + 2_000),
+            ]
+        case "sent":
+            return [
+                CaptainLine(id: "cl1", role: "owner", text: "Why does the app crash on wake? Log and screen attached", createdAt: at, attachments: sent),
+                CaptainLine(id: "cl2", role: "router", text: "The log shows the socket reopening before the keychain unlocks. I gave it to eng.", createdAt: at + 2_000),
+            ]
+        default: break
+        }
         return [
             CaptainLine(id: "cl1", role: "owner", text: "What is everyone on?", createdAt: at),
             CaptainLine(id: "cl2", role: "router", text: "Two mates are working, one is waiting on you.", createdAt: at + 2_000),

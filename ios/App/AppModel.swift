@@ -154,6 +154,8 @@ final class AppModel: ObservableObject {
             // `-demoCaptain <n>`: start in that project's Captain chat.
             if let n = Demo.opensCaptain { path = [.captain(n)] }
             if let canvas = Demo.canvasPath { path = canvas }
+            // `-demoAttach compose`: project 1's Captain tray as I5 frame 2 has it.
+            if Demo.canvasAttach == "compose" { Demo.fillTray(captainTray(1), project: 1) }
             // `-demoStory <workspace>`: start in that workspace's story.
             let storyOf = UserDefaults.standard.integer(forKey: "demoStory")
             if storyOf > 0 { story = storyOf }
@@ -1198,6 +1200,11 @@ final class AppModel: ObservableObject {
         if Demo.isOn, case .artifact(let id, let n, _) = source {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try Demo.artifactBytes(id, version: n).write(to: url, options: .atomic)
+            return url
+        }
+        if Demo.isOn, case .mac = source, let png = Demo.screenshot.pngData() {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try png.write(to: url, options: .atomic)
             return url
         }
         #endif
