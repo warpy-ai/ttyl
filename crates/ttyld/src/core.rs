@@ -2696,6 +2696,21 @@ impl Core {
         })
     }
 
+    /// A phone's preview: only an image under ttyld's uploads, which is
+    /// where everything a phone sends lands. Other files on the Mac stay
+    /// out of its reach.
+    pub fn preview_upload(&self, path: &str) -> Result<ttyl_api::api::Preview> {
+        let uploads = self.cfg.data_dir.join("uploads").canonicalize().ok();
+        let real = Path::new(path.trim())
+            .canonicalize()
+            .ok()
+            .filter(|p| uploads.as_ref().is_some_and(|u| p.starts_with(u)))
+            .ok_or_else(|| {
+                CoreError::BadRequest("a phone previews only what was uploaded".into())
+            })?;
+        self.preview(&real.to_string_lossy())
+    }
+
     /// Saves a pasted image or file, deduplicating retries by `req.idempotency_key`
     /// within `scope` (paired device id, or `""` for local Mac calls).
     pub fn upload_idempotent(

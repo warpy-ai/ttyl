@@ -5136,6 +5136,22 @@ async fn attachments_reach_the_session_by_path() {
         f.core.preview(&folder.display().to_string()),
         Err(CoreError::BadRequest(_))
     ));
+    // A phone previews what was uploaded, and no other image on the Mac,
+    // even one reached by climbing out of the uploads.
+    assert_eq!(f.core.preview_upload(&shot.path).unwrap().mime, "image/png");
+    let outside = f._dir.path().join("elsewhere.png");
+    std::fs::write(&outside, b"\x89PNG fake").unwrap();
+    assert!(f.core.preview(&outside.display().to_string()).is_ok());
+    let climb = Path::new(&shot.path)
+        .parent()
+        .unwrap()
+        .join("../../../elsewhere.png");
+    for p in [outside.display().to_string(), climb.display().to_string()] {
+        assert!(
+            matches!(f.core.preview_upload(&p), Err(CoreError::BadRequest(_))),
+            "{p}"
+        );
+    }
 
     // The phone can fetch what was attached by its place in the list, but
     // not a folder or a place past the end.
