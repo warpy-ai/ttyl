@@ -14,7 +14,7 @@ import type { RouterChatLine } from '../lib/routerChat.ts'
 import { EFFORT_RING, effortCells, modeCells, PERMISSIONS, providersOf, rimAllowed, rimOf, type Bounds, type BoundsRules } from '../lib/steer.ts'
 import { CAPTAIN } from '../views/InlineComposer.tsx'
 import type { MateView } from '../lib/types.ts'
-import { KnobMark, STEER_EVENT, SteerGlyph } from './SteerWheel.tsx'
+import { STEER_EVENT, SteerGlyph } from './SteerWheel.tsx'
 import { Tile } from './Tile.tsx'
 import './steer.css'
 
@@ -44,7 +44,7 @@ export function BoundsBar({ bounds }: { bounds: Bounds }) {
   const providers = providersOf(bounds.models, agents).filter((p) => p.allowed)
   return (
     <div className="bounds-bar" role="note" aria-label={t('Crew bounds')}>
-      <KnobMark fill={1} r={7} size={18} ticks={false} />
+      <SteerGlyph size={14} />
       <span className="bounds-ink2">{t('crew bounds')}</span>
       <span>
         ≤ <span className="bounds-ink">{modeShort(bounds)}</span>
@@ -146,7 +146,7 @@ export function BoundsCard({ bridge, workspace, line }: { bridge: Bridge; worksp
   return (
     <li className="bounds-card" aria-label={t('Crew bounds')}>
       <p className="bounds-card-head">
-        <KnobMark fill={1} r={7} size={18} ticks={false} />
+        <SteerGlyph size={14} />
         {head}
       </p>
       <Rows b={b} agents={agents} />
@@ -182,7 +182,7 @@ export function BoundsLine({ line, time, undo }: { line: RouterChatLine; time: s
   const undone = line.state === 'undone' && lead.includes('set')
   return (
     <li className={`bounds-line${undone ? ' undone' : ''}`}>
-      <KnobMark fill={1} r={5.5} size={14} ticks={false} />
+      <SteerGlyph size={14} />
       <span className="bounds-line-text">
         <span className="bounds-ink">{lead}</span>
         {rest}

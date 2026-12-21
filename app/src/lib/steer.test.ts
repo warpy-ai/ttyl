@@ -9,22 +9,31 @@ import {
   clampMode,
   clampModel,
   edge,
+  EFFORT_RING,
   effortCells,
-  groupsOf,
+  FUTURE_INSET,
   hit,
   mid,
   modeCells,
+  nearOf,
+  overlaps,
+  placeNames,
   patchOf,
+  PERMISSIONS,
+  placeOf,
   point,
-  rimMatches,
+  RADII,
   rimOf,
   ringAt,
+  ROOM,
   scaleFor,
   sectorAt,
   shortName,
   standing,
   step,
   SWING,
+  ringMatches,
+  tiersOf,
   type Bounds,
 } from './steer.ts'
 
@@ -34,87 +43,161 @@ setAgents(DEMO_AGENTS)
 const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.11)
 
 describe('the fan', () => {
-  test('sectors split the swing evenly, left to right', () => {
-    expect(edge(4, 0)).toBe(-SWING)
-    expect(edge(4, 4)).toBe(SWING)
-    expect(mid(4, 2)).toBe(15.5)
-    expect(mid(6, 3)).toBeCloseTo(10.33, 2)
+  test('sectors split the ±60° swing evenly, left to right', () => {
+    expect(SWING).toBe(60)
+    expect(edge(4, 0)).toBe(-60)
+    expect(edge(4, 4)).toBe(60)
+    expect(mid(4, 2)).toBe(15)
+    expect(mid(6, 3)).toBe(10)
   })
 
-  test('a point on a ring is where the designs draw it', () => {
-    // S1: accept edits on ring 1 and high on ring 2, from a knob at (252, 818).
-    const a = point(252, 818, mid(4, 2), 96)
-    near(a.x, 277.7)
-    near(a.y, 725.5)
-    const h = point(252, 818, mid(6, 3), 158)
-    near(h.x, 280.3)
-    near(h.y, 662.6)
+  test('the wheel is small: four rings inside 160 px, the readout about 200 px above the knob', () => {
+    expect([...RADII]).toEqual([52, 88, 124, 160])
+    expect(ROOM).toBeLessThanOrEqual(215)
+    const a = point(252, 818, mid(4, 2), RADII[0])
+    near(a.x, 265.5)
+    near(a.y, 767.8)
   })
 
   test('each ring owns the band halfway to its neighbours', () => {
-    expect([0, 126.9, 127, 191.9, 192, 400].map((r) => ringAt(r))).toEqual([0, 0, 1, 1, 2, 2])
-    expect(ringAt(100, 0.75)).toBe(1)
+    expect([0, 69.9, 70, 105.9, 106, 141.9, 142, 300].map((r) => ringAt(r))).toEqual([0, 0, 1, 1, 2, 2, 3, 3])
+    expect(ringAt(60, 0.75)).toBe(1)
   })
 
   test('an angle picks its sector, and angles past the swing clamp to the end', () => {
-    expect(sectorAt(-62, 4)).toBe(0)
+    expect(sectorAt(-60, 4)).toBe(0)
     expect(sectorAt(-90, 4)).toBe(0)
     expect(sectorAt(-1, 4)).toBe(1)
     expect(sectorAt(1, 4)).toBe(2)
-    expect(sectorAt(62, 4)).toBe(3)
+    expect(sectorAt(60, 4)).toBe(3)
     expect(sectorAt(170, 10)).toBe(9)
   })
 
-  test('a hit is the ring and the sector, none below the knob or past the backdrop', () => {
-    const counts = [4, 6, 10]
-    expect(hit(0, -100, counts)).toEqual({ ring: 0, sector: 2 })
-    expect(hit(-150, -60, counts)).toEqual({ ring: 1, sector: 0 })
-    expect(hit(30, -220, counts)).toEqual({ ring: 2, sector: 5 })
+  test('a hit is the ring and the sector; none below the knob or far out', () => {
+    const counts = [4, 6, 5, 6]
+    expect(hit(0, -52, counts)).toEqual({ ring: 0, sector: 2 })
+    expect(hit(-70, -50, counts)).toEqual({ ring: 1, sector: 0 })
+    expect(hit(20, -122, counts)).toEqual({ ring: 2, sector: 2 })
+    expect(hit(20, -170, counts)).toEqual({ ring: 3, sector: 3 })
     expect(hit(0, 20, counts)).toBeNull()
-    expect(hit(0, -300, counts)).toBeNull()
+    expect(hit(0, -210, counts)).toBeNull()
   })
 
   test('a short window shrinks the radii together, no smaller than 0.75', () => {
     expect(scaleFor(400)).toBe(1)
-    expect(scaleFor(270)).toBe(0.9)
-    expect(scaleFor(100)).toBe(0.75)
+    expect(scaleFor(ROOM * 0.9)).toBeCloseTo(0.9, 5)
+    expect(scaleFor(60)).toBe(0.75)
   })
 
-  test('names near the top sit centred above; the rest lean away from the middle', () => {
-    expect(anchor(6.2)).toEqual({ anchor: 'middle', baseline: 'auto' })
-    expect(anchor(15.5)).toEqual({ anchor: 'start', baseline: 'central' })
-    expect(anchor(-18.6)).toEqual({ anchor: 'end', baseline: 'central' })
+  test('names within 10° of the top sit centred above; the rest lean away from the middle', () => {
+    expect(anchor(7.5)).toEqual({ anchor: 'middle', baseline: 'bottom' })
+    expect(anchor(10)).toEqual({ anchor: 'middle', baseline: 'bottom' })
+    expect(anchor(10.1)).toEqual({ anchor: 'start', baseline: 'middle' })
+    expect(anchor(-30)).toEqual({ anchor: 'end', baseline: 'middle' })
+  })
+
+  test('the ring in play names its candidate and one neighbour each side', () => {
+    expect(nearOf(6, 0)).toEqual([0, 1])
+    expect(nearOf(6, 3)).toEqual([2, 3, 4])
+    expect(nearOf(6, 5)).toEqual([4, 5])
+    expect(nearOf(1, 0)).toEqual([0])
+  })
+
+  test('on every ring, every candidate shows with both neighbours, leaning away, none touching', () => {
+    const rings = [PERMISSIONS.map((x) => x.short), tiersOf(DEMO_AGENTS, 'opus').map((x) => x.name), tiersOf(DEMO_AGENTS, 'opus')[0]!.models.map((m) => m.short), EFFORT_RING.map((x) => x.short)]
+    for (const [i, names] of rings.entries())
+      for (let k = 0; k < names.length; k++) {
+        const shown = placeNames([{ ring: i as 0, names, r: RADII[i]!, selected: k, only: nearOf(names.length, k) }], i as 0, 700, 800)
+        expect([i, k, shown.map((l) => l.k)]).toEqual([i, k, nearOf(names.length, k)])
+        for (const l of shown) if (l.k !== k) expect(l.at.anchor).toBe(l.k < k ? 'end' : 'start')
+        for (const a of shown) for (const b of shown) if (a !== b) expect(overlaps(a.box, b.box)).toBe(false)
+      }
+  })
+
+  test('on a real list, every set ring keeps its word whichever ring is in play, at either edge, clear of the future knob, none touching', () => {
+    const tiers = tiersOf(DEMO_AGENTS, 'opus')
+    const perm = PERMISSIONS.map((x) => x.short)
+    const eff = EFFORT_RING.map((x) => x.short)
+    const prov = tiers.map((x) => x.name)
+    let lost = 0
+    for (const [pi, t] of tiers.entries()) {
+      const names = [perm, prov, t.models.map((m) => m.short), eff]
+      for (let p = 0; p < perm.length; p++)
+        for (let m = 0; m < names[2]!.length; m++)
+          for (let e = 0; e < eff.length; e++)
+            for (const active of [0, 1, 2, 3] as const)
+              for (const cx of [236.6, 1203.4]) {
+                const ks = [p, pi, m, e]
+                const rings = ([0, 1, 2, 3] as const).map((i) => ({ ring: i, names: names[i]!, r: RADII[i]!, selected: ks[i]!, ...(i === active ? { only: nearOf(names[i]!.length, ks[i]!) } : { only: [ks[i]!], set: true }) }))
+                // The future knob, as the wheel blocks it.
+                const fu = point(cx, 874, mid(names[active]!.length, ks[active]!), RADII[active]! - FUTURE_INSET)
+                const out = placeNames(rings, active, cx, 874, [{ x: fu.x - 9, y: fu.y - 9, width: 18, height: 18 }], { w: 1440, h: 900 })
+                if (out.filter((l) => l.set).length < 3) lost++
+                for (const a of out) for (const b of out) if (a !== b && overlaps(a.box, b.box)) lost++
+              }
+    }
+    expect(lost).toBe(0)
+  })
+
+  test('a name that would touch gives way, never the candidate; a set ring’s word places before neighbours', () => {
+    const names = Array.from({ length: 14 }, (_, i) => `model ${i}`)
+    const shown = placeNames([{ ring: 2, names, r: RADII[2], selected: 6, only: nearOf(14, 6) }], 2, 0, 0, [{ x: -200, y: -300, width: 400, height: 300 }])
+    expect(shown.map((l) => l.k)).toEqual([6])
+    const both = placeNames(
+      [
+        { ring: 1, names: ['a', 'b'], r: RADII[1], selected: 0, only: [0], set: true },
+        { ring: 2, names, r: RADII[2], selected: 6, only: nearOf(14, 6) },
+      ],
+      2,
+      0,
+      0,
+    )
+    expect(both.find((l) => l.ring === 1)?.set).toBe(true)
   })
 })
 
-describe('the rim', () => {
-  test('groups Claude, Codex and each ACP agent, least to most capable', () => {
-    const rim = rimOf(DEMO_AGENTS, 'codex/gpt-5.5')
-    expect(rim.map((m) => m.short)).toEqual(['haiku', 'sonnet', 'opus', 'fable', 'mini', 'gpt-5.5', 'auto', '2.5 pro', '3 flash'])
-    expect(groupsOf(rim).map((g) => g.name)).toEqual(['CLAUDE', 'CODEX', 'GEMINI'])
+describe('the provider and model rings', () => {
+  test('offers the providers this Mac has, Claude, Codex, then each ACP agent', () => {
+    const tiers = tiersOf(DEMO_AGENTS, 'codex/gpt-5.5')
+    expect(tiers.map((p) => p.name)).toEqual(['claude', 'codex', 'gemini', 'opencode', 'cursor', 'copilot'])
+    expect(rimOf(DEMO_AGENTS, 'codex/gpt-5.5').length).toBeGreaterThanOrEqual(30)
+  })
+
+  test('each provider’s models read distinct, versions kept: never opus three times', () => {
+    const tiers = tiersOf(DEMO_AGENTS, null)
+    for (const p of tiers) expect(new Set(p.models.map((m) => m.short)).size).toBe(p.models.length)
+    const claude = tiers[0]!.models.map((m) => m.short)
+    expect(claude).toContain('opus 5.5')
+    expect(claude).toContain('opus 4.7')
+    expect(claude).toContain('opus 4.6')
+    expect(claude[0]).toBe('default')
+    expect(tiers[1]!.models.map((m) => m.short)).toEqual(['default', 'gpt-5.4', 'gpt-5.3', 'gpt-5.5 mini', 'gpt-5.5'])
   })
 
   test('shows the current agent even when this Mac lacks it, faint', () => {
-    const rim = rimOf(DEMO_AGENTS, 'goose')
-    expect(rim.at(-1)).toMatchObject({ id: 'goose', short: 'goose', installed: false, group: 'ACP' })
+    const tiers = tiersOf(DEMO_AGENTS, 'goose')
+    expect(tiers.at(-1)).toMatchObject({ agent: 'goose', name: 'goose', installed: false })
+    expect(placeOf(tiers, 'goose')).toEqual({ p: tiers.length - 1, m: 0 })
   })
 
-  test('keeps an agent default when the mate runs on it', () => {
-    expect(rimOf(DEMO_AGENTS, null)[0]).toMatchObject({ id: null, short: 'default' })
-    expect(rimOf(DEMO_AGENTS, 'codex').map((m) => m.id)).toContain('codex')
+  test('a model set with /model that the agent does not list still has a sector', () => {
+    const tiers = tiersOf(DEMO_AGENTS, 'codex/o9')
+    const { p, m } = placeOf(tiers, 'codex/o9')
+    expect(tiers[p]!.models[m]).toMatchObject({ id: 'codex/o9', short: 'o9' })
   })
 
   test('names models as the rim writes them', () => {
-    expect(shortName('Opus 5.5', 'Claude Code')).toBe('opus')
-    expect(shortName('GPT-5.5 Codex Mini', 'Codex')).toBe('mini')
+    expect(shortName('Opus 5.5', 'Claude Code')).toBe('opus 5.5')
+    expect(shortName('GPT-5.5 Codex Mini', 'Codex')).toBe('gpt-5.5 mini')
     expect(shortName('gemini-2.5-pro', 'Gemini CLI')).toBe('2.5 pro')
+    expect(shortName('Grok 4', 'Grok Build')).toBe('grok 4')
     expect(shortName('OpenCode', 'OpenCode')).toBe('opencode')
   })
 
-  test('typing leaves only the matching sectors lit: gem leaves Gemini', () => {
-    const rim = rimOf(DEMO_AGENTS, 'opus')
-    const lit = rimMatches(rim, 'gem')
-    expect(rim.filter((_, i) => lit[i]).every((m) => m.agent === 'gemini')).toBe(true)
+  test('typing leaves only the matching sectors lit', () => {
+    const tiers = tiersOf(DEMO_AGENTS, 'opus')
+    const lit = ringMatches(tiers.map((p) => [p.name, p.label]), 'gem')
+    expect(tiers.filter((_, i) => lit[i]).map((p) => p.name)).toEqual(['gemini'])
     expect(step(lit, 0, 1)).toBe(lit.indexOf(true))
     expect(step([true, false, false], 0, 1)).toBe(0)
   })
@@ -173,7 +256,7 @@ test('crew mode: an agent with every sector allowed goes by its id, a partial on
   const rim = rimOf(DEMO_AGENTS, null)
   const all = rim.map(() => true)
   expect(modelsOf(rim, all)).toEqual([...new Set(rim.map((m) => m.agent))])
-  const firstCodex = rim.findIndex((m) => m.agent === 'codex')
+  const firstCodex = rim.findIndex((m) => m.id === 'codex/gpt-5.5')
   const someCodex = rim.map((m, i) => m.agent !== 'codex' || i === firstCodex)
   expect(modelsOf(rim, someCodex)).toContain(rim[firstCodex]!.id!)
   expect(modelsOf(rim, someCodex)).not.toContain('codex')
