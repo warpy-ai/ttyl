@@ -519,6 +519,14 @@ fn tasks_for_merge(
         .collect()
 }
 
+fn is_review_task(stage: &str, task: &str) -> bool {
+    stage == "review"
+        || (stage == super::crew_claims::DIRECT && {
+            let title = task.trim_start().to_ascii_lowercase();
+            title.starts_with("review ") || title.starts_with("re-review ")
+        })
+}
+
 pub(super) fn settled_task(
     stage: &str,
     task: &str,
@@ -526,15 +534,10 @@ pub(super) fn settled_task(
     number: u64,
     closes: &[u64],
 ) -> bool {
-    let title = task.lines().next().unwrap_or_default().trim();
-    let is_review = stage == "review"
-        || (stage == super::crew_claims::DIRECT
-            && ["review ", "re-review "]
-                .iter()
-                .any(|verb| title.to_ascii_lowercase().starts_with(verb)));
-    if !is_review {
+    if !is_review_task(stage, task) {
         return false;
     }
+    let title = task.lines().next().unwrap_or_default().trim();
 
     // A review can carry its closing issue in the title even if no card
     // recorded the PR body. Require the title to identify the PR itself
@@ -553,7 +556,8 @@ pub(super) fn settled_task(
     }) {
         issues.extend(annotated);
     }
-    names_only(title, repo, number, &issues)
+    // A continuation can assign another PR, even when the title names one.
+    names_only(task, repo, number, &issues)
 }
 
 /// The pull request `repo#number` merged or closed: queued tasks in
@@ -578,12 +582,16 @@ pub(super) fn drop_for_pr(
         Vec::new()
     };
     let matches = |id: Option<&String>, stage: &str, task: &str| {
-        id.is_some_and(|id| correlated.contains(id))
-            || if merged {
-                settled_task(stage, task, repo, number, closes)
-            } else {
-                names_only(task, repo, number, closes)
-            }
+        if !merged {
+            return names_only(task, repo, number, closes);
+        }
+        // A card can correlate to a review with several PRs. Verify the whole
+        // assignment before ending it. Correlation identifies upstream work.
+        if is_review_task(stage, task) {
+            settled_task(stage, task, repo, number, closes)
+        } else {
+            id.is_some_and(|id| correlated.contains(id))
+        }
     };
     let queued: Vec<(String, Option<String>, String, String, String)> = db
         .prepare("SELECT id, task_id, task, run, stage FROM crew_queue WHERE workspace = ?1")

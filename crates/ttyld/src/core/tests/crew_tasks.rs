@@ -816,6 +816,47 @@ async fn request_merge_ends_a_claim_whose_task_names_the_closing_issue() {
 }
 
 #[tokio::test]
+async fn the_first_merge_keeps_a_multiline_review_claim_live() {
+    let t = team();
+    let task = "Review o/r#7 at aaa (closes #6)\nThen re-review o/r#8 at bbb";
+    handoff_needs(&t, "review", task, &[]).unwrap();
+    let card: String = {
+        let mut inner = t.f.core.lock();
+        let db = &inner.db;
+        let (mate, claimed_at): (String, i64) = db
+            .query_row(
+                "SELECT mate_id, claimed_at FROM crew_claims WHERE task = ?1",
+                [task],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        t.f.core
+            .on_request_merge(&mut inner, &mate, "o/r#7", "ready")
+            .unwrap();
+        // Keep the card inside the claim's lifetime so settlement can correlate it.
+        inner
+            .db
+            .execute(
+                "UPDATE merges SET created_at = ?1 WHERE repo = 'o/r' AND number = 7",
+                [claimed_at],
+            )
+            .unwrap();
+        inner
+            .db
+            .query_row("SELECT id FROM merges WHERE number = 7", [], |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!(state(&t, task).0, "claimed");
+
+    t.f.core.finish_merge(&card, Ok("abc".into())).unwrap();
+    crate::core::crew_tasks::reconcile_merged(&t.f.core.lock().db);
+
+    assert_eq!(state(&t, task).0, "claimed");
+    let board = t.f.core.crew_debug(1, 10).unwrap();
+    assert!(board.leases.iter().any(|lease| lease.task == task));
+}
+
+#[tokio::test]
 async fn merged_reviews_stay_terminal_across_restarts_and_idle_sweeps() {
     use crate::core::factory::Handing;
 
@@ -830,7 +871,7 @@ async fn merged_reviews_stay_terminal_across_restarts_and_idle_sweeps() {
         context: None,
         at: now,
     };
-    let active = "Review o/r#1027 (closes #1007)\nCoordinate with #3.";
+    let active = "Review o/r#1027 (closes #1007)\nCoordinate with the release mate.";
     let ready = "Implement Captain artifact references";
     let revised = "Re-review o/r#1028 at revised head";
     let next = "Review o/r#1029";
