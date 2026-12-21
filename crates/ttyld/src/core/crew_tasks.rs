@@ -370,13 +370,61 @@ fn pr_refs(text: &str) -> Vec<(Option<String>, u64)> {
 /// Whether `text` names `repo#number` and nothing else. Refs to the issues
 /// the pull request closes (`closes`) count as the pull request itself, so a
 /// task that names only its issue ("Fix #910" for #911) matches too.
+#[cfg(test)]
 pub(super) fn names_only(text: &str, repo: &str, number: u64, closes: &[u64]) -> bool {
+    names_only_in(text, None, true, repo, number, closes)
+}
+
+/// `names_only` for a task with its handoff `context`. A bare `#42` takes the
+/// repository the context qualifies it with (`https://github.com/b/two/pull/42`);
+/// one the context leaves open matches any repository only when `bare_ok`,
+/// which callers clear when the workspace has that number in two repositories.
+pub(super) fn names_only_in(
+    text: &str,
+    context: Option<&str>,
+    bare_ok: bool,
+    repo: &str,
+    number: u64,
+    closes: &[u64],
+) -> bool {
+    let from_context = context.map(pr_refs).unwrap_or_default();
     let refs = pr_refs(text);
     !refs.is_empty()
         && refs.iter().all(|(r, n)| {
-            (*n == number || closes.contains(n))
-                && r.as_deref().is_none_or(|r| r.eq_ignore_ascii_case(repo))
+            if !(*n == number || closes.contains(n)) {
+                return false;
+            }
+            let mut named: Vec<&str> = match r {
+                Some(r) => vec![r.as_str()],
+                None => from_context
+                    .iter()
+                    .filter(|(_, cn)| cn == n)
+                    .filter_map(|(cr, _)| cr.as_deref())
+                    .collect(),
+            };
+            named.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+            match named.as_slice() {
+                [] => bare_ok,
+                [one] => one.eq_ignore_ascii_case(repo),
+                _ => false,
+            }
         })
+}
+
+/// Whether the workspace's merge cards hold `number` in a repository other
+/// than `repo`: a bare `#number` could then be either pull request.
+pub(super) fn number_collides(db: &Connection, workspace: u32, repo: &str, number: u64) -> bool {
+    let rows: Vec<(String, String)> = db
+        .prepare("SELECT DISTINCT repo, mate_id FROM merges WHERE number = ?1")
+        .and_then(|mut s| {
+            s.query_map([number as i64], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    rows.into_iter().any(|(r, mate)| {
+        !r.eq_ignore_ascii_case(repo)
+            && matches!(super::sessions::workspace_of(db, &mate), Ok(Some(w)) if w == workspace)
+    })
 }
 
 /// The issues a pull request body closes: `closes #1`, `Fixes #2`,
@@ -433,18 +481,28 @@ pub(super) fn drop_for_pr(
     // A pull request closed without merging only takes the queued tasks that
     // name it: its issues stay open, and a mate's claim is its own to end.
     let closes: &[u64] = if merged { closes } else { &[] };
-    let queued: Vec<(String, Option<String>, String, String, String)> = db
-        .prepare("SELECT id, task_id, task, run, stage FROM crew_queue WHERE workspace = ?1")
+    let queued: Vec<QueueRow> = db
+        .prepare(
+            "SELECT id, task_id, task, run, stage, context FROM crew_queue WHERE workspace = ?1",
+        )
         .and_then(|mut s| {
             s.query_map([workspace], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
             })
             .map(|rows| rows.flatten().collect())
         })
         .unwrap_or_default();
+    let bare_ok = !number_collides(db, workspace, repo, number);
     let mut ended_mates = Vec::new();
-    for (qid, task_id, task, run, stage) in queued {
-        if !names_only(&task, repo, number, closes) {
+    for (qid, task_id, task, run, stage, context) in queued {
+        if !names_only_in(&task, context.as_deref(), bare_ok, repo, number, closes) {
             continue;
         }
         if db
@@ -472,9 +530,9 @@ pub(super) fn drop_for_pr(
     if !merged {
         return ended_mates;
     }
-    let claimed: Vec<(String, Option<String>, String, String, String, String)> = db
+    let claimed: Vec<ClaimRow> = db
         .prepare(
-            "SELECT id, task_id, task, run, stage, mate_id FROM crew_claims
+            "SELECT id, task_id, task, run, stage, mate_id, context FROM crew_claims
              WHERE workspace = ?1 AND state = 'claimed'",
         )
         .and_then(|mut s| {
@@ -486,13 +544,14 @@ pub(super) fn drop_for_pr(
                     r.get(3)?,
                     r.get(4)?,
                     r.get(5)?,
+                    r.get(6)?,
                 ))
             })
             .map(|rows| rows.flatten().collect())
         })
         .unwrap_or_default();
-    for (cid, task_id, task, run, stage, mate) in claimed {
-        if !names_only(&task, repo, number, closes) {
+    for (cid, task_id, task, run, stage, mate, context) in claimed {
+        if !names_only_in(&task, context.as_deref(), bare_ok, repo, number, closes) {
             continue;
         }
         let why = "its pull request is settled";
@@ -525,6 +584,103 @@ pub(super) fn drop_for_pr(
     ended_mates
 }
 
+/// The merged pull request `task` is only about, as `(repo, number)`: its
+/// refs (and the issues the pull request closes) all name one merged PR.
+/// Work like that is settled whatever claim or queue row still carries it.
+///
+/// Only merges made from `workspace` count: a bare `#42` is that workspace's
+/// pull request, and a same-numbered merge in another workspace's repository
+/// settles nothing here.
+pub(super) fn settled_pr(
+    db: &Connection,
+    workspace: u32,
+    task: &str,
+    context: Option<&str>,
+) -> Option<(String, u64)> {
+    for (repo, number) in pr_refs(task) {
+        let rows: Vec<(String, String)> = db
+            .prepare(
+                "SELECT DISTINCT repo, mate_id FROM merges
+                 WHERE number = ?1 AND state = 'merged'",
+            )
+            .and_then(|mut s| {
+                s.query_map([number as i64], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        let mut repos: Vec<String> = Vec::new();
+        for (r, mate) in rows {
+            if matches!(super::sessions::workspace_of(db, &mate), Ok(Some(w)) if w == workspace)
+                && !repos.contains(&r)
+            {
+                repos.push(r);
+            }
+        }
+        for r in &repos {
+            if repo.as_deref().is_some_and(|x| !x.eq_ignore_ascii_case(r)) {
+                continue;
+            }
+            let r = r.clone();
+            let mut closes = closes_of(db, &r, number);
+            closes.extend(closing_issues(task));
+            let bare_ok = !number_collides(db, workspace, &r, number);
+            if names_only_in(task, context, bare_ok, &r, number, &closes) {
+                return Some((r, number));
+            }
+        }
+    }
+    None
+}
+
+/// Queued tasks whose pull request already merged are dropped as done. A
+/// claim that lapsed after the merge put its task back, and the merge's own
+/// `drop_for_pr` had already run.
+pub(super) fn drop_settled_queued(db: &Connection) {
+    let queued: Vec<SweepRow> = db
+        .prepare("SELECT id, task_id, task, run, stage, workspace, context FROM crew_queue")
+        .and_then(|mut s| {
+            s.query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                ))
+            })
+            .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    for (qid, task_id, task, run, stage, ws, context) in queued {
+        let Some((repo, number)) = settled_pr(db, ws, &task, context.as_deref()) else {
+            continue;
+        };
+        if db
+            .execute("DELETE FROM crew_queue WHERE id = ?1", [&qid])
+            .unwrap_or(0)
+            == 0
+        {
+            continue;
+        }
+        if let Some(t) = &task_id {
+            ended(db, ws, t, "completed", "its pull request is settled");
+        }
+        crew_events::record(
+            db,
+            ws,
+            "task_dropped",
+            None,
+            Some(&run),
+            &format!(
+                "dropped queued task ({stage}): {repo}#{number} is settled: {}",
+                truncate(&task, 120)
+            ),
+        );
+    }
+}
+
 /// The issues a pull request's body closes, as recorded with its merge card.
 pub(super) fn closes_of(db: &Connection, repo: &str, number: u64) -> Vec<u64> {
     db.query_row(
@@ -539,6 +695,33 @@ pub(super) fn closes_of(db: &Connection, repo: &str, number: u64) -> Vec<u64> {
     .map(|c| c.split(',').filter_map(|n| n.parse().ok()).collect())
     .unwrap_or_default()
 }
+
+type QueueRow = (
+    String,
+    Option<String>,
+    String,
+    String,
+    String,
+    Option<String>,
+);
+type ClaimRow = (
+    String,
+    Option<String>,
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+);
+type SweepRow = (
+    String,
+    Option<String>,
+    String,
+    String,
+    String,
+    u32,
+    Option<String>,
+);
 
 /// A new task for a pull request replaces the review tasks queued for the
 /// same one in its stage (older heads): they are canceled as `superseded`.

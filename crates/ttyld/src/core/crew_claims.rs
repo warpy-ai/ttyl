@@ -109,7 +109,7 @@ pub(super) fn held_on(
     db.query_row(
         "SELECT epoch, run, stage FROM crew_claims WHERE mate_id = ?1 AND state = 'claimed'
            AND (?2 IS NULL OR run = ?2)
-         ORDER BY claimed_at DESC, rowid DESC LIMIT 1",
+         ORDER BY (stage = 'direct'), claimed_at DESC, rowid DESC LIMIT 1",
         params![mate_id, run],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )
@@ -542,6 +542,39 @@ pub(super) fn complete(
     n > 0
 }
 
+/// Ends one claim as completed, and the task it held. Other claims of the
+/// mate, even on the same run, go on.
+pub(super) fn complete_claim(db: &Connection, claim_id: &str, reason: &str) -> bool {
+    let row: Option<(u32, String, String, Option<String>)> = db
+        .query_row(
+            "SELECT workspace, mate_id, run, task_id FROM crew_claims
+             WHERE id = ?1 AND state = 'claimed'",
+            [claim_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    let Some((ws, mate, run, task_id)) = row else {
+        return false;
+    };
+    let n = db
+        .execute(
+            "UPDATE crew_claims SET state = 'completed', ended_at = ?2, reason = ?3
+             WHERE id = ?1 AND state = 'claimed'",
+            params![claim_id, now_ms(), reason],
+        )
+        .unwrap_or(0);
+    if n == 0 {
+        return false;
+    }
+    crew_events::record_for(db, &mate, "claim_done", Some(&run), reason);
+    if let Some(t) = task_id {
+        crew_tasks::ended(db, ws, &t, "completed", reason);
+    }
+    true
+}
+
 impl Core {
     /// The `complete` tool: the mate's claim is done without a handoff.
     pub(super) fn on_complete(
@@ -584,6 +617,7 @@ impl Core {
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             params![TICK_KEY, now.to_string()],
         );
+        crew_tasks::drop_settled_queued(&inner.db);
         let live_claims: i64 = inner
             .db
             .query_row(
@@ -808,6 +842,16 @@ impl Core {
             &format!("{stage} epoch {epoch}: {why}"),
         );
         if let Some((from_id, from_label, task, context, handed_at, task_id)) = task {
+            // Work whose pull request merged meanwhile is done, not rework.
+            if crew_tasks::settled_pr(&inner.db, ws, &task, context.as_deref()).is_some() {
+                if let Some(t) = &task_id {
+                    crew_tasks::ended(&inner.db, ws, t, "completed", "its pull request is settled");
+                }
+                if let Some(l) = inner.live.get(mate) {
+                    l.claim_lost(Some(epoch));
+                }
+                return;
+            }
             if let Some(t) = &task_id {
                 crew_tasks::set_state(&inner.db, t, "ready");
             }

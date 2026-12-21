@@ -1341,36 +1341,40 @@ impl Core {
     /// End the review claim `mate_id` holds on `repo#number`. A claim on
     /// another pull request goes on.
     fn end_review_claim(inner: &Inner, mate_id: &str, repo: &str, number: u64, why: &str) {
-        let Some((_, run, stage)) = super::crew_claims::held(&inner.db, mate_id) else {
-            return;
-        };
-        let task: Option<String> = inner
+        // Every review claim the mate holds, not just its newest: another
+        // task, or a direct one on the same run, stays where it is.
+        let claims: Vec<(String, String, Option<String>)> = inner
             .db
-            .query_row(
-                "SELECT task FROM crew_claims WHERE mate_id = ?1 AND run = ?2 AND state = 'claimed'",
-                params![mate_id, run],
-                |r| r.get(0),
+            .prepare(
+                "SELECT id, task, context FROM crew_claims
+                 WHERE mate_id = ?1 AND state = 'claimed' AND stage = 'review'",
             )
-            .optional()
+            .and_then(|mut s| {
+                s.query_map([mate_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                    .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        let ws = super::sessions::workspace_of(&inner.db, mate_id)
             .ok()
             .flatten();
-        // The facts row is empty on a first card (`fetch_merge_facts` runs
-        // after), so the task's own closing issues count too: `Review PR
-        // #942 (closes #920)` is about #942.
-        let mut closes = super::crew_tasks::closes_of(&inner.db, repo, number);
-        if let Some(t) = &task {
-            closes.extend(super::crew_tasks::closing_issues(t));
-        }
-        if stage == "review"
-            && task.is_some_and(|t| super::crew_tasks::names_only(&t, repo, number, &closes))
-        {
-            super::crew_claims::complete(
-                &inner.db,
-                mate_id,
-                Some(&run),
-                super::crew_tasks::Outcome::Done,
-                why,
-            );
+        let bare_ok =
+            ws.is_none_or(|w| !super::crew_tasks::number_collides(&inner.db, w, repo, number));
+        for (id, task, context) in claims {
+            // The facts row is empty on a first card (`fetch_merge_facts` runs
+            // after), so the task's own closing issues count too: `Review PR
+            // #942 (closes #920)` is about #942.
+            let mut closes = super::crew_tasks::closes_of(&inner.db, repo, number);
+            closes.extend(super::crew_tasks::closing_issues(&task));
+            if super::crew_tasks::names_only_in(
+                &task,
+                context.as_deref(),
+                bare_ok,
+                repo,
+                number,
+                &closes,
+            ) {
+                super::crew_claims::complete_claim(&inner.db, &id, why);
+            }
         }
     }
 

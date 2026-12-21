@@ -1496,3 +1496,39 @@ async fn a_run_less_message_after_the_handoff_does_not_split_the_run() {
     };
     assert_eq!(runs, [run]);
 }
+
+/// A newer direct claim beside a stage claim doesn't take over what the mate
+/// is shown on or what `held` reports: the lane title is the stage task.
+#[tokio::test]
+async fn a_newer_direct_claim_does_not_replace_the_stage_claim_as_the_active_task() {
+    let h = held();
+    let stage_run = run_of(&h);
+    busy(&h.f, &h.rev.id);
+    h.f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO crew_claims (id, workspace, run, stage, role, session_id, mate_id, state,
+                                      epoch, lease_until, claimed_at, renewed_at, from_id,
+                                      from_label, task, context, handed_at, task_id)
+             SELECT 'cl_native', workspace, 'run_native', 'direct', role, NULL, mate_id, 'claimed',
+                    9, lease_until, claimed_at + 1000, renewed_at, from_id, from_label,
+                    'native follow-up', NULL, handed_at, NULL
+             FROM crew_claims WHERE mate_id = ?1",
+            [&h.rev.id],
+        )
+        .unwrap();
+    let (_, run, stage) = crew_claims::held(&h.f.core.lock().db, &h.rev.id).unwrap();
+    assert_eq!(
+        (run.as_str(), stage.as_str()),
+        (stage_run.as_str(), "review")
+    );
+    let board = h.f.core.crew_debug(1, 10).unwrap();
+    let mate = board
+        .stages
+        .iter()
+        .flat_map(|s| s.mates.iter())
+        .find(|m| m.mate_id == h.rev.id)
+        .unwrap();
+    assert_eq!(mate.run.as_deref(), Some(stage_run.as_str()));
+}

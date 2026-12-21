@@ -1060,19 +1060,37 @@ impl Core {
                 .into_iter()
                 .map(|l| {
                     let busy = l.derived.status != Status::Waiting;
+                    // The run it holds now (this stage's claim first, a direct
+                    // one last), not the last thing handed to it: that can be
+                    // a task that already ended.
                     let run = busy
                         .then(|| {
-                            inner
+                            let held: Option<String> = inner
                                 .db
                                 .query_row(
-                                    "SELECT run FROM handoffs WHERE to_id = ?1
-                                     ORDER BY created_at DESC LIMIT 1",
-                                    [&l.rec.id],
+                                    "SELECT run FROM crew_claims
+                                     WHERE mate_id = ?1 AND workspace = ?2 AND state = 'claimed'
+                                     ORDER BY (stage = ?3) DESC, (stage = 'direct'),
+                                              claimed_at DESC, rowid DESC LIMIT 1",
+                                    params![l.rec.id, n, s.name],
                                     |r| r.get(0),
                                 )
                                 .optional()
                                 .ok()
-                                .flatten()
+                                .flatten();
+                            held.or_else(|| {
+                                inner
+                                    .db
+                                    .query_row(
+                                        "SELECT run FROM handoffs WHERE to_id = ?1
+                                         ORDER BY created_at DESC LIMIT 1",
+                                        [&l.rec.id],
+                                        |r| r.get(0),
+                                    )
+                                    .optional()
+                                    .ok()
+                                    .flatten()
+                            })
                         })
                         .flatten();
                     CrewStageMate {
