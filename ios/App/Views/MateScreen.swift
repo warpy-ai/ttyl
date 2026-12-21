@@ -147,7 +147,7 @@ struct MateScreen: View {
         return Button { tab = m.id == mateId ? nil : m.id } label: {
             HStack(spacing: 6) {
                 if m.isHelper {
-                    Circle().fill(state == .ask ? Theme.ask : (state == .working ? Theme.running : Theme.faint))
+                    Circle().fill(state == .ask ? Theme.ask : (state == .working ? Theme.working : Theme.faint))
                         .frame(width: 7, height: 7)
                 }
                 Text(verbatim: title).lineLimit(1)

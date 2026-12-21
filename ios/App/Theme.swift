@@ -40,6 +40,9 @@ enum Theme {
     static var held: Color { look[.held] }
     /// A running mate: ink, never the accent.
     static var running: Color { look[.running] }
+    /// The dot of a project or mate at work in a list: blue, the first
+    /// mate tint, as the canvas draws it.
+    static var working: Color { tint(slot: 0) }
     /// The one primary action on a screen. Never a status.
     static var accent: Color { look[.accent] }
     /// Text on the accent.

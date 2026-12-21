@@ -4541,16 +4541,6 @@
         }
       }
     },
-    "needs you": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "precisa de você"
-          }
-        }
-      }
-    },
     "needs your answer": {
       "localizations": {
         "pt-BR": {
@@ -5337,6 +5327,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "{n} esperam por você"
+          }
+        }
+      }
+    },
+    "{n} working": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} trabalhando"
           }
         }
       }

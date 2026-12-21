@@ -103,8 +103,7 @@ struct ProjectRow: View {
     @ViewBuilder private var signal: some View {
         switch project.signal {
         case .working:
-            // A mate's blue: no status token is blue (Theme.running is ink).
-            let blue = Theme.tint(slot: 0)
+            let blue = Theme.working
             Circle().fill(blue)
                 .frame(width: 8, height: 8)
                 .background(Circle().fill(blue.opacity(0.22)).frame(width: 14, height: 14))

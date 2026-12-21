@@ -213,7 +213,7 @@ struct ProjectScreen: View {
         case let (nil, waits?): Text(verbatim: waits).foregroundStyle(Theme.ask)
         case (nil, nil): Text(verbatim: t("Nothing needs you"))
         }
-        let dot: Color? = waits != nil ? Theme.ask : working > 0 ? Theme.running : nil
+        let dot: Color? = waits != nil ? Theme.ask : working > 0 ? Theme.working : nil
         return Button(action: toCaptain) {
             HStack(spacing: 12) {
                 CaptainDisc(size: 36)
@@ -385,7 +385,7 @@ private struct ProjectMateRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             switch look.state {
-            case .working: Circle().fill(Theme.running).frame(width: 8, height: 8)
+            case .working: Circle().fill(Theme.working).frame(width: 8, height: 8)
             case .ask: Circle().strokeBorder(Theme.ask, lineWidth: 1.6).frame(width: 8, height: 8)
             default: EmptyView()
             }
