@@ -1278,7 +1278,8 @@ async fn a_repeat_direct_handoff_to_a_done_session_keeps_its_claim_through_deliv
         .unwrap();
     let (conn, mut rx) = connect(core, eng);
     busy(&h.f, eng);
-    assert_eq!(events(&mut rx).len(), 1);
+    assert_eq!(core.get(eng).unwrap().status, Status::Running);
+    assert!(events(&mut rx).iter().any(|(text, _)| text == "busy"));
 
     handoff(core, &h.rev.id, h.rc, "eng", "Follow-up").unwrap();
     let t0 = now_ms();
