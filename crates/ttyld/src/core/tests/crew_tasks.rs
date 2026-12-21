@@ -886,3 +886,70 @@ async fn a_settled_review_stays_terminal_through_idle_expiry_and_restarts() {
     // The unrelated review is still live (queued or claimed), not completed.
     assert_ne!(state(&t, "Review o/r#1031 at bbb").0, "completed");
 }
+
+/// A bare `#42` is its own workspace's pull request: a merged `a/one#42`
+/// from another workspace neither completes the queued or claimed review nor
+/// lets idle expiry treat it as settled. The same merge from this workspace
+/// does settle it.
+#[tokio::test]
+async fn a_merge_in_another_workspace_settles_nothing_here() {
+    let t = team();
+    let other = named(&t.f.core, "other", None);
+    {
+        let inner = t.f.core.lock();
+        inner
+            .db
+            .execute(
+                "UPDATE mates SET workspace = 2, session_id = NULL WHERE id = ?1",
+                [&other.id],
+            )
+            .unwrap();
+        inner
+            .db
+            .execute(
+                "INSERT INTO merges (id, mate_id, run, repo, number, summary, state, created_at)
+                 VALUES ('mx', ?1, NULL, 'a/one', 42, 's', 'merged', 0)",
+                [&other.id],
+            )
+            .unwrap();
+    }
+    handoff_needs(&t, "review", "Review #42 at aaa", &[]).unwrap();
+    t.f.core.drain_queues();
+    assert_eq!(claims_of(&t, "claimed"), ["Review #42 at aaa"]);
+
+    // Tick, then idle expiry past the grace: the claim is lost as rework
+    // (back in the queue), never completed as settled.
+    let t0 = now_ms();
+    let grace = crate::core::crew_claims::IDLE_GRACE_MS;
+    let mut at = t0;
+    while at <= t0 + grace + 2 * 60_000 {
+        t.f.core.tick_claims(at);
+        at += 60_000;
+    }
+    assert_ne!(state(&t, "Review #42 at aaa").0, "completed");
+    let queue: Vec<String> = queue_tasks(&t).into_iter().map(|(t, _)| t).collect();
+    assert!(
+        queue.iter().any(|q| q.contains("#42")) || !claims_of(&t, "claimed").is_empty(),
+        "still live: {queue:?}"
+    );
+
+    // The same number merged from this workspace does settle it.
+    t.f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO merges (id, mate_id, run, repo, number, summary, state, created_at)
+             VALUES ('my', ?1, NULL, 'b/two', 42, 's', 'merged', 0)",
+            [&t.rev1.id],
+        )
+        .unwrap();
+    let inner = t.f.core.lock();
+    assert_eq!(
+        crate::core::crew_tasks::settled_pr(&inner.db, 1, "Review #42 at aaa"),
+        Some(("b/two".to_string(), 42))
+    );
+    assert_eq!(
+        crate::core::crew_tasks::settled_pr(&inner.db, 2, "Review #42 at aaa"),
+        Some(("a/one".to_string(), 42))
+    );
+}

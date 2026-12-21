@@ -528,15 +528,30 @@ pub(super) fn drop_for_pr(
 /// The merged pull request `task` is only about, as `(repo, number)`: its
 /// refs (and the issues the pull request closes) all name one merged PR.
 /// Work like that is settled whatever claim or queue row still carries it.
-pub(super) fn settled_pr(db: &Connection, task: &str) -> Option<(String, u64)> {
+///
+/// Only merges made from `workspace` count: a bare `#42` is that workspace's
+/// pull request, and a same-numbered merge in another workspace's repository
+/// settles nothing here.
+pub(super) fn settled_pr(db: &Connection, workspace: u32, task: &str) -> Option<(String, u64)> {
     for (repo, number) in pr_refs(task) {
-        let repos: Vec<String> = db
-            .prepare("SELECT DISTINCT repo FROM merges WHERE number = ?1 AND state = 'merged'")
+        let rows: Vec<(String, String)> = db
+            .prepare(
+                "SELECT DISTINCT repo, mate_id FROM merges
+                 WHERE number = ?1 AND state = 'merged'",
+            )
             .and_then(|mut s| {
-                s.query_map([number as i64], |r| r.get(0))
+                s.query_map([number as i64], |r| Ok((r.get(0)?, r.get(1)?)))
                     .map(|rows| rows.flatten().collect())
             })
             .unwrap_or_default();
+        let mut repos: Vec<String> = Vec::new();
+        for (r, mate) in rows {
+            if matches!(super::sessions::workspace_of(db, &mate), Ok(Some(w)) if w == workspace)
+                && !repos.contains(&r)
+            {
+                repos.push(r);
+            }
+        }
         for r in repos {
             if repo.as_deref().is_some_and(|x| !x.eq_ignore_ascii_case(&r)) {
                 continue;
@@ -572,7 +587,7 @@ pub(super) fn drop_settled_queued(db: &Connection) {
         })
         .unwrap_or_default();
     for (qid, task_id, task, run, stage, ws) in queued {
-        let Some((repo, number)) = settled_pr(db, &task) else {
+        let Some((repo, number)) = settled_pr(db, ws, &task) else {
             continue;
         };
         if db
