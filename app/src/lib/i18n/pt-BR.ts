@@ -2401,7 +2401,6 @@ const ptBR: Record<string, string> = {
   '1 file': '1 arquivo',
   // The router chat (components/RouterChat.tsx).
   'Ask the Captain for work, or where something is. It queues work for the crew and never touches the code itself.': 'Peça trabalho ao Capitão, ou pergunte onde algo está. Ele põe o trabalho na fila do crew e nunca mexe no código.',
-  'The Captain is thinking…': 'O Capitão está pensando…',
   // components/TalkIcon.tsx
   'Delegated': 'Delegado',
   'Consult': 'Consulta',
