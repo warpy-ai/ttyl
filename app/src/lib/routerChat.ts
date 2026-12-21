@@ -5,11 +5,11 @@
 // and the answer replaces it. Between calls the stream's `router_chat` event
 // brings new lines and the task lines' new states, under the same `id`.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import type { Shell } from './bridge.ts'
 import type { Bounds } from './steer.ts'
 import { HISTORY_MAX } from './history.ts'
-import type { Attachment, ArtifactView, MergeView } from './types.ts'
+import type { Attachment, ArtifactView, LiveTalk, MergeView } from './types.ts'
 
 export type RouterChatTask = { id: string; run: string; stage: string; task: string }
 export type RouterMessageKind = 'text' | 'task' | 'handoff' | 'status' | 'answer' | 'ask' | 'bounce' | 'recall' | 'bounds' | 'steer'
@@ -97,7 +97,7 @@ export type RouterSteer = { field: string; from: string; to: string; timer?: boo
 export type RouterBounce = { left?: string; rounds: number; limit?: number; note?: string }
 /** One run a blocked task waits on: `state` is the crew task's (`failed`, `canceled`, `completed`, ...). */
 export type RouterWait = { run: string; run_tag?: string; task_id: string; stage: string; state: string; task: string; /** The mate that holds or last held the task, when ttyld says. */ mate_id?: string }
-export type RouterChat = { workspace: number; messages: RouterChatLine[] }
+export type RouterChat = { workspace: number; messages: RouterChatLine[]; reply_id?: string }
 
 const path = (workspace: number) => `/v1/workspaces/${workspace}/router/chat`
 
@@ -112,15 +112,17 @@ const SAME_SAY_MS = 5_000
  * the owner's line on the stream before the router answers: once it is in,
  * the pending copy goes.
  */
-export function withPending(lines: RouterChatLine[], pending: RouterChatLine | null): RouterChatLine[] {
-  if (!pending) return lines
+function matchingOwner(lines: RouterChatLine[], pending: RouterChatLine, before?: Set<string>) {
   const sameAttachments = (l: RouterChatLine) =>
     (l.attachments?.length ?? 0) === (pending.attachments?.length ?? 0) &&
     (pending.attachments ?? []).every((a) =>
       l.attachments?.some((b) => (a.artifact ? a.artifact === b.artifact && a.artifact_version === b.artifact_version : a.path === b.path)),
     )
-  const landed = lines.some((l) => l.role === 'owner' && l.text === pending.text && l.created_at >= pending.created_at - SAME_SAY_MS && sameAttachments(l))
-  return landed ? lines : [...lines, pending]
+  return lines.find((l) => !before?.has(l.id) && l.role === 'owner' && l.text === pending.text && l.created_at >= pending.created_at - SAME_SAY_MS && sameAttachments(l))
+}
+
+export function withPending(lines: RouterChatLine[], pending: RouterChatLine | null, before?: Set<string>): RouterChatLine[] {
+  return !pending || matchingOwner(lines, pending, before) ? lines : [...lines, pending]
 }
 
 /** A line from the stream: a new one goes in by time, a known one (same `id`) is replaced in place. */
@@ -202,74 +204,140 @@ export function watching(lines: RouterChatLine[]): number {
   return runs.size
 }
 
-export function useRouterChat(bridge: Shell, workspace: number) {
-  const [lines, setLines] = useState<RouterChatLine[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [pending, setPending] = useState<RouterChatLine | null>(null)
-  const ws = useRef(workspace)
-  ws.current = workspace
-  // Set once a POST has answered: a slower first GET must not overwrite it.
-  const answered = useRef(false)
+type PendingTurn = { id: string; line: RouterChatLine; before: Set<string> }
+type ChatSnapshot = {
+  lines: RouterChatLine[] | null
+  error: string | null
+  pending: PendingTurn | null
+  worked: ReadonlyMap<string, number>
+}
 
-  useEffect(() => {
-    let live = true
-    setLines(null)
-    setError(null)
-    setPending(null)
-    answered.current = false
-    const load = (first: boolean) =>
-      bridge
-        .api<RouterChat>('GET', path(workspace))
-        .then((c) => live && !(first && answered.current) && setLines(c.messages ?? []))
-        .catch((e) => live && setError(String((e as Error).message ?? e)))
-    void load(true)
-    const off = bridge.onEvent?.((ev) => {
-      // Back from a dropped stream: what changed meanwhile comes from the list.
-      if (!ev) return
-      if (ev.type === 'hello') void load(false)
-      else if (ev.type === 'router_chat' && ev.workspace === workspace) setLines((l) => (l ? mergeLine(l, ev.message as RouterChatLine) : l))
-    })
-    return () => {
-      live = false
-      off?.()
-    }
-  }, [bridge, workspace])
+/** Only an explicitly linked Captain consult can replace the turn's Thinking status. */
+export function turnConsult(talks: LiveTalk[], turn?: string): LiveTalk | undefined {
+  return turn ? talks.find((x) => x.kind === 'consult' && x.from_id === 'router' && x.client_turn === turn) : undefined
+}
 
-  /** Says `text` with `attachments` (by path); resolves true once the router answered, false if the call failed. */
-  const say = useCallback(
-    async (text: string, attachments: { path: string }[] = [], artifacts: CaptainArtifact[] = []): Promise<boolean> => {
-      const said = text.trim()
-      if (!said && !attachments.length && !artifacts.length) return false
-      const n = workspace
-      setError(null)
-      const mine = pendingLine(said, Date.now(), [
-        ...attachments,
-        ...artifacts.map((a) => ({ path: '', name: a.title, artifact: a.id, artifact_version: a.version, artifact_source: a.name })),
-      ])
-      setPending(mine)
-      // Only this call's own line is cleared: a later call's stays.
-      const clear = () => setPending((p) => (p?.id === mine.id ? null : p))
-      try {
-        const c = await bridge.api<RouterChat>('POST', path(n), {
-          text: said,
-          ...(attachments.length ? { attachments: attachments.map((a) => ({ path: a.path })) } : {}),
-          ...(artifacts.length ? { artifacts: artifacts.map(({ id, version }) => ({ id, version })) } : {}),
-        })
-        if (ws.current !== n) return true
-        answered.current = true
-        setLines(c.messages ?? [])
-        return true
-      } catch (e) {
-        if (ws.current === n) setError(String((e as Error).message ?? e))
-        return false
-      } finally {
-        clear()
+function createChatFeed(bridge: Shell, workspace: number) {
+  let state: ChatSnapshot = { lines: null, error: null, pending: null, worked: new Map() }
+  const listeners = new Set<() => void>()
+  let disconnect: (() => void) | undefined
+  let loaded = 0
+  let posted = 0
+  let duringPost: Map<string, RouterChatLine> | undefined
+  const update = (patch: Partial<ChatSnapshot>) => {
+    state = { ...state, ...patch }
+    for (const listener of listeners) listener()
+  }
+  // An event that lands while a snapshot is in flight must survive the response.
+  const withEvents = (messages: RouterChatLine[], before: RouterChatLine[] | null) => {
+    const known = new Set(before ?? [])
+    return (state.lines ?? []).filter((line) => !known.has(line)).reduce(mergeLine, messages)
+  }
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener)
+    if (listeners.size === 1) {
+      let live = true
+      const load = () => {
+        const generation = ++loaded
+        const post = posted
+        const before = state.lines
+        const current = () => live && loaded === generation && posted === post
+        void bridge.api<RouterChat>('GET', path(workspace))
+          .then((chat) => { if (current()) update({ lines: withEvents(chat.messages ?? [], before) }) })
+          .catch((e) => { if (current() && !state.pending) update({ error: String((e as Error).message ?? e) }) })
       }
-    },
-    [bridge, workspace],
-  )
+      const off = bridge.onEvent?.((ev) => {
+        if (ev?.type === 'hello') load()
+        else if (ev?.type === 'router_chat' && ev.workspace === workspace) {
+          const line = ev.message as RouterChatLine
+          duringPost?.set(line.id, line)
+          update({ lines: mergeLine(state.lines ?? [], line) })
+        }
+      })
+      disconnect = () => { live = false; off?.() }
+      load()
+    }
+    return () => {
+      listeners.delete(listener)
+      if (!listeners.size) disconnect?.()
+    }
+  }
 
-  return { lines: lines === null && !pending ? null : withPending(lines ?? [], pending), error, busy: pending !== null, say }
+  const say = async (text: string, attachments: { path: string }[] = [], artifacts: CaptainArtifact[] = []): Promise<boolean> => {
+    const said = text.trim()
+    if (state.pending || (!said && !attachments.length && !artifacts.length)) return false
+    const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), (word) => word.toString(16).padStart(8, '0')).join('')
+    const line = pendingLine(said, Date.now(), [
+      ...attachments,
+      ...artifacts.map((a) => ({ path: '', name: a.title, artifact: a.id, artifact_version: a.version, artifact_source: a.name })),
+    ])
+    const before = state.lines
+    const pending = { id, line, before: new Set(before?.map((l) => l.id)) }
+    const streamed = new Map<string, RouterChatLine>()
+    duringPost = streamed
+    update({ pending, error: null })
+    try {
+      const chat = await bridge.api<RouterChat>('POST', path(workspace), {
+        text: said,
+        client_turn: id,
+        ...(attachments.length ? { attachments: attachments.map((a) => ({ path: a.path })) } : {}),
+        ...(artifacts.length ? { artifacts: artifacts.map(({ id, version }) => ({ id, version })) } : {}),
+      })
+      const messages = chat.messages ?? []
+      const byId = new Map(messages.map((l) => [l.id, l]))
+      // Keep previously displayed stream lines within the returned history window.
+      // A POST snapshot can omit a line already seen by the other surface.
+      const oldest = messages[0]?.created_at ?? Infinity
+      const prior = (before ?? []).filter((line) => line.created_at >= oldest && !byId.has(line.id) && !streamed.has(line.id))
+      const lines = [...prior, ...streamed.values()].reduce((lines, line) => {
+        const saved = byId.get(line.id)
+        return !saved || (line.since ?? 0) > (saved.since ?? 0) ? mergeLine(lines, line) : lines
+      }, messages)
+      // Older daemons have no reply id. Only use an unambiguous direct reply
+      // after the matching owner line in that POST's snapshot.
+      const owner = chat.reply_id === undefined ? matchingOwner(messages, line, pending.before) : undefined
+      const candidates = owner ? messages.slice(messages.indexOf(owner) + 1).filter((l) => l.role === 'router' && (l.kind ?? 'text') === 'text') : []
+      const reply = chat.reply_id ?? (candidates.length === 1 ? candidates[0]!.id : undefined)
+      const worked = new Map(state.worked)
+      if (reply) worked.set(reply, (Date.now() - line.created_at) / 1000)
+      const visible = new Set(lines.map((l) => l.id))
+      for (const key of worked.keys()) if (!visible.has(key)) worked.delete(key)
+      posted++
+      update({ lines, pending: null, worked })
+      return true
+    } catch (e) {
+      // Keep the transcript and let the sending composer recover its draft.
+      update({ lines: state.lines ?? [], pending: null, error: String((e as Error).message ?? e) })
+      return false
+    } finally {
+      duringPost = undefined
+    }
+  }
+  return { subscribe, snapshot: () => state, say }
+}
+
+// Both desktop surfaces see the same optimistic turn and POST result, including
+// when the Captain panel is opened midway through a send from Project Home.
+const chatFeeds = new WeakMap<Shell, Map<number, ReturnType<typeof createChatFeed>>>()
+function chatFeed(bridge: Shell, workspace: number) {
+  let byWorkspace = chatFeeds.get(bridge)
+  if (!byWorkspace) chatFeeds.set(bridge, byWorkspace = new Map())
+  let feed = byWorkspace.get(workspace)
+  if (!feed) byWorkspace.set(workspace, feed = createChatFeed(bridge, workspace))
+  return feed
+}
+
+export function useRouterChat(bridge: Shell, workspace: number) {
+  const feed = useMemo(() => chatFeed(bridge, workspace), [bridge, workspace])
+  const { lines, error, pending, worked } = useSyncExternalStore(feed.subscribe, feed.snapshot)
+  return {
+    lines: pending ? withPending(lines ?? [], pending.line, pending.before) : lines,
+    error,
+    busy: pending !== null,
+    pending,
+    worked,
+    say: feed.say,
+  }
 }
 
 /** A run as the chat names it: ttyld's `run_tag` (`#613`), else the run id without its `r_` prefix. */

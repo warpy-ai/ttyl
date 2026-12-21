@@ -33,6 +33,7 @@ pub(super) struct NewTalk {
     pub summary: String,
     pub run: Option<String>,
     pub started_at: i64,
+    pub client_turn: Option<String>,
 }
 
 impl Core {
@@ -50,6 +51,7 @@ impl Core {
             summary: truncate(&factory::first_line(&t.summary), SUMMARY_CHARS),
             run_tag: t.run.as_deref().map(|r| run_tag(&inner.db, r)),
             run: t.run,
+            client_turn: t.client_turn,
             started_at: t.started_at,
             ended_at: None,
             ok: None,
@@ -112,6 +114,7 @@ impl Core {
             summary: question.to_owned(),
             run: factory::current_run(inner, from),
             started_at: now_ms(),
+            client_turn: None,
         };
         Some(self.talk_open(inner, t))
     }
@@ -125,6 +128,7 @@ impl Core {
         to: &str,
         to_label: &str,
         question: &str,
+        client_turn: Option<&str>,
     ) -> String {
         let t = NewTalk {
             kind: LiveTalkKind::Consult,
@@ -136,6 +140,7 @@ impl Core {
             summary: question.to_owned(),
             run: None,
             started_at: now_ms(),
+            client_turn: client_turn.map(str::to_owned),
         };
         self.talk_open(inner, t)
     }
@@ -163,6 +168,7 @@ impl Core {
             summary: summary.to_owned(),
             run: factory::current_run(inner, from),
             started_at: now_ms(),
+            client_turn: None,
         };
         self.talk_instant(inner, t, ok, talk_id);
     }
@@ -181,6 +187,7 @@ impl Core {
             summary: hv.task.clone(),
             run: Some(hv.run.clone()),
             started_at: h.at,
+            client_turn: None,
         };
         self.talk_instant(inner, t, true, None);
     }
@@ -346,6 +353,7 @@ mod tests {
             summary: "why?".into(),
             run: None,
             run_tag: None,
+            client_turn: None,
             started_at: now_ms() - 20_000,
             ended_at: ended,
             ok: ended.map(|_| true),
