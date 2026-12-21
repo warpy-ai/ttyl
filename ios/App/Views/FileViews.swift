@@ -267,7 +267,7 @@ struct FileViewer<Bar: View, Own: View>: View {
         let kind = FileKind(name: name)
         NavigationStack {
             Group {
-                if owned { own() } else { content(kind) }
+                if owned { own() } else { FileBody(name: name, url: url, source: source) }
             }
                 .safeAreaInset(edge: .top, spacing: 0) { bar() }
                 .background(Theme.bg)
@@ -291,9 +291,18 @@ struct FileViewer<Bar: View, Own: View>: View {
                 }
         }
     }
+}
 
-    @ViewBuilder
-    private func content(_ kind: FileKind) -> some View {
+/// A file drawn by its kind: a zoomable picture, rendered markdown, a page
+/// or diagram, a table, text or code with `source`, or Quick Look for the
+/// rest. FileViewer's content, and the artifact screen's.
+struct FileBody: View {
+    let name: String
+    let url: URL
+    var source = false
+
+    var body: some View {
+        let kind = FileKind(name: name)
         switch kind {
         case .image:
             if let image = UIImage(contentsOfFile: url.path) {

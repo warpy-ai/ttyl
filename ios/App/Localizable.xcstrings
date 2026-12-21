@@ -411,6 +411,16 @@
         }
       }
     },
+    "Ask about this": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perguntar sobre isto"
+          }
+        }
+      }
+    },
     "Ask first": {
       "localizations": {
         "pt-BR": {
@@ -687,6 +697,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Comentar"
+          }
+        }
+      }
+    },
+    "Comment on a line": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comentar numa linha"
           }
         }
       }
@@ -1651,6 +1671,16 @@
         }
       }
     },
+    "More actions": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais ações"
+          }
+        }
+      }
+    },
     "New mate": {
       "localizations": {
         "pt-BR": {
@@ -2551,6 +2581,16 @@
         }
       }
     },
+    "Restore v{n}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar a v{n}"
+          }
+        }
+      }
+    },
     "Resume “{title}”": {
       "localizations": {
         "pt-BR": {
@@ -2897,6 +2937,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Envia às {time}"
+          }
+        }
+      }
+    },
+    "Sends it to the Captain": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manda pro Capitão"
           }
         }
       }
@@ -4201,6 +4251,16 @@
         }
       }
     },
+    "code": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "código"
+          }
+        }
+      }
+    },
     "connected": {
       "localizations": {
         "pt-BR": {
@@ -4237,6 +4297,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "atual"
+          }
+        }
+      }
+    },
+    "diagram": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "diagrama"
+          }
+        }
+      }
+    },
+    "doc": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "doc"
           }
         }
       }
@@ -4327,6 +4407,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ajudante"
+          }
+        }
+      }
+    },
+    "image": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "imagem"
           }
         }
       }
@@ -4491,6 +4581,16 @@
         }
       }
     },
+    "page": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "página"
+          }
+        }
+      }
+    },
     "page text and link": {
       "localizations": {
         "pt-BR": {
@@ -4597,6 +4697,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "travado"
+          }
+        }
+      }
+    },
+    "table": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tabela"
           }
         }
       }
@@ -4727,6 +4837,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "a v{n} é mais nova"
+          }
+        }
+      }
+    },
+    "v{n} of {latest}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "v{n} de {latest}"
           }
         }
       }

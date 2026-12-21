@@ -91,9 +91,12 @@ struct ArtifactCard: View {
 /// show what changed since the one before (docs/ARTIFACTS-PHASE-2.md, B7).
 /// A doc reads a block at a time, with a margin to comment on a line, and
 /// its latest version can be edited (docs/ARTIFACTS-PHASE-3.md, C10).
+/// From a conversation it is a sheet; from a project, a full screen
+/// (canvas I3, `FullScreen`) with the rest behind its menu.
 struct ArtifactSheet: View {
     @EnvironmentObject var model: AppModel
     let ref: ArtifactRef
+    var screen: FullScreen?
     @State private var shown: ArtifactShown
     /// The version on screen, its local copy and, for a doc, its text; kept
     /// while the next loads.
@@ -104,54 +107,32 @@ struct ArtifactSheet: View {
     @State private var restoring = false
     @State private var restoreError: String?
     @State private var confirmingCancel = false
+    /// Full screen: the margin to comment on a line is out.
+    @State private var commenting = false
 
-    init(ref: ArtifactRef, latest: Int?) {
+    /// Pushed from a project's screen: back returns to it, and "Ask about
+    /// this" (nil without a Captain) is its to do.
+    struct FullScreen {
+        let project: Int
+        let ask: (() -> Void)?
+    }
+
+    init(ref: ArtifactRef, latest: Int?, screen: FullScreen? = nil) {
         self.ref = ref
+        self.screen = screen
         _shown = State(initialValue: .open(at: ref.version, latest: latest))
     }
 
-    private var view: ArtifactView? { model.board.artifacts[ref.id] }
+    /// As the board has it, else as its project listed it.
+    private var view: ArtifactView? {
+        model.board.artifacts[ref.id] ?? screen.flatMap { s in model.projectArtifacts[s.project]?.first { $0.id == ref.id } }
+    }
     /// Your edit of the doc, which outlasts closing the viewer.
     private var edit: DocEdit { model.edits[ref.id] ?? .viewing }
 
     var body: some View {
         Group {
-            if let view, let file {
-                let offered = view.panes(at: shown.version)
-                let pane = offered.contains(picked) ? picked : offered[0]
-                let editing = edit != .viewing
-                let doc = view.kind == .doc && pane == .preview ? file.text : nil
-                FileViewer(name: view.name, url: file.url, title: view.title, pane: pane,
-                           owned: editing || pane == .changes || doc != nil) {
-                    if editing { editBar(view) } else { bar(view, offered: offered, pane: pane) }
-                } own: {
-                    if editing {
-                        DocEditorView(view: view, edit: edit) { save() }
-                    } else if pane == .changes, let from = view.changesFrom(shown.version) {
-                        ArtifactChangesView(id: ref.id, from: from, to: shown.version)
-                    } else if let doc {
-                        DocView(id: ref.id, version: file.version, text: doc)
-                    }
-                }
-                .environment(\.artifactID, ref.id)
-            } else {
-                NavigationStack {
-                    VStack(spacing: 12) {
-                        if let error {
-                            Image(systemName: "exclamationmark.triangle").font(.system(size: 28)).foregroundStyle(Theme.errorText)
-                            Text(verbatim: error).multilineTextAlignment(.center).foregroundStyle(Theme.dim)
-                        } else {
-                            ProgressView()
-                        }
-                    }
-                    .padding(24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Theme.bg)
-                    .navigationTitle(Text(verbatim: ref.title))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { CloseButton() } }
-                }
-            }
+            if let screen { full(screen) } else { sheet }
         }
         .task {
             if ref.kind == .doc { await model.loadComments(ref.id) }
@@ -179,6 +160,186 @@ struct ArtifactSheet: View {
             guard shown.moved else { return }
             try? await Task.sleep(for: .seconds(2.5))
             if !Task.isCancelled { shown.moved = false }
+        }
+    }
+
+    @ViewBuilder
+    private var sheet: some View {
+        if let view, let file {
+            let offered = view.panes(at: shown.version)
+            let pane = offered.contains(picked) ? picked : offered[0]
+            let editing = edit != .viewing
+            let doc = view.kind == .doc && pane == .preview ? file.text : nil
+            FileViewer(name: view.name, url: file.url, title: view.title, pane: pane,
+                       owned: editing || pane == .changes || doc != nil) {
+                if editing { editBar(view) } else { bar(view, offered: offered, pane: pane) }
+            } own: {
+                if editing {
+                    DocEditorView(view: view, edit: edit) { save() }
+                } else if pane == .changes, let from = view.changesFrom(shown.version) {
+                    ArtifactChangesView(id: ref.id, from: from, to: shown.version)
+                } else if let doc {
+                    DocView(id: ref.id, version: file.version, text: doc)
+                }
+            }
+            .environment(\.artifactID, ref.id)
+        } else {
+            NavigationStack {
+                VStack(spacing: 12) {
+                    if let error {
+                        Image(systemName: "exclamationmark.triangle").font(.system(size: 28)).foregroundStyle(Theme.errorText)
+                        Text(verbatim: error).multilineTextAlignment(.center).foregroundStyle(Theme.dim)
+                    } else {
+                        ProgressView()
+                    }
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.bg)
+                .navigationTitle(Text(verbatim: ref.title))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { CloseButton() } }
+            }
+        }
+    }
+
+    /// Full screen (canvas I3 frame 2): back to the project, the title, and
+    /// a menu with the panes, commenting, Edit, Restore, the page's grants
+    /// and Share; who made it and when over the doc; "Ask about this" and
+    /// the version at the bottom.
+    private func full(_ s: FullScreen) -> some View {
+        let project = WorkspaceStory.title(s.project, model.board)
+        let editing = edit != .viewing
+        return VStack(spacing: 0) {
+            ArtifactScreenBar(back: project, title: view?.title ?? ref.title) { menu }
+            if editing, let view { editBar(view) }
+            if let restoreError {
+                Text(verbatim: restoreError)
+                    .type(.sub)
+                    .foregroundStyle(Theme.errorText)
+                    .padding(.horizontal, 20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Group {
+                if let view, let file { fullBody(view, file.version, file.url, file.text, project: project) } else { loading }
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !editing { AskPill(ask: s.ask) { version } }
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .environment(\.artifactID, ref.id)
+    }
+
+    @ViewBuilder
+    private func fullBody(_ view: ArtifactView, _ version: Int, _ url: URL, _ text: String?, project: String) -> some View {
+        let offered = view.panes(at: shown.version)
+        let pane = offered.contains(picked) ? picked : offered[0]
+        let when = view.versions.first { $0.n == version }?.createdAt ?? view.updatedAt
+        let meta = [view.maker(model.board), Theme.ago(when), project].joined(separator: " · ")
+        if edit != .viewing {
+            DocEditorView(view: view, edit: edit) { save() }
+        } else if pane == .changes, let from = view.changesFrom(shown.version) {
+            ArtifactChangesView(id: ref.id, from: from, to: shown.version)
+        } else if view.kind == .doc, pane == .preview, let text {
+            DocView(id: ref.id, version: version, text: text, screen: DocView.Screen(meta: meta, commenting: commenting))
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(verbatim: meta)
+                    .type(.cap)
+                    .foregroundStyle(Theme.dim)
+                    .padding(.horizontal, 20)
+                FileBody(name: view.name, url: url, source: pane == .source)
+            }
+            .padding(.top, 10)
+        }
+    }
+
+    private var loading: some View {
+        VStack(spacing: 12) {
+            if let error {
+                Image(systemName: "exclamationmark.triangle").font(.system(size: 28)).foregroundStyle(Theme.errorText)
+                Text(verbatim: error).multilineTextAlignment(.center).foregroundStyle(Theme.dim)
+            } else {
+                ProgressView()
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// What the bar's menu holds: what the sheet shows in its bar.
+    @ViewBuilder
+    private var menu: some View {
+        if let view, let file {
+            let offered = view.panes(at: shown.version)
+            let pane = offered.contains(picked) ? picked : offered[0]
+            if offered.count > 1 && edit == .viewing {
+                Picker(selection: Binding(get: { pane }, set: { picked = $0 })) {
+                    ForEach(offered, id: \.self) { p in
+                        Text(p == .preview ? t("Preview") : p == .source ? t("Source") : t("Changes")).tag(p)
+                    }
+                } label: { EmptyView() }
+            }
+            if view.kind == .doc && pane == .preview && edit == .viewing && !commenting && (model.board.comments[ref.id] ?? []).isEmpty {
+                Button { commenting = true } label: { Label(t("Comment on a line"), systemImage: "text.bubble") }
+            }
+            if let editable, edit == .viewing {
+                Button { model.edit(ref.id, .edit(base: editable.base, text: editable.text)) } label: {
+                    Label(t("Edit"), systemImage: "pencil")
+                }
+            }
+            if shown.canRestore(view.latest) && !restoring {
+                Button { restore(view) } label: {
+                    Label(t("Restore v{n}", ["n": shown.version]), systemImage: "clock.arrow.circlepath")
+                }
+            }
+            if view.kind == .page {
+                ForEach(view.grants, id: \.self) { grant in
+                    Menu {
+                        Section(grant.revokes) {
+                            Button(role: .destructive) { ArtifactGrantsRow.revoke(grant, on: view, model) } label: { Text("Revoke") }
+                        }
+                    } label: {
+                        Label(grant.held, systemImage: grant.symbol)
+                    }
+                }
+            }
+            ShareLink(item: file.url) { Label(t("Share"), systemImage: "square.and.arrow.up") }
+        }
+    }
+
+    /// The version on screen at the bottom: "v3 of 3", a menu of the others;
+    /// a newer one to move to, or that it just moved.
+    @ViewBuilder
+    private var version: some View {
+        if let view {
+            if shown.moved {
+                Text(t("Updated to v{n}", ["n": shown.version]))
+                    .type(.cap)
+                    .foregroundStyle(Theme.ok)
+                    .transition(.opacity)
+            } else if let newer = shown.available(view.latest) {
+                Button { shown = .open(at: newer, latest: view.latest) } label: {
+                    Text(t("v{n} available", ["n": newer])).type(.cap).foregroundStyle(Theme.text)
+                }
+                .buttonStyle(.plain)
+            } else {
+                Menu {
+                    Picker(selection: Binding(get: { shown.version }, set: { shown = .open(at: $0, latest: view.latest) })) {
+                        ForEach(view.versions.reversed(), id: \.n) { v in
+                            Text(verbatim: Self.label(v, latest: view.latest)).tag(v.n)
+                        }
+                    } label: { EmptyView() }
+                } label: {
+                    Text(t("v{n} of {latest}", ["n": shown.version, "latest": view.latest]))
+                        .type(.cap)
+                        .foregroundStyle(Theme.dim)
+                }
+                .accessibilityLabel("Version")
+            }
         }
     }
 
