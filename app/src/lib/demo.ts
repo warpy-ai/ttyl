@@ -16,6 +16,13 @@ import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type { AgentCheck, CheckState, PermissionState, SetupStatus, TailscaleCheck } from './setup.ts'
 
+/**
+ * `?seed=settings`: every settings page in its filled-in state (signed in at
+ * login, Tailscale up with a code showing and two paired devices), for
+ * checking the pages against their artboards.
+ */
+const settingsSeeded = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('seed') === 'settings'
+
 /** The pretend Mac's Tailscale, shared by setup and Settings › Phone. */
 const demoTailscale: { check: TailscaleCheck } = {
   check: { state: 'missing', installed: false, detail: 'Not installed yet.', install: 'brew install --cask tailscale-app' },
@@ -811,6 +818,12 @@ export function createDemoBridge(): Shell {
   publish('c_demo1', 'meal-plan.md', 'Meal plan', 'doc', plans[1]!, 500_000)
   publish('c_demo1', 'shopping.csv', 'Shopping list', 'table', 'item,qty,where\nLentils,500 g,Market\n"Pasta, penne",1 kg,Market\nTortillas,12,Corner shop\n', 400_000)
   publish('c_demo1', 'tray-icon.svg', 'Tray icon', 'image', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="96" height="96"><rect x="4" y="8" width="24" height="16" rx="4" fill="none" stroke="#e8a33d" stroke-width="2"/><circle cx="16" cy="16" r="3" fill="#e8a33d"/></svg>\n', 300_000)
+  // `?seed=settings`: six artifacts, so Settings › Artifacts wraps its grid.
+  if (settingsSeeded()) {
+    publish('c_demo1', 'swipe-back.md', 'Swipe back, before and after', 'doc', '# Swipe back\n\nBefore and after the gesture fix.\n', 250_000)
+    publish('c_demo1', 'hash-links.md', 'Hash links plan', 'doc', '# Hash links\n\n- [ ] Parse the hash\n- [ ] Scroll to it\n', 200_000)
+    publish('c_demo1', 'i18n-slice.md', 'i18n slice 1', 'doc', '# i18n slice 1\n\nThe settings window in pt-BR.\n', 150_000)
+  }
   // A helper the research mate started, on Codex, still working.
   {
     const h = newMate(10, 'tray-repro', 'running', 'building the repro app')
@@ -2382,6 +2395,23 @@ export function createDemoBridge(): Shell {
 
   // Phone access (docs/SPEC.md, "Remote access"): a pretend tailnet.
   const remote: RemoteView = { enabled: false, port: 37130, listening: [], devices: [] }
+  const pairingCode = (code: string) => ({
+    code,
+    expires_at: Date.now() + 5 * 60_000,
+    url: `ttyl://pair?host=demo-mac.tail1234.ts.net&port=37130&code=${code}`,
+    qr_svg:
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21"><rect width="21" height="21" fill="#fff"/><path d="M1 1h7v7H1zM13 1h7v7h-7zM1 13h7v7H1z" fill="none" stroke="#000"/><path d="M3 3h3v3H3zM15 3h3v3h-3zM3 15h3v3H3zM10 10h2v2h-2zM13 13h2v2h-2zM16 16h2v2h-2z"/></svg>',
+  })
+  if (settingsSeeded()) {
+    remote.enabled = true
+    remote.tailnet = { dns_name: 'demo-mac.tail1234.ts.net', ips: ['100.101.102.103'], login: 'you@example.com' }
+    remote.listening = ['100.101.102.103:37130']
+    remote.pairing = { ...pairingCode('K7QM4XRP'), expires_at: Date.now() + 4 * 60_000 }
+    remote.devices = [
+      { id: 'dev_phone', name: 'iPhone 17 Pro', login: 'you@example.com', created_at: Date.now() - 86_400_000, last_seen_at: Date.now() },
+      { id: 'dev_watch', name: 'Apple Watch', login: 'you@example.com', created_at: Date.now() - 86_400_000, last_seen_at: Date.now() - 12 * 60_000 },
+    ]
+  }
   const remoteApi = (method: string, sub: string | undefined, id: string | undefined, body: unknown): RemoteView => {
     const emit = () => events.emit({ type: 'remote', remote: { ...remote } })
     if (!sub && method === 'PUT') {
@@ -2402,14 +2432,7 @@ export function createDemoBridge(): Shell {
         delete remote.pairing
       }
     } else if (sub === 'pair' && method === 'POST') {
-      const code = 'K7QM4XRP'
-      remote.pairing = {
-        code,
-        expires_at: Date.now() + 5 * 60_000,
-        url: `ttyl://pair?host=demo-mac.tail1234.ts.net&port=37130&code=${code}`,
-        qr_svg:
-          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21"><rect width="21" height="21" fill="#fff"/><path d="M1 1h7v7H1zM13 1h7v7h-7zM1 13h7v7H1z" fill="none" stroke="#000"/><path d="M3 3h3v3H3zM15 3h3v3h-3zM3 15h3v3H3zM10 10h2v2h-2zM13 13h2v2h-2zM16 16h2v2h-2z"/></svg>',
-      }
+      remote.pairing = pairingCode('K7QM4XRP')
       // Pretend a phone scans it a few seconds later.
       setTimeout(() => {
         if (!remote.pairing) return
@@ -3244,9 +3267,9 @@ export function createDemoBridge(): Shell {
 
   // Voice output, through the browser's own speech synthesis when it has one.
   const speechBus = new Bus<SpeechEvent>()
-  let speechPrefs: SpeechPrefs = { ...DEFAULT_SPEECH }
-  let alertPrefs: AlertPrefs = { ...DEFAULT_ALERTS }
-  let openAtLogin = false
+  let speechPrefs: SpeechPrefs = settingsSeeded() ? { ...DEFAULT_SPEECH, mode: 'in_call', rate: 180 } : { ...DEFAULT_SPEECH }
+  let alertPrefs: AlertPrefs = settingsSeeded() ? { ...DEFAULT_ALERTS, notes: false } : { ...DEFAULT_ALERTS }
+  let openAtLogin = settingsSeeded()
   let menuBar = true
   let autoUpdate = true
   const synth = typeof speechSynthesis === 'undefined' ? null : speechSynthesis

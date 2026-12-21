@@ -69,7 +69,7 @@ export const SPEAK_MODES: { mode: SpeakMode; label: string }[] = [
 ]
 
 export const PROVIDERS: { id: SpeechProvider; label: string; cloud: boolean }[] = [
-  { id: 'system', label: t('Mac voices'), cloud: false },
+  { id: 'system', label: t('On this Mac'), cloud: false },
   { id: 'openai', label: 'OpenAI', cloud: true },
   { id: 'elevenlabs', label: 'ElevenLabs', cloud: true },
 ]

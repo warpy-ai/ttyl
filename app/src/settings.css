@@ -9,8 +9,8 @@
   --set-chip: var(--raised);
   --set-chip-on: color-mix(in srgb, var(--text) 12%, var(--raised));
   --set-chip-hover: color-mix(in srgb, var(--text) 5%, var(--raised));
-  --set-danger: color-mix(in srgb, var(--error) 70%, var(--text));
-  --set-line: color-mix(in srgb, var(--text) 7%, transparent);
+  --set-danger: var(--error);
+  --set-line: var(--edge);
   --set-hover: color-mix(in srgb, var(--text) 5%, transparent);
   height: 100%;
   display: flex;
@@ -29,7 +29,7 @@
 /* ---- sidebar ----------------------------------------------------------- */
 
 .set-side {
-  flex: none; width: 200px; display: flex; flex-direction: column; gap: 2px; padding: 14px 8px;
+  flex: 1 0 200px; max-width: 240px; display: flex; flex-direction: column; gap: 2px; padding: 14px 8px;
   background: var(--card); border-radius: 12px; overflow-y: auto;
 }
 .set-lights { display: flex; gap: 8px; height: 30px; padding: 2px 8px 16px; flex: none; }
@@ -66,7 +66,7 @@
 
 /* ---- page --------------------------------------------------------------- */
 
-.set-main { flex: 1; min-width: 0; overflow-y: auto; }
+.set-main { flex: 999 1 560px; min-width: 0; overflow-y: auto; }
 .set-page { display: flex; flex-direction: column; gap: 24px; padding: 24px 28px 32px; min-height: 100%; }
 .set-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .set-head h1 { flex: 1 1 200px; margin: 0; font-size: 24px; line-height: 1.15; font-weight: 600; letter-spacing: -0.02em; }
@@ -86,7 +86,7 @@
 .set-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; min-height: 44px; padding: 10px 16px; }
 .set-row + .set-row, .set-card > * + .set-row, .set-card > .set-row + * { box-shadow: inset 0 1px 0 var(--set-line); }
 .set-l { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.set-l b { font-weight: 600; }
+.set-l b { font-weight: 500; }
 .set-note { font-size: 12px; color: var(--text-dim); }
 .set-error { color: var(--error); }
 
@@ -158,7 +158,8 @@
 }
 .settings textarea { min-height: 84px; resize: vertical; }
 .settings input:focus, .settings textarea:focus, .settings select:focus { box-shadow: inset 0 0 0 1.5px var(--ring); }
-.settings input.mono, .settings textarea.mono { font-family: var(--mono); font-size: 12.5px; }
+/* As specific as the field rule above, so a mono field reads in mono. */
+.settings input.mono:not([type='checkbox']):not([type='radio']):not([type='range']):not(.set-search), .settings textarea.mono { font-family: var(--mono); font-size: 12.5px; }
 
 .settings .switch { width: 36px; height: 22px; }
 .settings .switch span { border-radius: 999px; background: var(--set-chip); box-shadow: none; }
@@ -347,7 +348,7 @@
 
 /* Apps (views/Apps.tsx) */
 /* The pill search field; Skills and Artifacts use it too. */
-.set-search.set-find { height: 40px; margin: 0; padding: 0 16px; background: var(--card); }
+.set-search.set-find { height: 40px; margin: 0; padding: 0 12px; background: var(--card); }
 .set-app-row .set-app-open {
   flex: 1 1 240px; min-width: 0; display: flex; align-items: center; gap: 16px; padding: 0; border: 0;
   background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
@@ -360,8 +361,8 @@
 .set-app-state.warn { color: var(--ask); }
 .set-app-state.error { color: var(--error); }
 .set-app-more {
-  padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 500;
-  text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+  padding: 0; border: 0; background: none; color: var(--text); font: inherit;
+  text-decoration: underline; cursor: pointer;
 }
 .set-app-title { display: inline-flex; align-items: center; gap: 12px; }
 .set-app-title .app-tile { width: 32px; height: 32px; border-radius: 9px; font-size: 13px; }
@@ -475,10 +476,10 @@
 .set-art-bar { display: flex; gap: 8px; flex-wrap: wrap; }
 .set-art-bar .set-find { flex: 1 1 260px; width: auto; }
 .set-art-ws .set-menu { flex: none; border-radius: 999px; background: var(--card); }
-.set-art-ws .set-menu select { min-height: 40px; padding: 0 38px 0 16px; border-radius: 999px; }
-.set-art-ws .set-menu svg { right: 14px; }
-.set-art-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; }
-.set-art-card { position: relative; min-width: 0; border-radius: 12px; background: var(--card); }
+.set-art-ws .set-menu select { min-height: 40px; padding: 0 34px 0 12px; border-radius: 999px; }
+.set-art-ws .set-menu svg { right: 12px; }
+.set-art-grid { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.set-art-card { position: relative; flex: 1 1 200px; min-width: 0; max-width: 260px; border-radius: 12px; background: var(--card); }
 .set-art-open {
   width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 0; border-radius: inherit;
   background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
@@ -535,14 +536,14 @@
 .phone-pair { gap: 20px; padding: 16px; }
 .phone-pair .set-l { gap: 6px; align-items: flex-start; }
 .phone-pair .set-l b { font-size: 15px; font-weight: 600; }
-.phone-qr { width: 132px; height: 132px; flex: none; padding: 10px; border-radius: 14px; background: #fff; line-height: 0; }
+.phone-qr { width: 132px; height: 132px; flex: none; padding: 10px; border-radius: 10px; background: #fff; line-height: 0; }
 .phone-qr svg { width: 100%; height: 100%; }
 .phone-code { letter-spacing: 0.12em; color: var(--text); }
 .phone-fix code { font-size: 12.5px; overflow-wrap: anywhere; }
 
 /* About (views/About.tsx) */
 .about-hero { padding: 24px; gap: 6px; align-items: flex-start; }
-.about-hero .about-name { font-size: 24px; font-weight: 600; line-height: 1.45; }
+.about-hero .about-name { font-size: 24px; font-weight: 500; line-height: 1.45; }
 .about-hero .about-line { font-size: 15px; }
 .about-link {
   padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 500; cursor: pointer;
