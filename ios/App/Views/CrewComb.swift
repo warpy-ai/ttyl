@@ -5,7 +5,9 @@ import TtylKit
 /// and 3): "ttyl crew" over how many work and ask, the Captain in the
 /// middle of the honeycomb with the mates round it, and a hint to spread
 /// back. Tapping a mate shows its card: what it is on, Open chat and Peek.
-/// The comb is HoneycombView, its Motion set and dithered halos as home's.
+/// The comb is HoneycombView, its Motion set and dithered halos as home's;
+/// it fills the screen between the header and the hint, and a crew too big
+/// for it drags about. The hint fades once the crew has been moved.
 struct CrewComb: View {
     @EnvironmentObject var model: AppModel
     let n: Int
@@ -16,6 +18,8 @@ struct CrewComb: View {
     /// Draws the header, hint and card; off while the pinch is still under way.
     var chrome = true
     @State private var peeking: Mate?
+    /// The crew was dragged or pinched: the hint has done its job.
+    @State private var moved = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -28,15 +32,20 @@ struct CrewComb: View {
                 }
             }
             .opacity(chrome ? 1 : 0)
-            GeometryReader { geo in
-                HoneycombView(mates: mates, centerId: .constant(nil), onOpen: pick,
-                              onSpread: onClose, spacing: 108, base: 72, falloff: .greatestFiniteMagnitude,
-                              pans: false, hub: true, picked: picked, onHub: onClose)
-                    // The comb's middle sits 274 pt under the header, as the canvas has it.
-                    .frame(width: geo.size.width, height: 548)
-                    .contentShape(Rectangle())
-                    .onTapGesture { picked = nil }
-            }
+            HoneycombView(mates: mates, centerId: .constant(nil), onOpen: pick,
+                          onSpread: onClose, spacing: 108, base: 72, falloff: .greatestFiniteMagnitude,
+                          pans: false, hub: true, picked: picked, onHub: onClose,
+                          onMove: { if !moved { withAnimation(Motion.fade) { moved = true } } })
+                .contentShape(Rectangle())
+                .onTapGesture { picked = nil }
+            // Its own band over the tab bar, so no cell or name runs under it.
+            Text(t("Spread two fingers to go back to the Captain"))
+                .type(.cap)
+                .foregroundStyle(Theme.dim)
+                .padding(.top, 12)
+                .padding(.bottom, 20)
+                .opacity(chrome && !moved && picked == nil ? 1 : 0)
+                .accessibilityHidden(moved)
         }
         .overlay(alignment: .bottom) {
             if chrome { foot(mates) }
@@ -71,12 +80,6 @@ struct CrewComb: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 54)
                 .transition(Motion.slide(.bottom, reduce: reduceMotion))
-        } else {
-            Text(t("Spread two fingers to go back to the Captain"))
-                .type(.cap)
-                .foregroundStyle(Theme.dim)
-                .padding(.bottom, 92)
-                .transition(.opacity)
         }
     }
 
