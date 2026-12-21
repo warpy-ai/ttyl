@@ -109,3 +109,43 @@ public enum Pinch {
     /// How far the comb has risen behind a page at `zoom`: 0 at rest, 1 at the card.
     public static func risen(_ zoom: Double) -> Double { min(1, max(0, (1 - zoom) / (1 - card))) }
 }
+
+/// Dragging the crew's comb about, as a map. The content is the cells'
+/// centres and a margin round them. Along an axis where it all fits, the
+/// comb holds still with its middle cell (the Captain) as near the screen's
+/// middle as fits; where it doesn't, it pans until its edge meets the
+/// screen's and stretches a little past it, as a scroll view does.
+public enum CombPan {
+    /// The comb's extent round its middle cell: `margin` past the outer centres.
+    public static func extent(
+        _ cells: [(q: Int, r: Int)], spacing: Double, margin: Double
+    ) -> (x: ClosedRange<Double>, y: ClosedRange<Double>) {
+        let points = cells.map { Honeycomb.point(q: $0.q, r: $0.r, spacing: spacing) }
+        let xs = points.map(\.x), ys = points.map(\.y)
+        return ((xs.min() ?? 0) - margin...(xs.max() ?? 0) + margin,
+                (ys.min() ?? 0) - margin...(ys.max() ?? 0) + margin)
+    }
+
+    /// The pans along one axis that keep `content` over a view `size` long.
+    /// When it fits, only one: the nearest to none that keeps it all inside.
+    public static func range(_ content: ClosedRange<Double>, view size: Double) -> ClosedRange<Double> {
+        let lo = size / 2 - content.upperBound, hi = -size / 2 - content.lowerBound
+        guard lo < hi else {
+            let still = clamp(0, hi...lo)
+            return still...still
+        }
+        return lo...hi
+    }
+
+    public static func clamp(_ v: Double, _ range: ClosedRange<Double>) -> Double {
+        min(range.upperBound, max(range.lowerBound, v))
+    }
+
+    /// A pan past `range` gives less and less, never more than `size`.
+    public static func rubber(_ v: Double, _ range: ClosedRange<Double>, view size: Double) -> Double {
+        func band(_ x: Double) -> Double { (1 - 1 / (x * 0.55 / max(size, 1) + 1)) * size }
+        if v < range.lowerBound { return range.lowerBound - band(range.lowerBound - v) }
+        if v > range.upperBound { return range.upperBound + band(v - range.upperBound) }
+        return v
+    }
+}
