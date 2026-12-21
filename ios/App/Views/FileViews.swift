@@ -210,17 +210,19 @@ struct AttachmentStrip: View {
 
 // ---- the viewer ----------------------------------------------------------------
 
-/// Loads a file from the Mac, then shows it full screen.
+/// Loads a file from the Mac, then shows it full screen, at `line` when
+/// one is given.
 struct FileSheet: View {
     @EnvironmentObject var model: AppModel
     let source: FileSource
+    var line: Int?
     @State private var url: URL?
     @State private var error: String?
 
     var body: some View {
         Group {
             if let url {
-                FileViewer(name: source.name, url: url)
+                FileViewer(name: source.name, url: url, line: line)
             } else {
                 NavigationStack {
                     VStack(spacing: 12) {
@@ -268,6 +270,8 @@ struct FileViewer<Bar: View, Own: View>: View {
     var owned = false
     @ViewBuilder var bar: () -> Bar
     @ViewBuilder var own: () -> Own
+    /// The line a text file opens on, highlighted.
+    var line: Int?
     @State private var flipped = false
 
     private var source: Bool { pane.map { $0 == .source } ?? flipped }
@@ -276,9 +280,9 @@ struct FileViewer<Bar: View, Own: View>: View {
         let kind = FileKind(name: name)
         NavigationStack {
             Group {
-                if owned { own() } else { FileBody(name: name, url: url, source: source) }
+                if owned { own() } else { FileBody(name: name, url: url, source: source, line: line) }
             }
-                .safeAreaInset(edge: .top, spacing: 0) { bar() }
+                .barInset(Bar.self == EmptyView.self ? nil : bar)
                 .background(Theme.bg)
                 .navigationTitle(Text(verbatim: title ?? name))
                 .navigationBarTitleDisplayMode(.inline)
@@ -309,6 +313,7 @@ struct FileBody: View {
     let name: String
     let url: URL
     var source = false
+    var line: Int?
 
     var body: some View {
         let kind = FileKind(name: name)
@@ -349,7 +354,7 @@ struct FileBody: View {
             }
         case .markdown, .text, .page, .diagram, .table, .svg:
             if let text = Self.text(url) {
-                TextFileView(text: text)
+                TextFileView(text: text, line: line)
             } else {
                 QuickLookView(url: url)
             }
@@ -366,8 +371,22 @@ struct FileBody: View {
 }
 
 extension FileViewer where Bar == EmptyView, Own == EmptyView {
-    init(name: String, url: URL) {
-        self.init(name: name, url: url, bar: { EmptyView() }, own: { EmptyView() })
+    init(name: String, url: URL, line: Int? = nil) {
+        self.init(name: name, url: url, bar: { EmptyView() }, own: { EmptyView() }, line: line)
+    }
+}
+
+private extension View {
+    /// `bar` under the title, when there is one. An empty top inset is not
+    /// nothing: on a sheet it pushes the text view's first line to the
+    /// bottom of the screen.
+    @ViewBuilder
+    func barInset<Bar: View>(_ bar: (() -> Bar)?) -> some View {
+        if let bar {
+            safeAreaInset(edge: .top, spacing: 0) { bar() }
+        } else {
+            self
+        }
     }
 }
 
@@ -384,7 +403,13 @@ struct CloseButton: View {
 /// Text or code with line numbers; wraps by default, or scrolls sideways.
 struct TextFileView: View {
     let text: String
+    /// The line to open on, 1-based; it lights up, then fades.
+    var line: Int?
     @State private var wrap = true
+    @State private var lit: Int?
+    /// The row the view is scrolled to.
+    @State private var at: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let lines = text.components(separatedBy: "\n")
@@ -400,10 +425,25 @@ struct TextFileView: View {
                             .fixedSize(horizontal: !wrap, vertical: true)
                     }
                     .font(.step(.code))
+                    .padding(.horizontal, 4)
+                    .background(lit == i + 1 ? Theme.raised : .clear, in: RoundedRectangle(cornerRadius: 4))
+                    .padding(.horizontal, -4)
                 }
             }
+            .scrollTargetLayout()
             .textSelection(.enabled)
             .padding(14)
+        }
+        .scrollPosition(id: $at, anchor: .center)
+        .task {
+            guard let line, lines.indices.contains(line - 1) else { return }
+            // After the first layout: a starting position set before it
+            // lands the rows off to the left.
+            await Task.yield()
+            at = line - 1
+            withAnimation(reduceMotion ? nil : Motion.fade) { lit = line }
+            try? await Task.sleep(for: .seconds(1.6))
+            withAnimation(reduceMotion ? nil : Motion.fade) { lit = nil }
         }
         .overlay(alignment: .bottomTrailing) {
             Button { wrap.toggle() } label: {

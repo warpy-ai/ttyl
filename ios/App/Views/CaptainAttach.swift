@@ -355,11 +355,14 @@ private struct PhotoThumb: View {
 
 /// What you sent the Captain, above your words (canvas I5, frame 3): each
 /// photo a 120 pt tile, files and artifacts two to a column of short
-/// tiles beside them. A photo opens full size, an artifact in its viewer.
+/// tiles beside them. A photo opens full size, a file in the file viewer,
+/// an artifact in its own.
 struct SentAttachments: View {
     @EnvironmentObject var model: AppModel
+    /// Your line that sent them, which the Mac serves them by.
+    let message: String
     let attachments: [Attachment]
-    @State private var photo: FileSource?
+    @State private var opened: FileSource?
     @State private var artifact: OpenArtifact?
 
     var body: some View {
@@ -369,7 +372,7 @@ struct SentAttachments: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 6) {
                 ForEach(photos, id: \.path) { a in
-                    SentPhoto(attachment: a) { photo = .mac(a) }
+                    SentPhoto(attachment: a) { opened = .mac(a) }
                 }
                 ForEach(Array(columns.enumerated()), id: \.offset) { _, column in
                     VStack(spacing: 6) {
@@ -381,7 +384,7 @@ struct SentAttachments: View {
         .defaultScrollAnchor(.trailing)
         .scrollBounceBehavior(.basedOnSize)
         .fixedSize(horizontal: false, vertical: true)
-        .sheet(item: $photo) { s in FileSheet(source: s) }
+        .sheet(item: $opened) { s in FileSheet(source: s) }
         .sheet(item: $artifact) { o in ArtifactSheet(ref: o.ref, latest: o.latest) }
     }
 
@@ -397,6 +400,10 @@ struct SentAttachments: View {
             } label: { tile }
                 .buttonStyle(.plain)
                 .accessibilityHint(Text(t("Opens the artifact")))
+        } else if a.kind == .file, let i = attachments.firstIndex(of: a) {
+            Button { opened = .attached(messageId: message, index: i, a) } label: { tile }
+                .buttonStyle(.plain)
+                .accessibilityHint(Text(t("Opens the file")))
         } else {
             tile
         }

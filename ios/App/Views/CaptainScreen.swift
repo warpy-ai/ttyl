@@ -197,7 +197,7 @@ private struct CaptainRowView: View {
     /// as tiles above it (I5, frame 3).
     private func mine(_ l: CaptainLine) -> some View {
         VStack(alignment: .trailing, spacing: 6) {
-            if !l.attachments.isEmpty { SentAttachments(attachments: l.attachments) }
+            if !l.attachments.isEmpty { SentAttachments(message: l.id, attachments: l.attachments) }
             if !l.text.isEmpty {
                 Text(verbatim: l.text)
                     .type(.body)
@@ -221,6 +221,7 @@ private struct CaptainRowView: View {
                 }
             }
             ChatText(text: l.text).foregroundStyle(Theme.text)
+            if !l.refs.isEmpty { ReplyChips(refs: l.refs) }
         }
         .padding(.vertical, 10)
     }
@@ -291,6 +292,77 @@ private struct CaptainRowView: View {
         }
         .padding(.vertical, 10)
     }
+}
+
+/// What a Captain reply points at (I5, frame 3), as raised chips under it:
+/// "To eng" opens the chat of the mate it gave the work to, a file you sent
+/// opens in the file viewer, and an artifact in its own.
+private struct ReplyChips: View {
+    @EnvironmentObject var model: AppModel
+    let refs: [CaptainRef]
+    /// The file a chip opened, and the line it named.
+    @State private var file: OpenFile?
+    @State private var artifact: OpenArtifact?
+
+    var body: some View {
+        FlowLayout(spacing: 8) {
+            ForEach(refs, id: \.self) { chip($0) }
+        }
+        // 12 pt under the words with the row's 6: the canvas's 25 pt lines leave that much.
+        .padding(.top, 6)
+        .sheet(item: $file) { f in FileSheet(source: f.source, line: f.line) }
+        .sheet(item: $artifact) { o in ArtifactSheet(ref: o.ref, latest: o.latest) }
+    }
+
+    @ViewBuilder
+    private func chip(_ ref: CaptainRef) -> some View {
+        switch ref {
+        case .mate(let id, let name):
+            let mate = model.board.mates[id]
+            Button { model.path.append(.mate(id)) } label: {
+                ChatChip(text: t("To {name}", ["name": mate?.label ?? name])) {
+                    PathIcon(d: ChatIcon.handed).stroke(Theme.dim, size: 15, width: 2)
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(mate == nil)
+            .accessibilityHint(Text(t("Opens {name}’s chat", ["name": mate?.label ?? name])))
+        case .file(let name, let path, let message, let index, let line):
+            Button {
+                let kind: AttachmentKind = FileKind(name: name) == .image ? .image : .file
+                file = OpenFile(source: .attached(messageId: message, index: index,
+                                                  Attachment(name: name, path: path, kind: kind, size: 0)),
+                                line: line)
+            } label: {
+                ChatChip(text: line.map { t("{name}, line {line}", ["name": name, "line": $0]) } ?? name) {
+                    PathIcon(d: AttachIcon.file).stroke(Theme.text.opacity(0.85), size: 15)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(Text(t("Opens the file")))
+        case .artifact(let id, let title):
+            Button {
+                let known = model.board.artifacts[id] ?? model.projectArtifacts.values.joined().first { $0.id == id }
+                artifact = OpenArtifact(ref: ArtifactRef(id: id, title: title, kind: known?.kind ?? .doc,
+                                                         version: known?.latest ?? 1),
+                                        latest: known?.latest)
+            } label: {
+                ChatChip(text: title) {
+                    PathIcon(d: PathIcon.artifacts).stroke(Theme.text.opacity(0.85), size: 15)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(Text(t("Opens the artifact")))
+        case .other:
+            EmptyView()
+        }
+    }
+}
+
+private struct OpenFile: Identifiable {
+    let source: FileSource
+    let line: Int?
+    var id: String { source.id }
 }
 
 /// A mate's question the Captain relays: a surface card with an amber edge,

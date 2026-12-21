@@ -990,6 +990,9 @@ const MIGRATIONS: &[&str] = &[
     "CREATE INDEX IF NOT EXISTS router_chat_mate ON router_chat(ask_mate, kind)
      WHERE ask_mate IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS router_chat_run ON router_chat(run, kind) WHERE run IS NOT NULL",
+    // What a Captain reply points at (JSON `RouterRef`s): the attachments it
+    // names. The mates that took its tasks are read from the claims.
+    "ALTER TABLE router_chat ADD COLUMN refs TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

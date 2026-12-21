@@ -2636,19 +2636,30 @@ impl Core {
 
     /// The file behind one of a message's attachments, by its place in the
     /// list, for the phone to show. Only paths the owner attached to that
-    /// message, and never a folder.
+    /// message, or to their line of a Captain chat (a reply's file chip),
+    /// and never a folder.
     pub fn message_attachment(&self, msg_id: &str, index: usize) -> Result<(String, PathBuf)> {
         let raw: Option<String> = {
             let inner = self.lock();
-            inner
+            let mut found = inner
                 .db
                 .query_row(
                     "SELECT attachments FROM messages WHERE id = ?1",
                     [msg_id],
                     |r| r.get(0),
                 )
-                .optional()?
-                .ok_or_else(|| CoreError::NotFound("no such message".into()))?
+                .optional()?;
+            if found.is_none() {
+                found = inner
+                    .db
+                    .query_row(
+                        "SELECT attachments FROM router_chat WHERE id = ?1 AND role = 'owner'",
+                        [msg_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+            }
+            found.ok_or_else(|| CoreError::NotFound("no such message".into()))?
         };
         let list: Vec<Attachment> = raw
             .and_then(|s| serde_json::from_str(&s).ok())

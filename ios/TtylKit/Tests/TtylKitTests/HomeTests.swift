@@ -75,6 +75,21 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(b.captain[1]?[1].state, "done")
     }
 
+    func testAReplyReadsItsChipsAndSkipsKindsItDoesntKnow() throws {
+        let l = try Wire.decoder().decode(CaptainLine.self, from: Data(#"""
+        {"id":"r","role":"router","text":"I gave it to eng.","created_at":1,"kind":"text","refs":[
+         {"kind":"mate","id":"m_eng","name":"eng"},
+         {"kind":"file","name":"crash.log","path":"/up/crash.log","message":"rc_1","index":1,"line":214},
+         {"kind":"artifact","id":"a_plan","title":"Launch plan"},
+         {"kind":"pull","number":962}]}
+        """#.utf8))
+        XCTAssertEqual(l.refs, [.mate(id: "m_eng", name: "eng"),
+                                .file(name: "crash.log", path: "/up/crash.log", message: "rc_1", index: 1, line: 214),
+                                .artifact(id: "a_plan", title: "Launch plan")])
+        let plain = try Wire.decoder().decode(CaptainLine.self, from: Data(#"{"id":"x","role":"router","text":"hi","created_at":1}"#.utf8))
+        XCTAssertEqual(plain.refs, [])
+    }
+
     func testAnUnknownKindReadsAsWords() throws {
         let l = try Wire.decoder().decode(CaptainLine.self, from: Data(#"{"id":"x","role":"router","text":"hi","created_at":1,"kind":"fanout"}"#.utf8))
         XCTAssertEqual(captainRows([l]), [.words(l)])

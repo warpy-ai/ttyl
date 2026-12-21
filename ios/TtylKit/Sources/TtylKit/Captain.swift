@@ -39,19 +39,24 @@ public struct CaptainLine: Codable, Equatable, Sendable, Identifiable {
     public var answer: String?
     /// What you sent with your words: files, photos and artifacts.
     public var attachments: [Attachment]
+    /// What a reply points at, as chips under it (I5).
+    public var refs: [CaptainRef]
 
     public var mine: Bool { role == "owner" }
 
     public init(id: String, role: String, text: String, createdAt: Int64, kind: Kind = .text, run: String? = nil,
                 runTag: String? = nil, state: String? = nil, fromLabel: String? = nil, toLabel: String? = nil,
-                mateId: String? = nil, options: [String] = [], answer: String? = nil, attachments: [Attachment] = []) {
+                mateId: String? = nil, options: [String] = [], answer: String? = nil, attachments: [Attachment] = [],
+                refs: [CaptainRef] = []) {
         self.id = id; self.role = role; self.text = text; self.createdAt = createdAt; self.kind = kind
         self.run = run; self.runTag = runTag; self.state = state; self.fromLabel = fromLabel; self.toLabel = toLabel
         self.mateId = mateId; self.options = options; self.answer = answer; self.attachments = attachments
+        self.refs = refs
     }
 
     enum CodingKeys: String, CodingKey {
         case id, role, text, createdAt, kind, run, runTag, state, fromLabel, toLabel, mateId, options, answer, attachments
+        case refs
     }
 
     public init(from decoder: Decoder) throws {
@@ -70,11 +75,60 @@ public struct CaptainLine: Codable, Equatable, Sendable, Identifiable {
         options = try c.decodeIfPresent([String].self, forKey: .options) ?? []
         answer = try c.decodeIfPresent(String.self, forKey: .answer)
         attachments = try c.decodeIfPresent([Attachment].self, forKey: .attachments) ?? []
+        refs = (try c.decodeIfPresent([CaptainRef].self, forKey: .refs) ?? []).filter { $0 != .other }
     }
 
     /// The run as a person reads it: `#912`, else the id without `r_`.
     public var tag: String? {
         runTag ?? run.map { $0.hasPrefix("r_") ? String($0.dropFirst(2)) : $0 }
+    }
+}
+
+/// One chip under a Captain reply (I5): the mate that took the work it
+/// handed out, or a file or artifact you sent that it is about.
+public enum CaptainRef: Codable, Equatable, Hashable, Sendable {
+    case mate(id: String, name: String)
+    /// `message` is your line that sent it and `index` its place there, so
+    /// the phone gets it as `GET /v1/messages/{message}/attachments/{index}`.
+    case file(name: String, path: String, message: String, index: Int, line: Int?)
+    case artifact(id: String, title: String)
+    /// A kind this build doesn't know; the line leaves it out.
+    case other
+
+    enum CodingKeys: String, CodingKey { case kind, id, name, path, message, index, line, title }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        switch try c.decodeIfPresent(String.self, forKey: .kind) {
+        case "mate":
+            self = .mate(id: try c.decode(String.self, forKey: .id), name: try c.decode(String.self, forKey: .name))
+        case "file":
+            self = .file(name: try c.decode(String.self, forKey: .name),
+                         path: try c.decodeIfPresent(String.self, forKey: .path) ?? "",
+                         message: try c.decode(String.self, forKey: .message),
+                         index: try c.decode(Int.self, forKey: .index),
+                         line: try c.decodeIfPresent(Int.self, forKey: .line))
+        case "artifact":
+            self = .artifact(id: try c.decode(String.self, forKey: .id), title: try c.decode(String.self, forKey: .title))
+        default:
+            self = .other
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .mate(let id, let name):
+            try c.encode("mate", forKey: .kind); try c.encode(id, forKey: .id); try c.encode(name, forKey: .name)
+        case .file(let name, let path, let message, let index, let line):
+            try c.encode("file", forKey: .kind); try c.encode(name, forKey: .name); try c.encode(path, forKey: .path)
+            try c.encode(message, forKey: .message); try c.encode(index, forKey: .index)
+            try c.encodeIfPresent(line, forKey: .line)
+        case .artifact(let id, let title):
+            try c.encode("artifact", forKey: .kind); try c.encode(id, forKey: .id); try c.encode(title, forKey: .title)
+        case .other:
+            try c.encode("other", forKey: .kind)
+        }
     }
 }
 

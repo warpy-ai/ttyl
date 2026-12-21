@@ -1202,6 +1202,11 @@ final class AppModel: ObservableObject {
             try Demo.artifactBytes(id, version: n).write(to: url, options: .atomic)
             return url
         }
+        if Demo.isOn, case .attached(_, _, let a) = source, a.name == "crash.log" {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data(Demo.crashLog.utf8).write(to: url, options: .atomic)
+            return url
+        }
         if Demo.isOn, case .mac = source, let png = Demo.screenshot.pngData() {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try png.write(to: url, options: .atomic)

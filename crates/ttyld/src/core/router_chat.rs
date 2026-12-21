@@ -19,7 +19,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use ttyl_api::api::{
     AttachIn, Attachment, AttachmentKind, Bounds, RouterBounce, RouterChat, RouterChatMessage,
-    RouterChatTask, RouterConsultCancelled, RouterMessageKind, RouterSteer, RouterWait,
+    RouterChatTask, RouterConsultCancelled, RouterMessageKind, RouterRef, RouterSteer, RouterWait,
     StreamEvent,
 };
 
@@ -52,6 +52,8 @@ const LISTED: usize = 20;
 const MAX_TASKS: usize = 3;
 /// Mates one answer may consult (#576).
 const MAX_CONSULTS: usize = 2;
+/// Attached files one reply may point at.
+const MAX_REFS: usize = 3;
 /// Hits of the mates' memory and sessions the prompt quotes.
 const KNOWN: usize = 6;
 /// What one owner message, one reply and one listed task may be, in
@@ -91,6 +93,9 @@ codex/gpt-5.5, or an agent id such as claude, codex or gemini for all its models
 \"ask_before_auto\": true}} with what they asked for, and say in the reply that it is a \
 proposal: nothing changes until they set it. `max_mode` is never auto while \
 `ask_before_auto` is on.\n\
+- When your reply is about a file or artifact the owner attached, add \"refs\": [{\"file\": \
+\"<its name as listed>\", \"line\": <a line number, only when you know one>}] (at most 3); \
+the owner sees each as a chip under your reply.\n\
 - Keep the reply to a few lines.";
 
 fn deadline() -> Duration {
@@ -111,6 +116,8 @@ pub(super) struct Answer {
     pub consults: Vec<(String, String)>,
     /// Crew bounds it proposes (core/bounds.rs), posted as a card.
     pub bounds: Option<Bounds>,
+    /// Attachments its reply is about, as (name, line), up to [`MAX_REFS`].
+    pub refs: Vec<(String, Option<u32>)>,
 }
 
 /// Reads the router's raw answer. Text that isn't a JSON object with a
@@ -124,6 +131,7 @@ pub(super) fn parse(raw: &str) -> Answer {
             dropped: 0,
             consults: Vec::new(),
             bounds: None,
+            refs: Vec::new(),
         };
     };
     let mut tasks = Vec::new();
@@ -156,6 +164,25 @@ pub(super) fn parse(raw: &str) -> Answer {
     let bounds = obj
         .get("bounds")
         .and_then(|b| serde_json::from_value(b.clone()).ok());
+    let mut refs: Vec<(String, Option<u32>)> = Vec::new();
+    if let Some(Value::Array(list)) = obj.get("refs") {
+        for r in list {
+            let (file, line) = match r {
+                Value::String(s) => (s.trim().to_owned(), None),
+                other => (
+                    text(other.get("file")),
+                    other
+                        .get("line")
+                        .and_then(Value::as_u64)
+                        .and_then(|l| u32::try_from(l).ok())
+                        .filter(|l| *l > 0),
+                ),
+            };
+            if !file.is_empty() && refs.len() < MAX_REFS && !refs.iter().any(|(f, _)| *f == file) {
+                refs.push((file, line));
+            }
+        }
+    }
     let mut reply = text(obj.get("reply"));
     if reply.is_empty() && tasks.is_empty() && consults.is_empty() {
         reply = truncate(raw.trim(), SAY_CHARS);
@@ -166,11 +193,50 @@ pub(super) fn parse(raw: &str) -> Answer {
         dropped,
         consults,
         bounds,
+        refs,
     }
 }
 
+/// The chips a reply's `refs` make: each names one of `attachments`, the
+/// say `message` sent, by its name or path. A name that matches none, or a
+/// folder, makes none: a chip only points at what the owner sent.
+fn attachment_refs(
+    named: &[(String, Option<u32>)],
+    attachments: &[Attachment],
+    message: &str,
+) -> Vec<RouterRef> {
+    let mut seen = Vec::new();
+    named
+        .iter()
+        .filter_map(|(want, line)| {
+            let i = attachments
+                .iter()
+                .position(|a| a.name == *want || a.path == *want)?;
+            if seen.contains(&i) {
+                return None;
+            }
+            seen.push(i);
+            let a = &attachments[i];
+            match &a.artifact {
+                Some(id) => Some(RouterRef::Artifact {
+                    id: id.clone(),
+                    title: a.name.clone(),
+                }),
+                None if a.kind == AttachmentKind::Folder => None,
+                None => Some(RouterRef::File {
+                    name: a.name.clone(),
+                    path: a.path.clone(),
+                    message: message.to_owned(),
+                    index: i as u32,
+                    line: *line,
+                }),
+            }
+        })
+        .collect()
+}
+
 const COLUMNS: &str =
-    "id, role, text, tasks, created_at, kind, run, state, from_label, to_label, state_at, talk_id, ask_mate, options, answer, attachments, bounce, bounds, steer";
+    "id, role, text, tasks, created_at, kind, run, state, from_label, to_label, state_at, talk_id, ask_mate, options, answer, attachments, bounce, bounds, steer, refs";
 
 fn kind_str(k: RouterMessageKind) -> &'static str {
     match k {
@@ -239,13 +305,49 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<RouterChatMessage> {
         steer: r
             .get::<_, Option<String>>(18)?
             .and_then(|b| serde_json::from_str(&b).ok()),
+        refs: r
+            .get::<_, Option<String>>(19)?
+            .and_then(|b| serde_json::from_str(&b).ok())
+            .unwrap_or_default(),
     })
+}
+
+/// The mates that took the tasks a reply queued: the first claim of each
+/// run, whichever stage or agent it went on to.
+fn mate_refs(db: &Connection, tasks: &[RouterChatTask]) -> Vec<RouterRef> {
+    let mut out: Vec<RouterRef> = Vec::new();
+    for t in tasks {
+        let first: Option<(String, String)> = db
+            .query_row(
+                "SELECT c.mate_id, COALESCE(m.name, '#' || m.number)
+                 FROM crew_claims c JOIN mates m ON m.id = c.mate_id
+                 WHERE c.run = ?1 ORDER BY c.claimed_at, c.rowid LIMIT 1",
+                [&t.run],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .ok();
+        if let Some((id, name)) = first {
+            if !out
+                .iter()
+                .any(|r| matches!(r, RouterRef::Mate { id: had, .. } if *had == id))
+            {
+                out.push(RouterRef::Mate { id, name });
+            }
+        }
+    }
+    out
 }
 
 /// Fills what a `task` message reads from the crew: its mate (the latest
 /// claim) and the runs it waits on.
 fn decorate(db: &Connection, m: &mut RouterChatMessage) {
     m.run_tag = m.run.as_deref().map(|r| super::live_talks::run_tag(db, r));
+    if m.kind == RouterMessageKind::Text && m.role == "router" && !m.tasks.is_empty() {
+        let mut refs = mate_refs(db, &m.tasks);
+        refs.append(&mut m.refs);
+        m.refs = refs;
+        return;
+    }
     if m.kind == RouterMessageKind::Bounce {
         // The mate the run keeps coming back to: the latest claim in the
         // stage it returned to.
@@ -345,6 +447,7 @@ struct Extra<'a> {
     bounce: Option<&'a RouterBounce>,
     bounds: Option<&'a Bounds>,
     steer: Option<&'a RouterSteer>,
+    refs: &'a [RouterRef],
 }
 
 fn store(
@@ -372,9 +475,9 @@ fn store_as(
     db.execute(
         "INSERT INTO router_chat (id, workspace, role, text, tasks, created_at, kind, run,
                                   task_id, state, from_label, to_label, emitted, state_at,
-                                  ask_mate, options, attachments, bounce, bounds, steer)
+                                  ask_mate, options, attachments, bounce, bounds, steer, refs)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?6, ?13, ?14, ?15, ?16,
-                 ?17, ?18)",
+                 ?17, ?18, ?19)",
         params![
             id,
             n,
@@ -396,6 +499,7 @@ fn store_as(
             x.bounce.and_then(|b| serde_json::to_string(b).ok()),
             x.bounds.and_then(|b| serde_json::to_string(b).ok()),
             x.steer.and_then(|b| serde_json::to_string(b).ok()),
+            (!x.refs.is_empty()).then(|| serde_json::to_string(x.refs).unwrap_or_default()),
         ],
     )?;
     Ok(id)
@@ -418,6 +522,9 @@ pub(super) fn note_event(
     detail: &str,
 ) {
     let Some(run) = run else { return };
+    if kind == "claim" {
+        refresh_reply_of(db, n, run);
+    }
     if kind == "handoff" {
         post_bounce(db, n, mate_id, run, detail);
     }
@@ -430,6 +537,31 @@ pub(super) fn note_event(
         params![n, run],
     ) {
         tracing::warn!("couldn't refresh the router's message for run {run}: {e}");
+    }
+}
+
+/// A run's first claim names the mate under the reply that queued it, so
+/// that reply goes out again (same `id`) with its chip. Later claims change
+/// nothing there.
+fn refresh_reply_of(db: &Connection, n: u32, run: &str) {
+    let claims: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM crew_claims WHERE run = ?1",
+            [run],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    if claims != 1 {
+        return;
+    }
+    if let Err(e) = db.execute(
+        "UPDATE router_chat SET emitted = 0
+         WHERE workspace = ?1 AND role = 'router' AND kind = 'text'
+           AND EXISTS (SELECT 1 FROM json_each(router_chat.tasks) t
+                       WHERE json_extract(t.value, '$.run') = ?2)",
+        params![n, run],
+    ) {
+        tracing::warn!("couldn't refresh the reply that queued run {run}: {e}");
     }
 }
 
@@ -1643,14 +1775,14 @@ impl Core {
         if attachments.is_empty() && wants_rescan(&say) {
             return self.say_rescan(n, &say);
         }
-        let (prompt, profile) = {
+        let (prompt, profile, said) = {
             let inner = self.lock();
             if !factory::crew_on(&inner.db, n) {
                 return Err(CoreError::Conflict(format!(
                     "workspace {n} has no crew: turn `crew` on to talk to its router"
                 )));
             }
-            store_as(
+            let said = store_as(
                 &inner.db,
                 n,
                 "owner",
@@ -1687,6 +1819,7 @@ impl Core {
             (
                 prompt(&inner.db, &inner.data_dir, n, &say, &attachments, &known)?,
                 crate::core::team::PROFILE.to_owned(),
+                said,
             )
         };
         self.flush_router_chat();
@@ -1709,7 +1842,7 @@ impl Core {
             }
             None => Err(CoreError::Conflict("no router agent is available".into())),
         };
-        let (reply, wanted, dropped, proposed) = match answer {
+        let (reply, wanted, dropped, proposed, named) = match answer {
             Ok(raw) => {
                 let mut a = parse(&raw);
                 if !a.consults.is_empty() {
@@ -1767,6 +1900,9 @@ impl Core {
                             a.dropped += b.dropped;
                             a.tasks = tasks;
                             a.bounds = a.bounds.or(b.bounds);
+                            if !b.refs.is_empty() {
+                                a.refs = b.refs;
+                            }
                             a.reply = if b.reply.is_empty() {
                                 format!("The mates answered:\n{heard}")
                             } else {
@@ -1780,19 +1916,21 @@ impl Core {
                         }
                     }
                 }
-                (a.reply, a.tasks, a.dropped, a.bounds)
+                (a.reply, a.tasks, a.dropped, a.bounds, a.refs)
             }
             Err(e) if e.is_timeout() => (
                 "I didn't answer in time. Nothing was queued; say it again.".to_owned(),
                 Vec::new(),
                 0,
                 None,
+                Vec::new(),
             ),
             Err(e) => (
                 format!("I couldn't answer: {e}. Nothing was queued."),
                 Vec::new(),
                 0,
                 None,
+                Vec::new(),
             ),
         };
         let queued = {
@@ -1808,7 +1946,18 @@ impl Core {
                 reply.push_str(&format!("\n(Only queued {} of {asked}.)", queued.len()));
             }
             let at = now_ms();
-            store(&inner.db, n, "router", &reply, &queued, at)?;
+            store_as(
+                &inner.db,
+                n,
+                "router",
+                &reply,
+                &queued,
+                at,
+                Extra {
+                    refs: &attachment_refs(&named, &attachments, &said),
+                    ..Default::default()
+                },
+            )?;
             if let Some(b) = &proposed {
                 self.propose_bounds(&inner.db, n, b);
             }
