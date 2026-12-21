@@ -533,7 +533,12 @@ impl Core {
                 continue;
             }
             let mates = role_mates(&inner, n, &role);
-            if mates.is_empty() || mates.iter().any(|l| has_free_lane(&inner, &l.rec.id)) {
+            // CI-gated handoffs enter the stage queue after verification,
+            // even when a reviewer hasn't been started yet.
+            if mates.is_empty() && !crew_review_ci::has_ready_review(&inner.db, n, &stage) {
+                continue;
+            }
+            if mates.iter().any(|l| has_free_lane(&inner, &l.rec.id)) {
                 continue;
             }
             let wait = now - oldest;

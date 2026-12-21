@@ -20,6 +20,7 @@ struct Intent {
     target: StageTarget,
     needs: Vec<String>,
     prs: Vec<(String, u64)>,
+    preferred_reviewer: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -41,6 +42,7 @@ struct BaseRef {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Protection {
+    requires_status_checks: bool,
     required_status_check_contexts: Vec<String>,
 }
 
@@ -133,7 +135,7 @@ fn pull(gh: &Path, repo: &str, number: u64, deadline: Instant) -> Option<Pull> {
             repository(owner: $owner, name: $name) {
                 pullRequest(number: $number) {
                     headRefOid baseRefName state isDraft
-                    baseRef { branchProtectionRule { requiredStatusCheckContexts } }
+                    baseRef { branchProtectionRule { requiresStatusChecks requiredStatusCheckContexts } }
                 }
             }
         }",
@@ -173,6 +175,7 @@ fn required_contexts(gh: &Path, repo: &str, pr: &Pull, deadline: Instant) -> Opt
         .base_ref
         .branch_protection_rule
         .as_ref()
+        .filter(|rule| rule.requires_status_checks)
         .map_or_else(Vec::new, |rule| rule.required_status_check_contexts.clone());
     for rule in rules
         .into_iter()
@@ -290,6 +293,16 @@ pub(super) fn waiting(db: &Connection, claim_id: &str) -> bool {
     .unwrap_or(false)
 }
 
+pub(super) fn has_ready_review(db: &Connection, workspace: u32, stage: &str) -> bool {
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM crew_queue q JOIN crew_review_ci gate
+           ON gate.review_task = q.task_id WHERE q.workspace = ?1 AND q.stage = ?2)",
+        params![workspace, stage],
+        |row| row.get(0),
+    )
+    .unwrap_or(false)
+}
+
 fn gated_source(stage: &crew::Stage) -> bool {
     let implementation_lane = matches!(
         stage.name.as_str(),
@@ -304,13 +317,13 @@ fn gated_source(stage: &crew::Stage) -> bool {
     })
 }
 
-fn source_matches(
-    inner: &Inner,
-    map: &crew::CrewMap,
-    mate: &str,
-    held_stage: Option<&str>,
-) -> bool {
-    map.stages.iter().any(|stage| {
+fn source_stages<'a>(
+    inner: &'a Inner,
+    map: &'a crew::CrewMap,
+    mate: &'a str,
+    held_stage: Option<&'a str>,
+) -> impl Iterator<Item = &'a crew::Stage> + 'a {
+    map.stages.iter().filter(move |stage| {
         gated_source(stage)
             && match held_stage {
                 Some(stage_name) if stage_name != crew_claims::DIRECT => stage.name == stage_name,
@@ -376,7 +389,7 @@ impl Core {
         epoch: Option<i64>,
         cwd: Option<&str>,
     ) -> Option<std::result::Result<String, String>> {
-        let (target, workspace, run, source_epoch) = {
+        let (target, preferred_reviewer, workspace, run, source_epoch) = {
             let inner = self.lock();
             let sender = inner.live.get(from)?;
             let workspace = sessions::runs_in(&inner.db, &sender.rec);
@@ -385,10 +398,12 @@ impl Core {
             }
             let map = factory::crew_map(&inner.db, &inner.data_dir, workspace).map;
             let review = map.stage("review")?;
-            if let Some(stage) = crew_queue::stage_target(&inner, from, to) {
+            let preferred_reviewer = if let Some(stage) = crew_queue::stage_target(&inner, from, to)
+            {
                 if stage.stage != review.name {
                     return None;
                 }
+                None
             } else {
                 let name = to
                     .trim()
@@ -412,7 +427,8 @@ impl Core {
                 if !serves_review {
                     return None;
                 }
-            }
+                recipient.map(|live| live.rec.id.clone())
+            };
             let held = crew_claims::held_on(&inner.db, from, None);
             if let Some(run) = factory::current_run(&inner, from) {
                 if let Some(reply) =
@@ -421,7 +437,10 @@ impl Core {
                     return Some(Ok(reply));
                 }
             }
-            if !source_matches(&inner, &map, from, held.as_ref().map(|h| h.2.as_str())) {
+            if source_stages(&inner, &map, from, held.as_ref().map(|h| h.2.as_str()))
+                .next()
+                .is_none()
+            {
                 return None;
             }
             let Some((source_epoch, run, _)) = held else {
@@ -434,6 +453,7 @@ impl Core {
                     stage: review.name.clone(),
                     role: review.role.clone(),
                 },
+                preferred_reviewer,
                 workspace,
                 run,
                 source_epoch,
@@ -489,6 +509,7 @@ impl Core {
             target,
             needs: needs.to_vec(),
             prs,
+            preferred_reviewer,
         };
         Some((|| {
             let json = serde_json::to_string(&intent).map_err(|error| error.to_string())?;
@@ -644,25 +665,35 @@ impl Core {
         let Some(target) = map.stage(&intent.target.stage) else {
             return Ok(None);
         };
-        let source: Option<(String, Option<String>)> = db
+        let source: Option<(String, Option<String>, Option<String>)> = db
             .query_row(
-                "SELECT src.stage, src.session_id FROM crew_claims src JOIN crew_review_ci gate
+                "SELECT src.stage, src.session_id, src.task_id FROM crew_claims src JOIN crew_review_ci gate
                ON gate.claim_id = src.id
              WHERE src.id = ?1 AND src.state = 'claimed' AND gate.review_task IS NULL",
                 [claim],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
-        let Some((stage, source_session)) = source else {
+        let Some((stage, source_session, source_task)) = source else {
             return Ok(None);
         };
+        let mut sources = source_stages(inner, &map, &handoff.from, Some(&stage)).peekable();
         if target.role != intent.target.role
-            || !source_matches(inner, &map, &handoff.from, Some(&stage))
+            || sources.peek().is_none()
             || crew_queue::held(db, ws, &stage, run)
         {
             return Ok(None);
         }
-        let (priority, prefer) = crew_queue::classify(inner, run, &target.role);
+        let needs_done = sources
+            .flat_map(|stage| &stage.to)
+            .filter(|edge| edge.stage == target.name)
+            .filter_map(|edge| edge.guard.as_deref())
+            .any(|guard| crew_guard::parse(guard).contains(&crew_guard::Guard::NeedsDone));
+        if needs_done && crew_guard::needs_done(db, run, source_task.as_deref()).is_err() {
+            return Ok(None);
+        }
+        let (priority, previous_reviewer) = crew_queue::classify(inner, run, &target.role);
+        let prefer = intent.preferred_reviewer.or(previous_reviewer);
         let review = new_id("t");
         let tx = db.unchecked_transaction()?;
         sessions::note_run(&tx, run, ws, &handoff.task, handoff.at)?;
