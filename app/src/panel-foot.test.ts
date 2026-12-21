@@ -1,4 +1,4 @@
-// The foot under a panel's line (the mic and the model) must land on the input's right
+// #1036: the foot under a panel's line (the mic and the model) must land on the input's right
 // edge, not the pane's. Both rows are absolutely sized from the same two variables, so these
 // tests pin the two to the same values: --inline-gutter (the side padding) and --inline-col (the
 // column's cap). Drift between them is the bug this fixes, and CSS alone cannot assert it.

@@ -169,7 +169,7 @@
   justify-content: flex-end; align-items: flex-end; border-top: 0;
   font-size: 12px; color: var(--text-dim); pointer-events: none;
   /* The foot spans only the input's column, so the mic and the model stay on the input's right
-     edge as the panel widens instead of drifting out to the pane's. The padding is the line's
+     edge as the panel widens instead of drifting out to the pane's (#1036). The padding is the line's
      own: its gutter, or half the slack either side of the capped column, whichever is wider.
      Keep --inline-gutter and --inline-col in step with views/inline.css (panel-foot.test.ts). */
   padding: 0 max(var(--inline-gutter, 56px), calc(50% - var(--inline-col, 580px) / 2)) 10px;

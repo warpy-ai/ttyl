@@ -6,8 +6,8 @@
    scroller, so a streamed line never moves it. It grows upward as you type.
    Its foot leaves the corner row to the model; the corner stays clickable.
    The gutter and the column's cap are variables so the foot under the line reads
-   the same two and lands its corner on the input's right edge (views/reading.css,
-   panel-foot.test.ts). */
+   the same two and lands its corner on the input's right edge (#1036,
+   views/reading.css, panel-foot.test.ts). */
 .inline-composer {
   flex: none; position: relative; z-index: 4; display: flex; justify-content: center; box-sizing: border-box;
   padding: 0 var(--inline-gutter, 56px) 38px; pointer-events: none;
