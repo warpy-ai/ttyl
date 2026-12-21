@@ -12,7 +12,7 @@ import { step, type Recall } from '../lib/history.ts'
 import { TYPE_EVENT, type TypeDetail } from '../lib/typing.ts'
 import { agentOf, agentView, loadAgents, routerAgents, useAgents } from '../lib/agents.ts'
 import { ModelPick } from '../components/ModelPick.tsx'
-import { knobFill, STEER_EVENT, SteerKnob, SteerWheel } from '../components/SteerWheel.tsx'
+import { focusLine, knobFill, STEER_EVENT, SteerKnob, SteerWheel } from '../components/SteerWheel.tsx'
 import { OPEN_BOUNDS, patchOf, type Bounds, type Settings } from '../lib/steer.ts'
 import { useSlashMenu } from '../components/SlashMenu.tsx'
 import type { DaemonState } from '../lib/store.ts'
@@ -447,7 +447,7 @@ function MateModel({ bridge, mate, returnFocus }: { bridge: Bridge; mate: MateVi
           current={current}
           drag={wheel.drag}
           onCommit={steer}
-          onClose={() => (setWheel(null), returnFocus())}
+          onClose={() => (setWheel(null), focusLine(mate.id) || returnFocus())}
         />
       )}
       {error && (
@@ -505,7 +505,7 @@ function CaptainModel({ bridge, returnFocus, crew }: { bridge: Bridge; returnFoc
           fixed={{ mode: true, effort: true }}
           crew={{ bounds: typeof wheel.crew === 'object' ? wheel.crew : (crew.bounds ?? OPEN_BOUNDS), start: wheel.crew ? 'crew' : 'chat', onSet: crew.set }}
           onCommit={(next) => c.save(modelPick(next.model))}
-          onClose={() => (setWheel(null), returnFocus())}
+          onClose={() => (setWheel(null), focusLine(CAPTAIN) || returnFocus())}
         />
       )}
     </span>

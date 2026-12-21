@@ -57,6 +57,13 @@ import './steer.css'
 export const STEER_EVENT = 'ttyl:steer'
 export type SteerAsk = string | { id: string; crew: Bounds | true }
 
+/** Puts the caret back in a panel's line (its data-composer id) once the wheel closes; false when there is none. */
+export function focusLine(id: string): boolean {
+  const line = [...document.querySelectorAll<HTMLElement>('[data-composer]')].find((el) => el.dataset.composer === id)?.querySelector('textarea')
+  line?.focus()
+  return !!line
+}
+
 // ---- the knob ----
 
 /** The steer mark for lines and tags (S4): a gauge with its needle. */
