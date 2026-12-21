@@ -246,12 +246,22 @@ struct AttachSheet: View {
                 .frame(height: 54)
                 .background(Theme.text, in: Capsule())
                 .opacity(picked == 0 ? 0.4 : 1)
+                .background(Theme.surface, in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .disabled(picked == 0)
         .padding(.horizontal, 20)
-        .padding(.bottom, 0)
+        // Rows scrolling under the button fade out instead of stopping hard.
+        .background {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [Theme.surface.opacity(0), Theme.surface], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 24)
+                Theme.surface.ignoresSafeArea(edges: .bottom)
+            }
+            .padding(.top, -24)
+            .allowsHitTesting(false)
+        }
     }
 }
 
