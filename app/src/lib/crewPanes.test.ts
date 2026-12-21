@@ -32,7 +32,7 @@ test('clamps keep each pane above its minimum and the graph above its own', () =
   expect(clampSide(10)).toBe(SIDE_MIN)
   expect(clampRuns(10)).toBe(RUNS_MIN)
   expect(clampSide(9999, 1000)).toBe(640)
-  expect(clampRuns(9999, 700)).toBe(500)
+  expect(clampRuns(9999, 700)).toBe(316)
   // A box too small for both leaves the pane its minimum.
   expect(clampSide(500, 300)).toBe(SIDE_MIN)
 })

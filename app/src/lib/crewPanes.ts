@@ -18,7 +18,8 @@ export const SIDE_MIN = 240
 export const RUNS_MIN = 72
 /** Room the graph keeps: a drag stops before the Inspected pane takes more than the box less this. */
 export const MAIN_MIN_W = 360
-export const MAIN_MIN_H = 200
+/** Keep room for the heading, ten compact graph rows, and the splitter. */
+export const MAIN_MIN_H = 384
 
 const key = (workspace: number) => `ttyl.crew.panes.${workspace}`
 

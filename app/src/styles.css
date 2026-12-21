@@ -3625,6 +3625,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-flow-key ~ .crew-pane-openers { margin-left: 0; }
 .crew-flow.fit { flex: 1 1 0; min-height: 0; overflow: auto; }
 .crew-flow-fit { position: relative; }
+.crew-flow-fit.scaled { overflow: clip; }
 /* H7: on the home the stage starts under a rule, 18 px below the tabs. */
 .home-body > .crew-full.bare > .crew-full-body.flow { margin-top: 18px; box-shadow: inset 0 1px 0 var(--edge); }
 .crew-full-body.flow .crew-full-main { padding: 12px 22px; gap: 10px; }

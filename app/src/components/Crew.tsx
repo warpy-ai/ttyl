@@ -28,6 +28,7 @@ import {
   layoutFlow,
   runTag,
   type FlowNode,
+  type FlowLayout,
   type FlowLine,
   graphEnds,
   liveLines,
@@ -1203,15 +1204,30 @@ export function MatesGraph({
     const text = Math.max(textWidth(name(id), wide ? '500 13px var(--font)' : '500 12px var(--font)', 7.4), textWidth(sub, wide ? '400 11px var(--mono)' : '400 10px var(--mono)', wide ? 6.7 : 6.1))
     return text + (wide ? 52 : 43) + 2
   }
-  const layout = (w: number) => layoutFlow(mates, lanes, w, { moves: moves.handoffs + moves.bounces > 0, fit })
-  // Fitting: lay out at the width the box has; too tall for it, lay out again wider by the scale it needs and shrink the whole, so the text stays as legible as the box allows.
+  const layout = (w: number, compact = false) => layoutFlow(mates, lanes, w, { moves: moves.handoffs + moves.bounces > 0, fit, compact })
+  const size = { w: width, h: height }
+  const fits = (g: FlowLayout, scale: number) => g.width * scale <= width && g.height * scale <= height
   let g = layout(width)
   let scale = 1
   if (fitBox && height > 0) {
-    const first = fitScale({ w: width, h: height }, { w: g.width, h: g.height })
-    if (first < 1) {
-      g = layout(width / first)
-      scale = fitScale({ w: width, h: height }, { w: g.width, h: g.height })
+    const scaleOf = (g: FlowLayout) => fitScale(size, { w: g.width, h: g.height })
+    scale = scaleOf(g)
+    if (scale < 1 && !g.wide) {
+      const wider = layout(width / scale)
+      const next = scaleOf(wider)
+      if (wider.wide && fits(wider, next)) {
+        g = wider
+        scale = next
+      }
+    }
+    if (scale < 1) {
+      // Prefer tighter rows when they give the text more room.
+      const compact = layout(width, true)
+      const next = scaleOf(compact)
+      if (next > scale || !fits(g, scale)) {
+        g = compact
+        scale = next
+      }
     }
   }
   // C2: the run's own lanes, and those between the mates it went through one after another (from the Captain to the first).
@@ -1279,7 +1295,7 @@ export function MatesGraph({
   }
   return (
     <div className={`crew-flow${g.wide ? ' wide' : ''}${stale ? ' stale' : ''}${fitBox ? ' fit' : ''}`} ref={box} role="group" aria-label={t('Crew graph')} data-scale={scale.toFixed(2)}>
-      <div className="crew-flow-fit" style={scale < 1 ? { width: g.width * scale, height: g.height * scale } : undefined}>
+      <div className={`crew-flow-fit${scale < 1 ? ' scaled' : ''}`} style={scale < 1 ? { width: g.width * scale, height: g.height * scale } : undefined}>
       <div className="crew-flow-canvas" style={scale < 1 ? { height: g.height, width: g.width, transform: `scale(${scale})`, transformOrigin: '0 0' } : { height: g.height }}>
         <svg className="crew-flow-lines" width={g.width} height={g.height} aria-hidden>
           {g.lines.map((l, i) => (

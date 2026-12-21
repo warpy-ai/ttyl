@@ -4,6 +4,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Bridge } from '../lib/bridge.ts'
 import type { DaemonState } from '../lib/store.ts'
+import type { WorkspaceView } from '../lib/types.ts'
 
 // Crew's full view (C2): the map with each edge's rule, the selected run's
 // steps on the right, "Open the run" for its detail (C6), Esc to step back.
@@ -446,4 +447,70 @@ test('#1024: the graph scales to the height its box has, down to a floor, and no
   expect(parseFloat((m.el.querySelector('.crew-flow-fit') as HTMLElement).style.height)).toBeCloseTo(natural * 0.6)
   await m.done()
   delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver
+})
+
+test('#1024: ten mates fit beneath the Project Graph header with Runs open', async () => {
+  const workspace = 1
+  localStorage.removeItem('ttyl.crew.panes.1')
+  const restore = globalThis.ResizeObserver
+  const boxes = new Map<Element, ResizeObserverCallback>()
+  globalThis.ResizeObserver = class {
+    constructor(private callback: ResizeObserverCallback) {}
+    observe(el: Element) { boxes.set(el, this.callback) }
+    unobserve(el: Element) { boxes.delete(el) }
+    disconnect() {
+      for (const [el, callback] of boxes) if (callback === this.callback) boxes.delete(el)
+    }
+  }
+  const extras = Array.from({ length: 7 }, (_, i) => ({ id: `idle-${i}`, number: i + 4, name: `idle-${i}`, workspace, status: 'idle' as const }))
+  const leased = {
+    ...debug,
+    leases: [{ stage: 'implement', run: 'LIN-42', run_tag: 'LIN-42', mate_id: 'eng', epoch: 2 }],
+    stages: debug.stages.map((s, i) => ({
+      ...s,
+      mates: [...s.mates, ...extras.filter((_, n) => n % debug.stages.length === i).map((m) => ({ mate_id: m.id, label: m.name, busy: false, run: null }))],
+    })),
+  }
+  const { bridge } = harness([], { debug: leased })
+  const { ProjectHome } = await import('../views/ProjectHome.tsx')
+  const fixture = { ...state, mates: [...state.mates, ...extras] } as DaemonState
+  const ws = { crew: true } as WorkspaceView
+  const el = document.createElement('div')
+  document.body.append(el)
+  const root = createRoot(el)
+  const resize = (target: Element, width: number, height: number) => boxes.get(target)?.([{ target, contentRect: { width, height } } as ResizeObserverEntry], {} as ResizeObserver)
+  try {
+    await act(async () => root.render(createElement(ProjectHome, { bridge, state: fixture, workspace, ws, name: 'ttyl', tab: 'graph' })))
+    await tick()
+    // Both drawing modes are controlled by the live ProjectHome header.
+    await click(button(el.querySelector('.home-head') as HTMLElement, 'stages'))
+    expect(el.querySelector('.crew-flow.fit')).toBeNull()
+    await click(button(el.querySelector('.home-head') as HTMLElement, 'mates'))
+    expect(el.querySelector('.home-head [role=tab][aria-selected=true]')?.textContent).toContain('Graph')
+
+    const flow = el.querySelector('.crew-full-body.flow')!
+    const graph = el.querySelector('.crew-flow.fit')!
+    expect(graph.querySelectorAll('.crew-fn.mate')).toHaveLength(10)
+    expect(graph.querySelector('.crew-fn.done')).not.toBeNull()
+    expect(el.querySelector('.crew-strip')).not.toBeNull()
+    for (const [width, height, paneHeight] of [[1026, 392, 640], [866, 304, 480]] as const) {
+      await act(async () => {
+        resize(flow, width + 390, paneHeight)
+        resize(graph, width, height)
+      })
+      const bounds = graph.querySelector<HTMLElement>('.crew-flow-fit')!
+      const scale = Number(graph.getAttribute('data-scale'))
+      expect(scale).toBeGreaterThanOrEqual(0.6)
+      expect(parseFloat(bounds.style.height)).toBeLessThanOrEqual(height + 1)
+      expect(parseFloat(bounds.style.width)).toBeLessThanOrEqual(width + 1)
+    }
+    expect(el.querySelector('.crew-pane-sep.y')?.getAttribute('aria-valuenow')).toBe('96')
+    await act(async () => resize(flow, 1416, 640))
+    expect(el.querySelector('.crew-pane-sep.y')?.getAttribute('aria-valuenow')).toBe('168')
+    expect(localStorage.getItem('ttyl.crew.panes.1')).toBeNull()
+  } finally {
+    await act(async () => root.unmount())
+    el.remove()
+    globalThis.ResizeObserver = restore
+  }
 })

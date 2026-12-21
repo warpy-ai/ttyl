@@ -49,7 +49,7 @@ import { hint } from '../lib/keys.ts'
 import { PANE_DEFAULT, RUNS_MIN, SIDE_MIN, clampRuns, clampSide, usePanes, type CrewPanes } from '../lib/crewPanes.ts'
 import { statusLabel } from '../lib/status.ts'
 import type { MateView } from '../lib/types.ts'
-import { CrewOff, Feed, FlowLegend, Graph, GraphLegend, Lanes, MatesGraph, Stream, Unreachable, codeSpans, edgeWord, mateAvatar, nodeName, when } from './Crew.tsx'
+import { CrewOff, Feed, FlowLegend, Graph, GraphLegend, Lanes, MatesGraph, Stream, Unreachable, codeSpans, edgeWord, mateAvatar, nodeName, useBox, when } from './Crew.tsx'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import { settingsDetail } from './ModelPick.tsx'
 
@@ -631,20 +631,17 @@ function PaneOpeners({ panes, setPanes, runs }: { panes: CrewPanes; setPanes(p: 
  * (#1024). While a run is selected, Inspected runs the full height beside the
  * graph and the strip, as before.
  */
-function FlowBody({ ref, run, panes, setPanes, strip, stripView, main, side }: { ref: React.Ref<HTMLDivElement>; run: boolean; panes: CrewPanes; setPanes(p: Partial<CrewPanes>): void; strip: StripRow[]; stripView(rows: StripRow[], close: () => void): ReactNode; main: ReactNode; side: ReactNode }) {
-  const own = useRef<HTMLDivElement | null>(null)
+function FlowBody({ run, panes, setPanes, strip, stripView, main, side }: { run: boolean; panes: CrewPanes; setPanes(p: Partial<CrewPanes>): void; strip: StripRow[]; stripView(rows: StripRow[], close: () => void): ReactNode; main: ReactNode; side: ReactNode }) {
+  const [own, , height] = useBox<HTMLDivElement>(0)
   const box = () => own.current?.getBoundingClientRect()
+  const runs = clampRuns(panes.runs, height)
   const showRuns = panes.runsOpen && strip.length > 0
   const cols: React.CSSProperties = run ? { gridColumn: 1 } : { gridColumn: '1 / -1' }
   return (
     <div
       className={`crew-full-body flow${run ? ' run' : ''}${panes.sideOpen ? '' : ' side-closed'}${showRuns ? '' : ' runs-closed'}`}
-      style={{ '--side': `${panes.side}px`, '--runs': `${panes.runs}px` } as React.CSSProperties}
-      ref={(el) => {
-        own.current = el
-        if (typeof ref === 'function') ref(el)
-        else if (ref) (ref as React.RefObject<HTMLDivElement | null>).current = el
-      }}
+      style={{ '--side': `${panes.side}px`, '--runs': `${runs}px` } as React.CSSProperties}
+      ref={own}
     >
       {main}
       {panes.sideOpen && (
@@ -663,9 +660,9 @@ function FlowBody({ ref, run, panes, setPanes, strip, stripView, main, side }: {
       {showRuns && (
         <Splitter
           axis="y"
-          value={panes.runs}
+          value={runs}
           min={RUNS_MIN}
-          max={clampRuns(9999, box()?.height)}
+          max={clampRuns(9999, height)}
           label={t('Resize Runs')}
           onSize={(v) => setPanes({ runs: clampRuns(v, box()?.height) })}
           reset={() => setPanes({ runs: PANE_DEFAULT.runs })}
@@ -878,7 +875,6 @@ export function CrewFull({
   const [mainWidth, setMainWidth] = useState(860)
   // The flow body's panes: sizes and open state, kept per workspace (#1024).
   const [panes, setPanes] = usePanes(workspace)
-  const body = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = main.current
     if (!el || typeof ResizeObserver === 'undefined') return
@@ -1008,7 +1004,6 @@ export function CrewFull({
             )
           ) : tab === 'graph' && graph === 'mates' ? (
             <FlowBody
-              ref={body}
               run={!(flowMate || !selected)}
               panes={panes}
               setPanes={setPanes}
