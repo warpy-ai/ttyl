@@ -1099,14 +1099,10 @@ impl Core {
                 Some(h) => h.slot,
                 None => (0..).find(|s| !used_slots.contains(s)).unwrap(),
             };
-            let permission_mode = if captain_repos.is_some() {
-                PermissionMode::Ask
-            } else {
-                helper.as_ref().map_or_else(
-                    || start_mode(defaults.permission_mode, model.as_deref()),
-                    |h| h.permission_mode,
-                )
-            };
+            let permission_mode = helper.as_ref().map_or_else(
+                || start_mode(defaults.permission_mode, model.as_deref()),
+                |h| h.permission_mode,
+            );
             let rec = Record {
                 id: new_id("c"),
                 number,
@@ -1894,6 +1890,7 @@ impl Core {
         let (mut spec, settled) = {
             let mut inner = self.lock();
             let l = open_live(&inner, id)?;
+            captain_coding::interrupt_mate(&inner.db, id, now_ms())?;
             let rec = l.rec.clone();
             // A sleeping mate starts again, so it needs room.
             let settled = match l.asleep {
