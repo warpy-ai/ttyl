@@ -218,7 +218,7 @@ async fn captain_coding_isolates_shared_repo_turns_and_reloads_after_restart() {
     )));
     let changed = core.captain_changes(a, &turn_a).unwrap();
     assert_eq!(changed.files.len(), 1);
-    let patch = changed.files[0].patch.as_deref().unwrap();
+    let patch = &changed.files[0].patch;
     assert!(patch.contains("+from A"));
     assert!(!patch.contains("from B"));
     assert_eq!(
