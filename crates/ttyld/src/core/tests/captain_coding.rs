@@ -227,6 +227,17 @@ async fn captain_coding_isolates_shared_repo_turns_and_reloads_after_restart() {
     );
 
     core.cancel_captain_turn(b, &turn_b).unwrap();
+    let commands: Vec<_> = std::iter::from_fn(|| rx_b.try_recv().ok()).collect();
+    assert!(commands
+        .iter()
+        .any(|frame| matches!(frame, DaemonFrame::Unqueue { msg_id } if msg_id == &turn_b)));
+    assert!(commands.iter().any(|frame| matches!(
+        frame,
+        DaemonFrame::Stop {
+            keep_background: false
+        }
+    )));
+
     reply(&core, &mate_b, conn_b, &turn_b, "late B");
     activity(&core, &mate_b, conn_b, &turn_b, true);
     assert_eq!(last_turn(&core, b).state.as_deref(), Some("canceled"));

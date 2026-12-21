@@ -398,8 +398,19 @@ impl Core {
                 )
                 .optional()?
                 .unwrap_or(false);
-            if inner.live.get(&mate).is_some_and(|l| !l.closing) {
-                let _ = self.stop_turn(&mut inner, &mate, "Stopped", false)?;
+            if let Some(worker) = inner.live.get(&mate).filter(|l| !l.closing) {
+                if delivered {
+                    // The worker may have received the message without
+                    // starting it yet. Stop covers it if it already started.
+                    worker.send(DaemonFrame::Unqueue {
+                        msg_id: turn.into(),
+                    });
+                }
+                if !self.stop_turn(&mut inner, &mate, "Stopped", false)? && delivered {
+                    inner.live[&mate].send(DaemonFrame::Stop {
+                        keep_background: false,
+                    });
+                }
             }
             let now = now_ms();
             retire_message(&inner.db, turn, now)?;
