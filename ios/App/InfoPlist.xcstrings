@@ -31,6 +31,16 @@
         }
       }
     },
+    "NSPhotoLibraryUsageDescription": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ttyl mostra suas fotos recentes na folha de anexos, para você enviá-las ao seu Mac."
+          }
+        }
+      }
+    },
     "NSSpeechRecognitionUsageDescription": {
       "localizations": {
         "pt-BR": {

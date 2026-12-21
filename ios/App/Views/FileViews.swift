@@ -11,6 +11,8 @@ enum FileSource: Hashable, Identifiable {
     case attached(messageId: String, index: Int, Attachment)
     /// One version of an artifact a mate published.
     case artifact(id: String, version: Int, name: String)
+    /// A photo you sent the Captain, by its path on the Mac (`POST /v1/previews`).
+    case mac(Attachment)
 
     var id: String { cacheKey }
 
@@ -19,6 +21,7 @@ enum FileSource: Hashable, Identifiable {
         case .sent(let f): return f.name
         case .attached(_, _, let a): return a.name
         case .artifact(_, _, let name): return name
+        case .mac(let a): return (a.path as NSString).lastPathComponent
         }
     }
 
@@ -27,6 +30,7 @@ enum FileSource: Hashable, Identifiable {
         case .sent(let f): return f.size
         case .attached(_, _, let a): return a.size
         case .artifact: return 0
+        case .mac(let a): return a.size
         }
     }
 
@@ -38,6 +42,11 @@ enum FileSource: Hashable, Identifiable {
         case .attached(let m, let i, _): return "a-\(m)-\(i)"
         // A version never changes once published.
         case .artifact(let id, let n, _): return "r-\(id)-\(n)"
+        // The Mac never rewrites an upload in place.
+        case .mac(let a):
+            // FNV-1a of the path: the same key on every launch.
+            let h = a.path.utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }
+            return "p-" + String(h, radix: 36)
         }
     }
 

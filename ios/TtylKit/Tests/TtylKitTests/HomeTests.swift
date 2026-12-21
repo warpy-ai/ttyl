@@ -96,7 +96,7 @@ final class HomeTests: XCTestCase {
         let base = "http://mac.tail1.ts.net:37130"
         _ = try? await client.captain(2)
         XCTAssertEqual(Recorder.last().url, "\(base)/v1/workspaces/2/router/chat")
-        _ = try? await client.say("What is everyone on?", toCaptain: 2)
+        _ = try? await client.say(CaptainSay(text: "What is everyone on?"), toCaptain: 2)
         var r = Recorder.last()
         XCTAssertEqual(r.method, "POST")
         XCTAssertEqual(r.url, "\(base)/v1/workspaces/2/router/chat")
@@ -107,5 +107,79 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(try JSONSerialization.jsonObject(with: r.body) as? [String: String], ["text": "Merge"])
         _ = try? await client.artifacts(inProject: 2)
         XCTAssertEqual(Recorder.last().url, "\(base)/v1/artifacts?workspace=2")
+        _ = try? await client.preview("/u/shot.png")
+        r = Recorder.last()
+        XCTAssertEqual(r.url, "\(base)/v1/previews")
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: r.body) as? [String: String], ["path": "/u/shot.png"])
+    }
+}
+
+// What goes with your words to the Captain (canvas I5).
+final class CaptainAttachTests: XCTestCase {
+    func testASayCarriesFilesByPathAndArtifactsById() throws {
+        let say = CaptainSay(text: "Why?", attachments: [AttachIn(path: "/tmp/crash.log")], artifacts: ["ca3"])
+        let json = try JSONSerialization.jsonObject(with: try Wire.encoder().encode(say)) as? [String: Any]
+        XCTAssertEqual(json?["text"] as? String, "Why?")
+        XCTAssertEqual((json?["attachments"] as? [[String: String]])?.first?["path"], "/tmp/crash.log")
+        XCTAssertEqual(json?["artifacts"] as? [String], ["ca3"])
+    }
+
+    func testASayOfAnArtifactAloneIsNotEmpty() {
+        XCTAssertTrue(CaptainSay(text: "  ").isEmpty)
+        XCTAssertFalse(CaptainSay(text: "", artifacts: ["ca3"]).isEmpty)
+        XCTAssertFalse(CaptainSay(text: "", attachments: [AttachIn(path: "/a.png")]).isEmpty)
+    }
+
+    func testYourLineComesBackWithWhatYouSentAndAnArtifactSaysWhichItIs() throws {
+        let raw = """
+        {"workspace": 1, "messages": [
+          {"id": "m1", "role": "owner", "text": "Why?", "created_at": 5, "tasks": [],
+           "attachments": [
+             {"name": "shot.png", "path": "/u/shot.png", "kind": "image", "size": 8},
+             {"name": "Launch plan", "path": "/a/v3.md", "kind": "file", "size": 9, "artifact": "ca3"}]},
+          {"id": "m2", "role": "router", "text": "On it.", "created_at": 6, "tasks": []}]}
+        """
+        let chat = try Wire.decoder().decode(CaptainChat.self, from: Data(raw.utf8))
+        XCTAssertEqual(chat.messages[0].attachments.map(\.name), ["shot.png", "Launch plan"])
+        XCTAssertEqual(chat.messages[0].attachments.map(\.artifact), [nil, "ca3"])
+        XCTAssertEqual(chat.messages[0].attachments[0].kind, .image)
+        XCTAssertTrue(chat.messages[1].attachments.isEmpty)
+    }
+}
+
+// Pinching the Captain chat into its crew (canvas I4).
+final class CrewTests: XCTestCase {
+    func testTheCrewIsWorkingThenAskingThenTheRestWithoutTheRetiredLead() {
+        var b = Board()
+        b.workspaces = [1: Workspace(n: 1, name: "ttyl", crew: true, retiredLead: "lead")]
+        let list: [(String, MateStatus, Attention)] = [
+            ("lead", .waiting, .settled), ("pm", .waiting, .settled), ("eng", .running, .working),
+            ("eng2", .waiting, .settled), ("review", .ask, .needsYou), ("qa", .running, .working)]
+        for (i, m) in list.enumerated() {
+            var mate = Mate(id: m.0, number: i + 1, status: m.1, statusSince: 0, attention: m.2)
+            mate.workspace = 1
+            b.mates[mate.id] = mate
+        }
+        XCTAssertEqual(b.crew(of: 1).map(\.id), ["eng", "qa", "review", "pm", "eng2"])
+    }
+
+    func testAPinchPastEightyFivePercentClosesTheChatAndAShortOneSpringsBack() {
+        XCTAssertTrue(Pinch.closes(0.7))
+        XCTAssertFalse(Pinch.closes(0.9))
+        XCTAssertEqual(Pinch.zoom(0.3), Pinch.floor)
+        XCTAssertEqual(Pinch.zoom(1.4), 1)
+        XCTAssertEqual(Pinch.zoom(0.8), 0.8)
+    }
+
+    func testTheCombRisesAsTheChatShrinksToTheCanvasCard() {
+        XCTAssertEqual(Pinch.risen(1), 0)
+        XCTAssertEqual(Pinch.risen(Pinch.card), 1)
+        XCTAssertEqual(Pinch.risen(0.6), 1)
+        XCTAssertEqual(Pinch.risen(0.872), 0.5, accuracy: 0.001)
+    }
+
+    func testSpreadingTwoFingersOpensTheCombBackIntoAChat() {
+        XCTAssertTrue(Pinch.spreads(1.3))
+        XCTAssertFalse(Pinch.spreads(1.1))
     }
 }

@@ -189,46 +189,51 @@ struct MateComposer: View {
 }
 
 /// The Captain's input (canvas I2): the same card as a mate's, saying
-/// "Ask the Captain". `+` starts a new mate in the project, or a voice
-/// message.
+/// "Ask the Captain". `+` opens the attach sheet (I5), and what you pick
+/// waits in the tray above the words; holding `+` starts a new mate in the
+/// project.
 struct CaptainComposer: View {
     @EnvironmentObject var model: AppModel
     let n: Int
     var focused: FocusState<Bool>.Binding
     @State private var draft = ""
     @State private var voice = VoiceRecorder()
+    @State private var sheet = false
+    @State private var then: AttachSheet.Then?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var blank: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var files: Attachments { model.captainTray(n) }
+    private var blank: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty }
 
     var body: some View {
+        let files = self.files
         VStack(spacing: 0) {
+            AttachTray(files: files)
             if !voice.isIdle {
                 VoiceRow(voice: voice, lead: nil, sendLabel: t("Send")) { words in
-                    draft = blank ? words : draft + " " + words
+                    draft = draft.isEmpty ? words : draft + " " + words
                     send()
                 }
             } else {
                 ComposerField(placeholder: t("Ask the Captain"), text: $draft, focused: focused,
-                              open: focused.wrappedValue || !draft.isEmpty) {
-                    Menu {
-                        Button(t("New mate"), systemImage: "plus") {
-                            model.starting = n
-                            model.story = nil
-                            model.path.removeAll()
+                              open: focused.wrappedValue || !draft.isEmpty || !files.isEmpty) {
+                    Button { sheet = true } label: { RoundIcon(d: PathIcon.plus) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(t("Attach"))
+                        .contextMenu {
+                            Button(t("New mate"), systemImage: "plus") {
+                                model.starting = n
+                                model.story = nil
+                                model.path.removeAll()
+                            }
                         }
-                        Button(t("Voice message"), systemImage: "mic") { startVoice() }
-                    } label: {
-                        RoundIcon(d: PathIcon.plus)
-                    }
-                    .accessibilityLabel(t("Add"))
                 } trail: {
                     if blank {
                         Button { startVoice() } label: { RoundIcon(d: ChatIcon.mic) }
                             .buttonStyle(.plain)
                             .accessibilityLabel(t("Record a voice message"))
                     } else {
-                        SendButton(empty: false) { send() }
+                        SendButton(empty: files.uploading) { send() }
                     }
                 }
             }
@@ -237,13 +242,49 @@ struct CaptainComposer: View {
         .padding(.horizontal, 12)
         .padding(.bottom, focused.wrappedValue ? 8 : 0)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: voice.isIdle)
+        .attachPickers(files)
+        .sheet(isPresented: $sheet, onDismiss: picked) {
+            AttachSheet(n: n, files: files, then: $then)
+                .presentationDetents([.height(560)])
+                .presentationCornerRadius(34)
+                .presentationBackground(Theme.surface)
+        }
+        .onChange(of: files.wantsFocus) { _, on in if on { takeFocus() } }
+        .onAppear { if files.wantsFocus { takeFocus() } }
+        #if DEBUG
+        .onAppear {
+            if Demo.isOn, let d = Demo.canvasDraft { draft = d }
+            if Demo.isOn, ["sheet", "artifacts", "photos"].contains(Demo.canvasAttach) { sheet = true }
+        }
+        #endif
+    }
+
+    /// Camera, Files or Photos, once the sheet has gone.
+    private func picked() {
+        switch then {
+        case .camera: files.takingPhoto = true
+        case .files: files.pickingFiles = true
+        case .photos: files.pickingPhotos = true
+        case nil: break
+        }
+        then = nil
+    }
+
+    private func takeFocus() {
+        files.wantsFocus = false
+        Task {
+            // Once a sheet over the screen has gone: focus asked for while it leaves is dropped.
+            try? await Task.sleep(for: .milliseconds(450))
+            focused.wrappedValue = true
+        }
     }
 
     private func send() {
         let said = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !said.isEmpty else { return }
-        model.say(said, toCaptain: n)
+        guard !said.isEmpty || !files.isEmpty, !files.uploading else { return }
+        model.say(said, toCaptain: n, attached: files.sent)
         draft = ""
+        files.clear()
     }
 
     private func startVoice() {

@@ -8,6 +8,12 @@ import TtylKit
 /// while it works, red for a crash, a soft glow for a reply. Drag to look
 /// around (the nearest bubble snaps to the middle), tap a bubble to open it,
 /// spread two fingers to open the one in the middle.
+///
+/// With `hub`, it is a project's crew as the Captain sees it (canvas I4):
+/// the Captain in the middle and the mates round it, each a cell with its
+/// glyph and its name under it. A working mate glows in its own tint with
+/// an arc turning round it; one that asks glows amber. Picking a mate
+/// (`picked`) dims the rest.
 struct HoneycombView: View {
     @EnvironmentObject var model: AppModel
     let mates: [Mate]
@@ -23,6 +29,12 @@ struct HoneycombView: View {
     var pans = true
     /// The first empty cell becomes a `+` that starts a mate.
     var onAdd: (() -> Void)?
+    /// The Captain sits in the middle cell and the mates round it.
+    var hub = false
+    /// The mate whose card is open: the others fade.
+    var picked: String?
+    /// The Captain's cell was tapped.
+    var onHub: () -> Void = {}
 
     @State private var drag: CGSize = .zero
     /// Off while another screen covers home, so the halos stop drawing.
@@ -48,6 +60,15 @@ struct HoneycombView: View {
         centerId.flatMap { id in mates.firstIndex { $0.id == id } } ?? 0
     }
 
+    /// The cell mate `i` sits in: after the Captain's with a hub.
+    private func slot(_ i: Int) -> Int { hub ? i + 1 : i }
+
+    /// The cell in the middle of the view.
+    private var focus: Int { hub ? 0 : centerIndex }
+
+    /// How much of a cell shows: all, or a little with another mate picked.
+    private func dim(_ m: Mate) -> Double { picked == nil || picked == m.id ? 1 : 0.45 }
+
     private struct Placed: Identifiable {
         let mate: Mate
         let index: Int
@@ -60,26 +81,32 @@ struct HoneycombView: View {
     }
 
     var body: some View {
-        let cells = Honeycomb.cells(Self.filled(mates.count + (onAdd == nil ? 0 : 1)))
+        let cells = Honeycomb.cells(Self.filled(mates.count + (hub ? 1 : 0) + (onAdd == nil ? 0 : 1)))
         let shown = appeared && !launchCovered
         GeometryReader { geo in
             TimelineView(.animation(minimumInterval: 1 / Theme.ditherFPS, paused: !animate)) { ctx in
                 let time = animate ? ctx.date.timeIntervalSinceReferenceDate : 0
                 let placed = place(cells, in: geo.size)
                 ZStack {
-                    ghosts(cells, in: geo.size)
+                    if !hub { ghosts(cells, in: geo.size) }
                     halos(placed, time: time, shown: shown)
+                    if hub {
+                        arcs(placed, time: time, shown: shown)
+                        HubCell(point: point(0, cells, in: geo.size), appeared: shown, reduce: reduceMotion,
+                                faded: picked != nil, onTap: onHub)
+                    }
                     ForEach(placed) { p in
-                        Bubble(p: p, centered: p.index == centerIndex, spin: spin(p, time),
-                               appeared: shown, reduce: reduceMotion, ring: !pans && p.index == centerIndex, onOpen: onOpen)
+                        Bubble(p: p, centered: !hub && p.index == centerIndex, spin: spin(p, time),
+                               appeared: shown, reduce: reduceMotion, ring: !hub && !pans && p.index == centerIndex,
+                               crew: hub, onOpen: onOpen)
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
             }
             .contentShape(Rectangle())
-            .gesture(dragGesture(cells), isEnabled: pans)
+            .gesture(dragGesture(cells), isEnabled: pans && !hub)
             .simultaneousGesture(MagnifyGesture().onEnded { v in
-                if v.magnification > 1.2 { onSpread() }
+                if Pinch.spreads(v.magnification) { onSpread() }
             })
         }
         .clipped()
@@ -103,22 +130,28 @@ struct HoneycombView: View {
 
     // ---- layout ------------------------------------------------------------
 
+    /// Cell `i`'s offset from the middle of the view.
     private func offset(_ i: Int, _ cells: [(q: Int, r: Int)]) -> CGPoint {
-        let c = cells[i], f = cells[min(centerIndex, cells.count - 1)]
+        let c = cells[i], f = cells[min(focus, cells.count - 1)]
         let p = Honeycomb.point(q: c.q, r: c.r, spacing: spacing)
         let fp = Honeycomb.point(q: f.q, r: f.r, spacing: spacing)
         return CGPoint(x: CGFloat(p.x - fp.x) + drag.width, y: CGFloat(p.y - fp.y) + drag.height)
     }
 
+    private func point(_ cell: Int, _ cells: [(q: Int, r: Int)], in size: CGSize) -> CGPoint {
+        let at = offset(cell, cells)
+        return CGPoint(x: size.width / 2 + at.x, y: size.height / 2 + at.y)
+    }
+
     private func place(_ cells: [(q: Int, r: Int)], in size: CGSize) -> [Placed] {
         mates.enumerated().map { i, m in
-            let at = offset(i, cells)
+            let at = offset(slot(i), cells)
             let lens = Honeycomb.lens(distance: Double(hypot(at.x, at.y)), falloff: falloff)
             return Placed(
-                mate: m, index: i,
+                mate: m, index: slot(i),
                 point: CGPoint(x: size.width / 2 + at.x, y: size.height / 2 + at.y),
-                scale: lens.scale, opacity: lens.opacity,
-                diameter: base * CGFloat(lens.scale) * (i == centerIndex ? 1.1 : 1),
+                scale: lens.scale, opacity: lens.opacity * dim(m),
+                diameter: base * CGFloat(lens.scale) * (!hub && i == centerIndex ? 1.1 : 1),
                 state: model.board.bubble(of: m))
         }
     }
@@ -158,6 +191,14 @@ struct HoneycombView: View {
         return Canvas { ctx, _ in
             for p in placed {
                 let r = p.diameter / 2
+                // The crew's: a working mate in its own tint, an ask amber, as the canvas draws them.
+                if hub, p.state == .working || p.state == .ask {
+                    let ask = p.state == .ask
+                    let reach = r * (ask ? 1.6 + 0.1 * sin(time * 2 * .pi / 1.6) : 1.6)
+                    Self.tintGlow(&ctx, p.point, r * 0.98, reach, ask ? Theme.ask : Theme.tint(slot: p.mate.slot),
+                                  (ask ? 0.6 : 1) * (p.opacity < 1 ? 0.35 : 1))
+                    continue
+                }
                 switch p.state {
                 case .ask:
                     let reach = r * (1.85 + 0.2 * sin(time * 2 * .pi / 1.6))
@@ -179,6 +220,38 @@ struct HoneycombView: View {
         // built mid-unfold, it stalled the comb for about 140 ms.
         .opacity(shown ? 1 : 0.001)
         .animation(Motion.unfold(ring: ringAfterLast, reduce: reduceMotion), value: shown)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// The crew's glow: full at the cell's edge, falling off as the
+    /// canvas's `(1 - x)^1.6` to nothing at `reach`.
+    static func tintGlow(_ ctx: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat, _ reach: CGFloat, _ color: Color, _ amp: Double) {
+        let k = Double(r / reach)
+        let falloff = stride(from: 0.0, through: 1.0, by: 0.125).map { (x: Double) -> Gradient.Stop in
+            Gradient.Stop(color: color.opacity(amp * pow(1 - x, 1.6)), location: k + (1 - k) * x)
+        }
+        let rect = CGRect(x: c.x - reach, y: c.y - reach, width: reach * 2, height: reach * 2)
+        ctx.fill(Path(ellipseIn: rect), with: .radialGradient(
+            Gradient(stops: [.init(color: color.opacity(0), location: 0), .init(color: color.opacity(0), location: k * 0.99)] + falloff),
+            center: c, startRadius: 0, endRadius: reach))
+    }
+
+    /// The arc that turns round a working mate of the crew, in its tint:
+    /// a sixth of a ring just outside the cell, crisp over the dither.
+    private func arcs(_ placed: [Placed], time: Double, shown: Bool) -> some View {
+        Canvas { ctx, _ in
+            for p in placed where p.state == .working {
+                let start = Double(p.index) * 50 * .pi / 180 + spin(p, time)
+                var arc = Path()
+                arc.addArc(center: p.point, radius: p.diameter / 2 + 3, startAngle: .radians(start),
+                           endAngle: .radians(start + 40 / Double(p.diameter / 2 + 3)), clockwise: false)
+                ctx.stroke(arc, with: .color(Theme.tint(slot: p.mate.slot).opacity(p.opacity)),
+                           style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            }
+        }
+        .opacity(shown ? 1 : 0)
+        .animation(Motion.unfold(ring: 1, reduce: reduceMotion), value: shown)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -224,12 +297,39 @@ struct HoneycombView: View {
         let reduce: Bool
         /// The centred mate wears a white ring when the comb is fixed in place (`pans` off).
         var ring = false
+        /// The crew's cell (I4) in place of the bubble.
+        var crew = false
         var onOpen: (Mate) -> Void
         @State private var shakes = 0
 
         var body: some View {
+            Group {
+                if crew { CrewCell(mate: p.mate, state: p.state, size: p.diameter, opacity: p.opacity) } else { bubble }
+            }
+            .scaleEffect(Motion.unfoldScale(appeared, reduce: reduce))
+            .opacity(appeared ? 1 : 0)
+            .animation(Motion.unfold(ring: Honeycomb.ring(p.index), reduce: reduce), value: appeared)
+            .keyframeAnimator(initialValue: CGFloat(0), trigger: shakes) { content, x in
+                content.offset(x: x)
+            } keyframes: { _ in
+                Motion.shake(reduce: reduce)
+            }
+            .position(p.point)
+            .zIndex(centered ? 1 : 0)
+            .onChange(of: p.state == .error) { _, crashed in
+                if crashed { shakes += 1 }
+            }
+            .onTapGesture { onOpen(p.mate) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: crew ? "\(p.mate.label), \(MateBubble.describe(p.state))"
+                                                    : "#\(p.mate.number) \(p.mate.name ?? ""), \(MateBubble.describe(p.state))"))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onOpen(p.mate) }
+        }
+
+        private var bubble: some View {
             let helpers = model.board.helpers(of: p.mate.id)
-            ZStack {
+            return ZStack {
                 // Opaque underneath, so a faded bubble never shows the dither through it.
                 Circle().fill(Theme.bg)
                 ZStack {
@@ -260,24 +360,49 @@ struct HoneycombView: View {
                         .opacity(p.opacity)
                 }
             }
-            .scaleEffect(Motion.unfoldScale(appeared, reduce: reduce))
-            .opacity(appeared ? 1 : 0)
-            .animation(Motion.unfold(ring: Honeycomb.ring(p.index), reduce: reduce), value: appeared)
-            .keyframeAnimator(initialValue: CGFloat(0), trigger: shakes) { content, x in
-                content.offset(x: x)
-            } keyframes: { _ in
-                Motion.shake(reduce: reduce)
-            }
-            .position(p.point)
-            .zIndex(centered ? 1 : 0)
-            .onChange(of: p.state == .error) { _, crashed in
-                if crashed { shakes += 1 }
-            }
-            .onTapGesture { onOpen(p.mate) }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: "#\(p.mate.number) \(p.mate.name ?? ""), \(MateBubble.describe(p.state))"))
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { onOpen(p.mate) }
+        }
+    }
+
+    /// A crew mate's cell (I4): its glyph on the surface in a ring of the
+    /// edge, its name under it on a plate of the ground, dim while it idles.
+    private struct CrewCell: View {
+        let mate: Mate
+        let state: BubbleState
+        let size: CGFloat
+        let opacity: Double
+
+        var body: some View {
+            CrewDisc(size: size) { MateTile(slot: mate.slot, size: (size * 0.62).rounded(.down)) }
+                .overlay(alignment: .top) {
+                    CrewName(text: mate.label, quiet: state != .working && state != .ask && state != .error)
+                        .offset(y: size + 6)
+                }
+                .opacity(opacity)
+        }
+    }
+
+    /// The Captain's cell in the middle of the crew; a tap goes back to its chat.
+    private struct HubCell: View {
+        let point: CGPoint
+        let appeared: Bool
+        let reduce: Bool
+        let faded: Bool
+        let onTap: () -> Void
+
+        var body: some View {
+            CrewDisc(size: 72) { CaptainGlyph(size: 44, disc: Theme.edge) }
+                .overlay(alignment: .top) { CrewName(text: t("Captain").lowercased(), quiet: true).offset(y: 78) }
+                .opacity(faded ? 0.45 : 1)
+                .scaleEffect(Motion.unfoldScale(appeared, reduce: reduce))
+                .opacity(appeared ? 1 : 0)
+                .animation(Motion.unfold(ring: 0, reduce: reduce), value: appeared)
+                .position(point)
+                .onTapGesture(perform: onTap)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(t("Captain")))
+                .accessibilityHint(Text(t("Back to the Captain")))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { onTap() }
         }
     }
 
@@ -306,6 +431,35 @@ struct HoneycombView: View {
                 }
                 withAnimation(Motion.comb) { drag = .zero }
             }
+    }
+}
+
+/// A crew cell's disc: the surface, a hairline of the edge inside it.
+private struct CrewDisc<Mark: View>: View {
+    let size: CGFloat
+    @ViewBuilder var mark: Mark
+
+    var body: some View {
+        mark
+            .frame(width: size, height: size)
+            .background(Theme.surface, in: Circle())
+            .overlay(Circle().strokeBorder(Theme.edge, lineWidth: 1))
+    }
+}
+
+/// A crew cell's name, on a plate of the ground so it reads over the glow.
+private struct CrewName: View {
+    let text: String
+    let quiet: Bool
+
+    var body: some View {
+        Text(verbatim: text)
+            .type(.cap)
+            .foregroundStyle(quiet ? Theme.dim : Theme.text.opacity(0.85))
+            .lineLimit(1)
+            .padding(.horizontal, 7)
+            .background(Theme.bg, in: RoundedRectangle(cornerRadius: 9))
+            .fixedSize()
     }
 }
 

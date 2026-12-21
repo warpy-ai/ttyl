@@ -7,28 +7,111 @@ import TtylKit
 /// it relays is a card to answer. The button top right opens the project's
 /// own screen, with an amber dot while a mate there waits on you. Read as
 /// the Mac's app/src/components/RouterChat.tsx reads the same lines.
+///
+/// Pinch in and the chat closes into the crew's honeycomb (I4): it shrinks
+/// to a card on the Motion set's spring while the comb rises behind it;
+/// let go past 85% and the comb takes the screen, short of it and the
+/// chat springs back. Spread two fingers on the comb to come back.
 struct CaptainScreen: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let n: Int
     @FocusState private var typing: Bool
+    /// How far a pinch has closed the chat: 1 at rest.
+    @State private var zoom: CGFloat = 1
+    @GestureState private var pinching = false
+    /// The crew's comb has the screen.
+    @State private var crew = false
+    /// The mate whose card is open on the comb.
+    @State private var picked: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        // How far the comb has risen, 0 to 1, as the chat shrinks to the card.
+        let risen = crew ? 1 : Pinch.risen(zoom)
+        let away = crew || zoom < 1
+        ZStack {
+            if away {
+                CrewComb(n: n, picked: $picked, onClose: close, chrome: crew)
+                    .opacity(crew ? 1 : 0.55 * risen)
+                    .allowsHitTesting(crew)
+                    .transition(.opacity)
+            }
+            chat
+                .background(Theme.bg)
+                .clipShape(RoundedRectangle(cornerRadius: away ? 34 / max(zoom, Pinch.card) : 0, style: .continuous))
+                .overlay {
+                    if away && !crew {
+                        RoundedRectangle(cornerRadius: 34 / max(zoom, Pinch.card), style: .continuous)
+                            .strokeBorder(Theme.edge, lineWidth: 1 / zoom)
+                    }
+                }
+                .scaleEffect(crew ? 0.6 : zoom)
+                .opacity(crew ? 0 : 1)
+                .allowsHitTesting(!crew)
+                .disabled(pinching)
+                .simultaneousGesture(pinch)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .animation(reduceMotion ? Motion.fade : Motion.comb, value: crew)
+        #if DEBUG
+        .onAppear(perform: demo)
+        #endif
+    }
+
+    /// The page follows the fingers in; let go past 85% and the comb takes
+    /// over, short of it and the chat springs back.
+    private var pinch: some Gesture {
+        MagnifyGesture()
+            .updating($pinching) { _, on, _ in on = true }
+            .onChanged { v in
+                guard !crew else { return }
+                zoom = reduceMotion ? 1 : Pinch.zoom(v.magnification)
+            }
+            .onEnded { v in
+                guard !crew else { return }
+                if Pinch.closes(v.magnification) {
+                    typing = false
+                    picked = nil
+                    crew = true
+                }
+                withAnimation(reduceMotion ? nil : Motion.comb) { zoom = 1 }
+            }
+    }
+
+    private func close() {
+        picked = nil
+        crew = false
+    }
+
+    #if DEBUG
+    /// `-demoCrew` opens on the crew's comb, `-demoCrew eng` with eng's card
+    /// open; `-demoPinch` holds the pinch at the canvas's mid-pinch card.
+    private func demo() {
+        guard Demo.isOn else { return }
+        if let who = Demo.canvasCrew {
+            crew = true
+            picked = who.isEmpty ? nil : who
+        }
+        if Demo.canvasPinch { zoom = Pinch.card }
+    }
+    #endif
+
+    private var chat: some View {
         let board = model.board
         let mates = board.mates(of: n)
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             ChatHeader(onBack: { dismiss() }, onPanel: { model.path.append(.project(n)) },
                        waiting: mates.contains { board.bubble(of: $0) == .ask }) {
                 ChatTitle(name: board.workspaces[n]?.name ?? "#\(n)", line: subline(mates)) {
                     ProjectMark(n: n, size: 24, cube: 13)
                 }
             }
-            chat.overlay(alignment: .top) { ChatFade() }
+            lines.overlay(alignment: .top) { ChatFade() }
             // A project without Crew has no Captain to hear you.
             if board.workspaces[n]?.crew != false { CaptainComposer(n: n, focused: $typing) }
         }
-        .background(Theme.bg.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
         .task {
             guard board.workspaces[n]?.crew != false else { return }
             await model.loadCaptain(n)
@@ -44,7 +127,7 @@ struct CaptainScreen: View {
         return Text(verbatim: "\(t("Captain")) · \(count)").foregroundStyle(Theme.dim)
     }
 
-    private var chat: some View {
+    private var lines: some View {
         let lines = model.board.captain[n]
         let rows = captainRows(lines ?? [])
         return ScrollViewReader { proxy in
@@ -110,16 +193,22 @@ private struct CaptainRowView: View {
         }
     }
 
-    /// Your words: a raised bubble on the right.
+    /// Your words: a raised bubble on the right, what you sent with them
+    /// as tiles above it (I5, frame 3).
     private func mine(_ l: CaptainLine) -> some View {
-        Text(verbatim: l.text)
-            .type(.body)
-            .padding(Theme.Metric.bubblePadding)
-            .background(Theme.raised, in: RoundedRectangle(cornerRadius: Theme.Metric.bubbleRadius))
-            .textSelection(.enabled)
-            .frame(maxWidth: Theme.Metric.bubbleWidth + 32, alignment: .trailing)
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.vertical, 10)
+        VStack(alignment: .trailing, spacing: 6) {
+            if !l.attachments.isEmpty { SentAttachments(attachments: l.attachments) }
+            if !l.text.isEmpty {
+                Text(verbatim: l.text)
+                    .type(.body)
+                    .padding(Theme.Metric.bubblePadding)
+                    .background(Theme.raised, in: RoundedRectangle(cornerRadius: Theme.Metric.bubbleRadius))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: Theme.Metric.bubbleWidth + 32, alignment: .trailing)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.vertical, 10)
     }
 
     /// The Captain's words, on the ground.

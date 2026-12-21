@@ -37,19 +37,21 @@ public struct CaptainLine: Codable, Equatable, Sendable, Identifiable {
     public var options: [String]
     /// What you answered an ask.
     public var answer: String?
+    /// What you sent with your words: files, photos and artifacts.
+    public var attachments: [Attachment]
 
     public var mine: Bool { role == "owner" }
 
     public init(id: String, role: String, text: String, createdAt: Int64, kind: Kind = .text, run: String? = nil,
                 runTag: String? = nil, state: String? = nil, fromLabel: String? = nil, toLabel: String? = nil,
-                mateId: String? = nil, options: [String] = [], answer: String? = nil) {
+                mateId: String? = nil, options: [String] = [], answer: String? = nil, attachments: [Attachment] = []) {
         self.id = id; self.role = role; self.text = text; self.createdAt = createdAt; self.kind = kind
         self.run = run; self.runTag = runTag; self.state = state; self.fromLabel = fromLabel; self.toLabel = toLabel
-        self.mateId = mateId; self.options = options; self.answer = answer
+        self.mateId = mateId; self.options = options; self.answer = answer; self.attachments = attachments
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, role, text, createdAt, kind, run, runTag, state, fromLabel, toLabel, mateId, options, answer
+        case id, role, text, createdAt, kind, run, runTag, state, fromLabel, toLabel, mateId, options, answer, attachments
     }
 
     public init(from decoder: Decoder) throws {
@@ -67,11 +69,38 @@ public struct CaptainLine: Codable, Equatable, Sendable, Identifiable {
         mateId = try c.decodeIfPresent(String.self, forKey: .mateId)
         options = try c.decodeIfPresent([String].self, forKey: .options) ?? []
         answer = try c.decodeIfPresent(String.self, forKey: .answer)
+        attachments = try c.decodeIfPresent([Attachment].self, forKey: .attachments) ?? []
     }
 
     /// The run as a person reads it: `#912`, else the id without `r_`.
     public var tag: String? {
         runTag ?? run.map { $0.hasPrefix("r_") ? String($0.dropFirst(2)) : $0 }
+    }
+}
+
+/// `POST /v1/workspaces/{n}/router/chat`: your words, the files the Mac
+/// already has by path, and artifacts by id. Either list may stand alone.
+public struct CaptainSay: Encodable, Equatable, Sendable {
+    public var text: String
+    public var attachments: [AttachIn]
+    public var artifacts: [String]
+
+    public init(text: String, attachments: [AttachIn] = [], artifacts: [String] = []) {
+        self.text = text; self.attachments = attachments; self.artifacts = artifacts
+    }
+
+    public var isEmpty: Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty && artifacts.isEmpty
+    }
+
+    enum CodingKeys: String, CodingKey { case text, attachments, artifacts }
+
+    /// The lists only when they hold something, as ttyld writes them.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(text, forKey: .text)
+        if !attachments.isEmpty { try c.encode(attachments, forKey: .attachments) }
+        if !artifacts.isEmpty { try c.encode(artifacts, forKey: .artifacts) }
     }
 }
 

@@ -424,14 +424,23 @@ public struct AttachIn: Codable, Equatable, Sendable, Hashable {
 /// A file, image or folder the owner attached to a message on the Mac,
 /// by its path there (`GET /v1/messages/{id}/attachments/{n}`).
 public struct Attachment: Codable, Equatable, Sendable, Hashable {
+    /// The file's name; an artifact's title.
     public var name: String
     public var path: String
     public var kind: AttachmentKind
     public var size: Int64
+    /// The artifact it is, when one was attached to the Captain by id.
+    public var artifact: String?
 
-    public init(name: String, path: String, kind: AttachmentKind, size: Int64) {
-        self.name = name; self.path = path; self.kind = kind; self.size = size
+    public init(name: String, path: String, kind: AttachmentKind, size: Int64, artifact: String? = nil) {
+        self.name = name; self.path = path; self.kind = kind; self.size = size; self.artifact = artifact
     }
+}
+
+/// `POST /v1/previews`: an attached image's bytes, base64.
+public struct Preview: Decodable, Sendable {
+    public var mime: String
+    public var dataB64: String
 }
 
 /// How the owner rated a mate's reply, from any of their devices.

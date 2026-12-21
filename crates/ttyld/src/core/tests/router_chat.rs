@@ -913,7 +913,7 @@ async fn a_say_of_files_alone_is_stored_with_them_and_the_router_is_told() {
     answering(&f, &say("read the attached spec"));
     let chat = f
         .core
-        .router_say_with(1, "", &attach(&[&spec, &shot, dir.path()]))
+        .router_say_with(1, "", &attach(&[&spec, &shot, dir.path()]), &[])
         .await
         .unwrap();
     let owner = &chat.messages[0];
@@ -959,7 +959,7 @@ async fn a_task_from_a_say_with_files_delivers_them_to_the_mate_that_takes_it() 
     answering(&f, &say("write the spec for the attached notes"));
     let chat = f
         .core
-        .router_say_with(1, "spec these", &attach(&[&spec]))
+        .router_say_with(1, "spec these", &attach(&[&spec]), &[])
         .await
         .unwrap();
     assert_eq!(queued(&f).len(), 1);
@@ -1014,17 +1014,79 @@ async fn a_bad_path_is_refused_and_nothing_is_stored_or_asked() {
                 &[AttachIn {
                     path: bad.to_owned(),
                 }],
+                &[],
             )
             .await;
         assert!(matches!(r, Err(CoreError::BadRequest(_))), "{bad}");
     }
     // Nothing to say and nothing attached is still refused.
     assert!(matches!(
-        f.core.router_say_with(1, " ", &[]).await,
+        f.core.router_say_with(1, " ", &[], &[]).await,
         Err(CoreError::BadRequest(_))
     ));
     assert!(f.core.router_chat(1).unwrap().messages.is_empty());
     assert!(queued(&f).is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_artifact_goes_with_a_say_by_id_and_reaches_the_mate_as_its_file() {
+    let f = routed_fixture();
+    team_on(&f);
+    let maker = named(&f.core, "eng", None);
+    let (plan, _) = f
+        .core
+        .publish_artifact(
+            &maker.id,
+            std::path::Path::new("/work/launch.md"),
+            b"# Launch",
+            Some("Launch plan"),
+        )
+        .unwrap();
+    // No pm yet: the task waits in the queue with the artifact.
+    answering(&f, &say("check the launch plan"));
+    let chat = f
+        .core
+        .router_say_with(1, "", &[], std::slice::from_ref(&plan))
+        .await
+        .unwrap();
+    let a = &chat.messages[0].attachments;
+    assert_eq!(a.len(), 1);
+    assert_eq!(a[0].name, "Launch plan");
+    assert_eq!(a[0].artifact.as_deref(), Some(plan.as_str()));
+    assert_eq!(a[0].kind, AttachmentKind::File);
+    assert_eq!(std::fs::read(&a[0].path).unwrap(), b"# Launch");
+    // The store gives the line back with its artifact.
+    assert_eq!(f.core.router_chat(1).unwrap().messages[0].attachments, *a);
+    let (_, prompt, _) = asked(&f);
+    assert!(prompt.contains(&format!("- Launch plan (artifact): {}", a[0].path)));
+    let pm = named(&f.core, "pm", None);
+    f.core.drain_queues();
+    let handoff = f
+        .core
+        .messages(&pm.id, None, 50)
+        .unwrap()
+        .into_iter()
+        .find(|m| m.run.is_some() && m.role == Role::User)
+        .expect("the task reached the mate");
+    assert_eq!(handoff.attachments, *a);
+    assert!(handoff
+        .text
+        .contains(&format!("- {} (artifact “Launch plan”)", a[0].path)));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_unknown_artifact_is_refused_and_nothing_is_stored() {
+    let f = routed_fixture();
+    team_on(&f);
+    answering(&f, &say("x"));
+    let r = f
+        .core
+        .router_say_with(1, "look", &[], &["nope".to_owned()])
+        .await;
+    assert!(matches!(r, Err(CoreError::BadRequest(_))));
+    assert!(f.core.router_chat(1).unwrap().messages.is_empty());
 }
 
 #[test]
@@ -1035,6 +1097,9 @@ fn the_say_body_takes_attachments_and_text_is_optional() {
     assert_eq!(s.attachments[0].path, "/tmp/a.md");
     let s: ttyl_api::api::RouterChatSay = serde_json::from_str(r#"{"text":"hi"}"#).unwrap();
     assert!(s.attachments.is_empty());
+    assert!(s.artifacts.is_empty());
+    let s: ttyl_api::api::RouterChatSay = serde_json::from_str(r#"{"artifacts":["a_1"]}"#).unwrap();
+    assert_eq!(s.artifacts, ["a_1"]);
 }
 
 /// The router consults pm, whose call (the second) hangs until it is

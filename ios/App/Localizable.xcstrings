@@ -11,6 +11,16 @@
         }
       }
     },
+    "1 asks you": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 pergunta pra você"
+          }
+        }
+      }
+    },
     "1 failed": {
       "localizations": {
         "pt-BR": {
@@ -177,16 +187,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Um parça novo espera por você"
-          }
-        }
-      }
-    },
-    "About “{title}”": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sobre “{title}”"
           }
         }
       }
@@ -511,12 +511,42 @@
         }
       }
     },
+    "Attach": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anexar"
+          }
+        }
+      }
+    },
+    "Attach 1 item": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anexar 1 item"
+          }
+        }
+      }
+    },
     "Attach photos or files": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Anexar fotos ou arquivos"
+          }
+        }
+      }
+    },
+    "Attach {n} items": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anexar {n} itens"
           }
         }
       }
@@ -537,6 +567,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Voltar"
+          }
+        }
+      }
+    },
+    "Back to the Captain": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De volta ao Capitão"
           }
         }
       }
@@ -1751,6 +1791,16 @@
         }
       }
     },
+    "No artifacts in this project yet.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não há artefatos neste projeto."
+          }
+        }
+      }
+    },
     "No command starts with /{name}.": {
       "localizations": {
         "pt-BR": {
@@ -2001,6 +2051,16 @@
         }
       }
     },
+    "Open chat": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir conversa"
+          }
+        }
+      }
+    },
     "Open diff": {
       "localizations": {
         "pt-BR": {
@@ -2057,6 +2117,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abre a conversa com o Capitão"
+          }
+        }
+      }
+    },
+    "Opens the artifact": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre o artefato"
           }
         }
       }
@@ -2141,6 +2211,16 @@
         }
       }
     },
+    "Peek": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espiar"
+          }
+        }
+      }
+    },
     "Per {name}": {
       "localizations": {
         "pt-BR": {
@@ -2177,6 +2257,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fotos"
+          }
+        }
+      }
+    },
+    "Photos access is off.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O acesso às Fotos está desligado."
           }
         }
       }
@@ -2521,6 +2611,16 @@
         }
       }
     },
+    "Recent": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recentes"
+          }
+        }
+      }
+    },
     "Record a voice message": {
       "localizations": {
         "pt-BR": {
@@ -2837,6 +2937,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Escanear o QR code"
+          }
+        }
+      }
+    },
+    "Screenshot": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Captura de tela"
           }
         }
       }
@@ -3191,6 +3301,26 @@
         }
       }
     },
+    "Shows its chat over the comb": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra a conversa sobre a colmeia"
+          }
+        }
+      }
+    },
+    "Shows only screenshots": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra só capturas de tela"
+          }
+        }
+      }
+    },
     "Shows the whole step": {
       "localizations": {
         "pt-BR": {
@@ -3307,6 +3437,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Separar a migração em seu próprio pull request"
+          }
+        }
+      }
+    },
+    "Spread two fingers to go back to the Captain": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afaste dois dedos para voltar ao Capitão"
           }
         }
       }
@@ -3917,16 +4057,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Violeta"
-          }
-        }
-      }
-    },
-    "Voice message": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mensagem de voz"
           }
         }
       }
@@ -5131,6 +5261,16 @@
         }
       }
     },
+    "{name} crew": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crew do {name}"
+          }
+        }
+      }
+    },
     "{name} goes back to “{title}”.": {
       "localizations": {
         "pt-BR": {
@@ -5197,6 +5337,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "{name} · líder"
+          }
+        }
+      }
+    },
+    "{n} ask you": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} perguntam pra você"
           }
         }
       }

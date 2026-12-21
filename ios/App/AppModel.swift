@@ -154,6 +154,8 @@ final class AppModel: ObservableObject {
             // `-demoCaptain <n>`: start in that project's Captain chat.
             if let n = Demo.opensCaptain { path = [.captain(n)] }
             if let canvas = Demo.canvasPath { path = canvas }
+            // `-demoAttach compose`: project 1's Captain tray as I5 frame 2 has it.
+            if Demo.canvasAttach == "compose" { Demo.fillTray(captainTray(1), project: 1) }
             // `-demoStory <workspace>`: start in that workspace's story.
             let storyOf = UserDefaults.standard.integer(forKey: "demoStory")
             if storyOf > 0 { story = storyOf }
@@ -1038,6 +1040,8 @@ final class AppModel: ObservableObject {
 
     /// Each project's artifacts the phone loaded, newest first.
     @Published private(set) var projectArtifacts: [Int: [ArtifactView]] = [:]
+    /// Each project's Captain tray (`captainTray(_:)`); each tray is observed itself.
+    private var captainTrays: [Int: Attachments] = [:]
 
     func loadArtifacts(project n: Int) async {
         #if DEBUG
@@ -1069,11 +1073,25 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Says `text` to project `n`'s Captain. Your line shows at once; the
-    /// answer replaces the chat when it comes.
-    func say(_ text: String, toCaptain n: Int) {
+    /// What goes with your next words to project `n`'s Captain: kept per
+    /// project, so "Ask about this" on an artifact can put it there.
+    func captainTray(_ n: Int) -> Attachments {
+        if let tray = captainTrays[n] { return tray }
+        let tray = Attachments()
+        captainTrays[n] = tray
+        return tray
+    }
+
+    /// Says `text` to project `n`'s Captain, with `attached`: uploads by
+    /// path, artifacts by id. Your line shows at once; the answer replaces
+    /// the chat when it comes.
+    func say(_ text: String, toCaptain n: Int, attached: [Attachment] = []) {
+        let say = CaptainSay(text: text,
+                             attachments: attached.filter { $0.artifact == nil }.map { AttachIn(path: $0.path) },
+                             artifacts: attached.compactMap(\.artifact))
+        guard !say.isEmpty else { return }
         let now = Self.nowMs()
-        board.merge(captain: n, CaptainLine(id: "pending:\(now)", role: "owner", text: text, createdAt: now))
+        board.merge(captain: n, CaptainLine(id: "pending:\(now)", role: "owner", text: text, createdAt: now, attachments: attached))
         #if DEBUG
         if Demo.isOn {
             Task { @MainActor in
@@ -1085,7 +1103,7 @@ final class AppModel: ObservableObject {
         #endif
         Task {
             do {
-                board.load(captain: try await live().say(text, toCaptain: n))
+                board.load(captain: try await live().say(say, toCaptain: n))
             } catch {
                 show(error)
             }
@@ -1184,6 +1202,11 @@ final class AppModel: ObservableObject {
             try Demo.artifactBytes(id, version: n).write(to: url, options: .atomic)
             return url
         }
+        if Demo.isOn, case .mac = source, let png = Demo.screenshot.pngData() {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try png.write(to: url, options: .atomic)
+            return url
+        }
         #endif
         if FileManager.default.fileExists(atPath: url.path) { return url }
         guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
@@ -1192,6 +1215,7 @@ final class AppModel: ObservableObject {
         case .sent(let f): data = try await client.file(f.id)
         case .attached(let messageId, let index, _): data = try await client.attachment(of: messageId, at: index)
         case .artifact(let id, let n, _): data = try await client.artifact(id, version: n)
+        case .mac(let a): data = try await client.preview(a.path)
         }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)

@@ -91,7 +91,7 @@ struct ProjectScreen: View {
                 // `-demoArtifactAsk`: then "Ask about this", as a tap would.
                 guard Demo.canvasAsk, let a = model.projectArtifacts[n]?.first(where: { $0.id == id }) else { return }
                 try? await Task.sleep(for: .seconds(2))
-                ask(about: a.title)
+                ask(about: a)
             }
             #endif
         }
@@ -319,13 +319,15 @@ struct ProjectScreen: View {
         let a = model.projectArtifacts[n]?.first { $0.id == id } ?? model.board.artifacts[id]
         let ref = ArtifactRef(id: id, title: a?.title ?? "", kind: a?.kind ?? .doc, version: a?.latest ?? 1)
         return ArtifactSheet(ref: ref, latest: a?.latest,
-                             screen: ArtifactSheet.FullScreen(project: n, ask: crew ? { ask(about: ref.title) } : nil))
+                             screen: ArtifactSheet.FullScreen(project: n, ask: crew && a != nil ? { if let a { ask(about: a) } } : nil))
     }
 
-    /// "Ask about this": the Captain hears of the artifact, by name, and
-    /// its chat comes back. Attaching it is the Captain chat's to do.
-    private func ask(about title: String) {
-        model.say(t("About “{title}”", ["title": title]), toCaptain: n)
+    /// "Ask about this": the artifact goes in the Captain's tray, attached,
+    /// and its chat comes back with the keyboard up for the question.
+    private func ask(about a: ArtifactView) {
+        let tray = model.captainTray(n)
+        tray.add(artifact: a)
+        tray.wantsFocus = true
         opened = nil
         toCaptain()
     }
