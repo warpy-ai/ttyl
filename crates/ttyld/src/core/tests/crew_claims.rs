@@ -656,13 +656,13 @@ async fn a_mate_in_a_turn_keeps_its_lease() {
 }
 
 /// The claim's session id, bound when the work was taken.
-fn claim_session(h: &Held) -> String {
-    h.f.core
+fn claim_session(f: &Fixture, mate: &str) -> String {
+    f.core
         .lock()
         .db
         .query_row(
             "SELECT session_id FROM crew_claims WHERE mate_id = ?1",
-            [&h.rev.id],
+            [mate],
             |r| r.get::<_, Option<String>>(0),
         )
         .unwrap()
@@ -670,21 +670,21 @@ fn claim_session(h: &Held) -> String {
 }
 
 /// Moves the mate's current session to a new open one.
-fn move_to_open_session(h: &Held) {
-    let inner = h.f.core.lock();
+fn move_to_open_session(f: &Fixture, mate: &str) {
+    let inner = f.core.lock();
     inner
         .db
         .execute(
             "INSERT INTO sessions (id, workspace, mate_id, title, state, agent, created_at, updated_at)
              VALUES ('other', 1, ?1, 'other', 'active', 'claude', 1, 1)",
-            [&h.rev.id],
+            [mate],
         )
         .unwrap();
     inner
         .db
         .execute(
             "UPDATE mates SET session_id = 'other' WHERE id = ?1",
-            [&h.rev.id],
+            [mate],
         )
         .unwrap();
 }
@@ -694,9 +694,9 @@ fn move_to_open_session(h: &Held) {
 #[tokio::test]
 async fn a_mate_in_another_open_session_keeps_its_claim_unrenewed() {
     let h = held();
-    claim_session(&h);
+    claim_session(&h.f, &h.rev.id);
     busy(&h.f, &h.rev.id);
-    move_to_open_session(&h);
+    move_to_open_session(&h.f, &h.rev.id);
     let lease = |h: &Held| -> i64 {
         h.f.core
             .lock()
@@ -721,8 +721,8 @@ async fn a_claim_ends_when_its_own_session_is_over() {
         "DELETE FROM sessions WHERE id = ?1",
     ] {
         let h = held();
-        let session = claim_session(&h);
-        move_to_open_session(&h);
+        let session = claim_session(&h.f, &h.rev.id);
+        move_to_open_session(&h.f, &h.rev.id);
         h.f.core.lock().db.execute(over, [&session]).unwrap();
         let t0 = now_ms();
         tick_through(&h.f, t0, t0 + MIN);
@@ -741,8 +741,8 @@ async fn a_claim_ends_when_its_own_session_is_over() {
 #[tokio::test]
 async fn a_wrapped_up_session_does_not_end_its_claim() {
     let h = held();
-    let session = claim_session(&h);
-    move_to_open_session(&h);
+    let session = claim_session(&h.f, &h.rev.id);
+    move_to_open_session(&h.f, &h.rev.id);
     h.f.core
         .lock()
         .db
@@ -762,8 +762,8 @@ async fn a_wrapped_up_session_does_not_end_its_claim() {
 #[tokio::test]
 async fn a_claim_taken_before_the_mate_switches_in_is_not_ended() {
     let h = held();
-    claim_session(&h);
-    move_to_open_session(&h);
+    claim_session(&h.f, &h.rev.id);
+    move_to_open_session(&h.f, &h.rev.id);
     let t0 = now_ms();
     tick_through(&h.f, t0, t0 + MIN);
     assert_eq!(rows(&h.f, &h.rev.id), [("claimed".to_string(), 1)]);
@@ -1148,15 +1148,14 @@ fn direct_to_eng(h: &Held) -> String {
     run
 }
 
-/// A direct receiver that only replies and goes idle keeps its claim: it is
-/// not told it was lost, its epoch still passes the fence, and it can still
-/// complete (#675).
+/// A direct receiver can still complete its claim during the idle grace.
 #[tokio::test]
-async fn an_idle_direct_receiver_keeps_its_claim_and_is_not_fenced() {
+async fn an_idle_direct_receiver_can_complete_during_the_grace() {
     let h = held();
     direct_to_eng(&h);
+    free(&h.f, &h.eng.id, h.ec);
     let t0 = now_ms();
-    tick_through(&h.f, t0, t0 + 3 * IDLE_GRACE_MS);
+    tick_through(&h.f, t0, t0 + IDLE_GRACE_MS - MIN);
     assert_eq!(rows(&h.f, &h.eng.id), [("claimed".to_string(), 2)]);
     assert!(!kinds(&h.f).contains(&"claim_lost".to_string()));
     // It doesn't keep eng from queued work.
@@ -1176,6 +1175,153 @@ async fn an_idle_direct_receiver_keeps_its_claim_and_is_not_fenced() {
         Some(DaemonFrame::Ack { ok: true, .. })
     ));
     assert_eq!(rows(&h.f, &h.eng.id), [("completed".to_string(), 2)]);
+}
+
+fn assert_direct_ended(h: &Held, run: &str) {
+    assert_eq!(rows(&h.f, &h.eng.id), [("completed".to_string(), 2)]);
+    assert!(queued(&h.f).is_empty());
+    let events = h.f.core.crew_events(1, None, None, 200).unwrap().events;
+    assert!(!events.iter().any(|e| e.kind == "claim_lost"));
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| e.kind == "claim_done"
+                && e.mate_id.as_deref() == Some(h.eng.id.as_str())
+                && e.run.as_deref() == Some(run)
+                && e.detail == crew_claims::DIRECT_ENDED)
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_direct_claim_ends_when_its_open_mates_session_is_done_or_archived() {
+    for state in ["done", "archived"] {
+        let h = held();
+        let run = direct_to_eng(&h);
+        let session = claim_session(&h.f, &h.eng.id);
+        let t0 = now_ms();
+        h.f.core.tick_claims(t0);
+        h.f.core
+            .lock()
+            .db
+            .execute(
+                "UPDATE sessions SET state = ?1 WHERE id = ?2",
+                [state, &session],
+            )
+            .unwrap();
+        h.f.core.tick_claims(t0 + MIN);
+        assert_direct_ended(&h, &run);
+    }
+}
+
+#[tokio::test]
+async fn a_direct_claim_ends_when_its_mate_switches_sessions() {
+    let h = held();
+    let run = direct_to_eng(&h);
+    free(&h.f, &h.eng.id, h.ec);
+    claim_session(&h.f, &h.eng.id);
+    let t0 = now_ms();
+    h.f.core.tick_claims(t0);
+    move_to_open_session(&h.f, &h.eng.id);
+    h.f.core.tick_claims(t0 + MIN);
+    assert_direct_ended(&h, &run);
+}
+
+#[tokio::test]
+async fn a_direct_claim_waits_for_delivery_to_its_session() {
+    let h = held();
+    direct_to_eng(&h);
+    let session = claim_session(&h.f, &h.eng.id);
+    move_to_open_session(&h.f, &h.eng.id);
+    let updated = h.f.core.lock().db.execute(
+        "UPDATE messages SET delivered_at = NULL, answered_at = NULL
+         WHERE session_id = ?1 AND role = 'user' AND kind = 'handoff'",
+        [&session],
+    );
+    assert_eq!(updated.unwrap(), 1);
+    let t0 = now_ms();
+    tick_through(&h.f, t0, t0 + IDLE_GRACE_MS + MIN);
+    assert_eq!(rows(&h.f, &h.eng.id), [("claimed".to_string(), 2)]);
+}
+
+#[tokio::test]
+async fn a_repeat_direct_handoff_to_a_done_session_keeps_its_claim_through_delivery() {
+    let h = held();
+    let run = direct_to_eng(&h);
+    let core = &h.f.core;
+    let eng = &h.eng.id;
+    let first = claim_session(&h.f, eng);
+    free(&h.f, eng, h.ec);
+    assert!(matches!(
+        core.channel_frame(
+            eng,
+            h.ec,
+            ChannelFrame::Complete {
+                req: 5,
+                epoch: Some(2),
+                note: None,
+                outcome: None,
+            },
+        ),
+        Some(DaemonFrame::Ack { ok: true, .. })
+    ));
+
+    let (conn, mut rx) = connect(core, eng);
+    core.switch_session(eng, None).unwrap();
+    answer_wrap_up(core, eng, conn, &mut rx, "First pass finished.");
+    let other = core.get(eng).unwrap().session.unwrap();
+    assert_ne!(other, first);
+    core.lock()
+        .db
+        .execute("UPDATE sessions SET state = 'done' WHERE id = ?1", [&first])
+        .unwrap();
+    let (conn, mut rx) = connect(core, eng);
+    busy(&h.f, eng);
+    assert_eq!(core.get(eng).unwrap().status, Status::Running);
+    assert!(events(&mut rx).iter().any(|(text, _)| text == "busy"));
+
+    handoff(core, &h.rev.id, h.rc, "eng", "Follow-up").unwrap();
+    let t0 = now_ms();
+    tick_through(&h.f, t0, t0 + MIN);
+    assert_eq!(
+        core.get(eng).unwrap().session.as_deref(),
+        Some(other.as_str())
+    );
+    assert!(events(&mut rx).is_empty());
+    let expected = [("completed".to_string(), 2), ("claimed".to_string(), 3)];
+    assert_eq!(rows(&h.f, eng), expected);
+
+    reply(core, eng, conn, "Other work finished.");
+    core.switch_due(Some(eng));
+    answer_wrap_up(core, eng, conn, &mut rx, "Switched back for the follow-up.");
+    assert_eq!(
+        core.get(eng).unwrap().session.as_deref(),
+        Some(first.as_str())
+    );
+    let (_conn, mut rx) = connect(core, eng);
+    let got = events(&mut rx);
+    let follow_up = got
+        .iter()
+        .find(|(text, _)| text.starts_with("Follow-up"))
+        .unwrap();
+    assert_eq!(follow_up.1.epoch.as_deref(), Some("3"));
+    core.tick_claims(t0 + 2 * MIN);
+    assert_eq!(rows(&h.f, eng), expected);
+    crew_claims::fence(&core.lock().db, eng, Some(&run), Some(3), "complete").unwrap();
+}
+
+#[tokio::test]
+async fn a_direct_claim_ends_when_its_open_mate_exhausts_the_idle_grace() {
+    let h = held();
+    let run = direct_to_eng(&h);
+    free(&h.f, &h.eng.id, h.ec);
+    let t0 = now_ms();
+    tick_through(&h.f, t0, t0 + IDLE_GRACE_MS - MIN);
+    h.f.core.tick_claims(t0 + IDLE_GRACE_MS - 1);
+    assert_eq!(rows(&h.f, &h.eng.id), [("claimed".to_string(), 2)]);
+    h.f.core.tick_claims(t0 + IDLE_GRACE_MS);
+    assert_direct_ended(&h, &run);
 }
 
 /// A direct receiver that finishes `failed` ends the run failed, not done.
@@ -1229,12 +1375,11 @@ async fn a_direct_receiver_that_fails_ends_the_run_failed() {
 #[tokio::test]
 async fn a_direct_claim_ends_with_its_session_and_queues_nothing() {
     let h = held();
-    direct_to_eng(&h);
+    let run = direct_to_eng(&h);
     h.f.core.lock().live.remove(&h.eng.id);
     let t0 = now_ms();
     tick_through(&h.f, t0, t0 + 3 * IDLE_GRACE_MS);
-    assert_eq!(rows(&h.f, &h.eng.id), [("completed".to_string(), 2)]);
-    assert!(queued(&h.f).is_empty());
+    assert_direct_ended(&h, &run);
 }
 
 /// One run handed straight to two mates gives both a live claim, each with

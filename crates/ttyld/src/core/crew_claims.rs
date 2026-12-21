@@ -4,9 +4,9 @@
 //! lease and an epoch. The epoch only goes up per run (`crew_epoch`), so a
 //! worker holding an older one is stale. ttyld renews the lease itself while
 //! the mate is in a turn or waiting on the owner; a mate that sits idle for
-//! [`IDLE_GRACE_MS`] without handing off or completing loses the claim, the
-//! work goes back to its queue as rework, and a turn still running is
-//! stopped.
+//! [`IDLE_GRACE_MS`] without handing off or completing loses a queued
+//! claim and sends its work back as rework, stopping any active turn.
+//! Direct handoffs complete quietly when they expire.
 //!
 //! The worker carries the epoch it was given (in the event's meta) and sends
 //! it with `handoff`, `complete` and `request_merge`; [`fence`] refuses a
@@ -27,7 +27,7 @@ use super::{crew, crew_events, now_ms, truncate, Core, Status};
 
 /// How long a lease runs past the last tick that saw its mate busy.
 pub(super) const LEASE_MS: i64 = 120_000;
-/// How long a mate may sit idle holding a claim before it is lost.
+/// How long a mate may sit idle holding a claim before it expires.
 pub(super) const IDLE_GRACE_MS: i64 = 10 * 60_000;
 const TICK_KEY: &str = "crew_claims_tick";
 /// When the last tick gap (a sleep, or ttyld down) ended.
@@ -494,9 +494,32 @@ fn ended_by_mate(db: &Connection, mate_id: &str, run: Option<&str>, epoch: i64) 
     .is_some()
 }
 
-/// The `claim_done` detail of a direct handoff whose session ended: not a
-/// result the mate returned.
+/// The `claim_done` detail for an automatically completed direct handoff.
 pub(super) const DIRECT_ENDED: &str = "direct handoff ended with its session";
+
+fn direct_handoff_pending(db: &Connection, session: Option<&str>) -> bool {
+    session.is_some_and(|session| {
+        db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM messages WHERE session_id = ?1
+                AND role = 'user' AND kind = 'handoff'
+                AND delivered_at IS NULL AND answered_at IS NULL)",
+            [session],
+            |r| r.get(0),
+        )
+        .unwrap_or(false)
+    })
+}
+
+fn end_direct(db: &Connection, id: &str, mate: &str, run: &str, now: i64) {
+    let updated = db.execute(
+        "UPDATE crew_claims SET state = 'completed', ended_at = ?2, reason = 'completed'
+         WHERE id = ?1 AND state = 'claimed'",
+        params![id, now],
+    );
+    if matches!(updated, Ok(1)) {
+        crew_events::record_for(db, mate, "claim_done", Some(run), DIRECT_ENDED);
+    }
+}
 
 /// The mate finished with its claim: `completed` by the `complete` tool or a
 /// handoff. Returns whether it held one.
@@ -647,15 +670,19 @@ impl Core {
             };
             let busy = same_session
                 && live.is_some_and(|l| matches!(l.derived.status, Status::Running | Status::Ask));
-            // Elsewhere is not over: a mate moved to another open session, or
-            // a claim taken with `next` before the mate switches in, keeps its
-            // claim; the lease just isn't renewed. Only when the claim's own
-            // session wrapped up or ended is the work delivered, so it is done.
-            if stage != DIRECT
-                && session
-                    .as_deref()
-                    .is_some_and(|s| session_over(&inner.db, s))
-            {
+            let session_ended = session
+                .as_deref()
+                .is_some_and(|s| session_over(&inner.db, s));
+            // A repeat handoff can wait in a done session while the mate
+            // finishes a turn elsewhere. Switching in reactivates the session.
+            if stage == DIRECT && (session_ended || !same_session) {
+                if !is_live || !direct_handoff_pending(&inner.db, session.as_deref()) {
+                    end_direct(&inner.db, &id, &mate, &run, now);
+                }
+                continue;
+            }
+            // A queued claim survives a session switch without renewing.
+            if session_ended {
                 self.end_done(&mut inner, &mate, &run, "its session ended");
                 continue;
             }
@@ -682,26 +709,11 @@ impl Core {
                 }
                 continue;
             }
-            // A claim from a direct handoff has no queue to return to, and
-            // its mate may only have replied: while it is open it keeps the
-            // claim quietly (no `ClaimLost`, nothing stopped, so it can
-            // still push, complete or hand off), and the claim ends when its
-            // session is gone (#675).
+            // Direct handoffs have no queue to return to. Expiry completes
+            // the claim without sending ClaimLost or counting it as a result.
             if stage == DIRECT {
-                if !is_live {
-                    let _ = inner.db.execute(
-                        "UPDATE crew_claims SET state = 'completed', ended_at = ?2,
-                                reason = 'completed'
-                         WHERE id = ?1 AND state = 'claimed'",
-                        params![id, now],
-                    );
-                    crew_events::record_for(
-                        &inner.db,
-                        &mate,
-                        "claim_done",
-                        Some(&run),
-                        DIRECT_ENDED,
-                    );
+                if !is_live || !direct_handoff_pending(&inner.db, session.as_deref()) {
+                    end_direct(&inner.db, &id, &mate, &run, now);
                 }
                 continue;
             }
