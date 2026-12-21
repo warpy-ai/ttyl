@@ -276,7 +276,7 @@ test('Captain previews distinct draft URLs and sends the original text', async (
   const previews = [...el.querySelectorAll('.captain-url')]
   expect(previews.map((preview) => preview.getAttribute('title'))).toEqual([url, 'http://localhost:3000/docs'])
   await act(async () => void enter(el))
-  expect(posts).toEqual([{ text }])
+  expect(posts).toEqual([{ text, client_turn: expect.any(String) }])
   expect(el.querySelector('.captain-url')).toBeNull()
   await done()
 })
