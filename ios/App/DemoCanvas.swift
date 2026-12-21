@@ -5,9 +5,16 @@ import TtylKit
 /// `-demo -demoCanvas`: the made-up Mac as the iPhone canvas draws it
 /// (I1 to I3). Three pinned projects with their mates' updates, two more
 /// under All, ttyl's Captain chat with an ask, its mates in every state
-/// (Claude, Codex and Gemini) and twelve artifacts.
+/// (Claude, Codex and Gemini) and twelve artifacts. `-demoCaptain 1`
+/// starts in project 1's Captain chat (I2, frame 1).
 extension Demo {
     static var canvas: Bool { ProcessInfo.processInfo.arguments.contains("-demoCanvas") }
+
+    /// `-demoCaptain <n>`: start in project `n`'s Captain chat.
+    static var opensCaptain: Int? {
+        let n = UserDefaults.standard.integer(forKey: "demoCaptain")
+        return n > 0 ? n : nil
+    }
 
     /// The projects pinned on home.
     static let canvasPins = "1,2,3"

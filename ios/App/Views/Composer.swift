@@ -222,6 +222,125 @@ struct MateComposer: View {
     }
 }
 
+/// The Captain's input (canvas I2): the same card as a mate's, saying
+/// "Ask the Captain". `+` starts a new mate in the project, or a voice
+/// message.
+struct CaptainComposer: View {
+    @EnvironmentObject var model: AppModel
+    let n: Int
+    var focused: FocusState<Bool>.Binding
+    @State private var draft = ""
+    @State private var voice = VoiceRecorder()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var blank: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !voice.isIdle {
+                VoiceRow(voice: voice, lead: nil, sendLabel: t("Send")) { words in
+                    draft = blank ? words : draft + " " + words
+                    send()
+                }
+            } else {
+                ComposerField(placeholder: t("Ask the Captain"), text: $draft, focused: focused,
+                              open: focused.wrappedValue || !draft.isEmpty) {
+                    Menu {
+                        Button(t("New mate"), systemImage: "plus") {
+                            model.starting = n
+                            model.story = nil
+                            model.path.removeAll()
+                        }
+                        Button(t("Voice message"), systemImage: "mic") { startVoice() }
+                    } label: {
+                        RoundIcon(d: PathIcon.plus)
+                    }
+                    .accessibilityLabel(t("Add"))
+                } trail: {
+                    if blank {
+                        Button { startVoice() } label: { RoundIcon(d: ChatIcon.mic) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(t("Record a voice message"))
+                    } else {
+                        SendButton(empty: false) { send() }
+                    }
+                }
+            }
+        }
+        .composerCard()
+        .padding(.horizontal, 12)
+        .padding(.bottom, focused.wrappedValue ? 8 : 0)
+        .animation(reduceMotion ? Motion.fade : Motion.settle, value: voice.isIdle)
+    }
+
+    private func send() {
+        let said = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !said.isEmpty else { return }
+        model.say(said, toCaptain: n)
+        draft = ""
+    }
+
+    private func startVoice() {
+        focused.wrappedValue = false
+        voice.record()
+    }
+}
+
+/// The field of a chat's composer: a round button at each end, the words
+/// between at the body step, growing to six lines while it is open.
+struct ComposerField<Lead: View, Trail: View>: View {
+    let placeholder: String
+    @Binding var text: String
+    var focused: FocusState<Bool>.Binding
+    var open: Bool
+    @ViewBuilder var lead: Lead
+    @ViewBuilder var trail: Trail
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            lead
+            TextField(placeholder, text: $text, prompt: Text(verbatim: placeholder).foregroundStyle(Theme.faint), axis: .vertical)
+                .lineLimit(1...(open ? 6 : 1))
+                .font(.step(.body))
+                .foregroundStyle(Theme.text)
+                .focused(focused)
+                .padding(.vertical, 9)
+                .frame(minHeight: Theme.Metric.composerButton)
+            trail
+        }
+        .padding(.vertical, 7)
+        .padding(.horizontal, 8)
+    }
+}
+
+/// Send: an arrow on an ink disc, quiet while there is nothing to send.
+private struct SendButton: View {
+    let empty: Bool
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold))
+                .foregroundStyle(empty ? Theme.faint : Theme.bg)
+                .frame(width: Theme.Metric.composerButton, height: Theme.Metric.composerButton)
+                .background(empty ? Theme.raised : Theme.text, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(empty)
+        .accessibilityLabel(t("Send"))
+    }
+}
+
+private extension View {
+    /// The composer's card: the surface with a hairline, 54 pt at least.
+    func composerCard() -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.Metric.composerRadius)
+        return frame(minHeight: Theme.Metric.composer)
+            .background(Theme.surface, in: shape)
+            .overlay(shape.strokeBorder(Theme.edge, lineWidth: 1))
+    }
+}
+
 /// The mate's model, as the Mac's model picker: tap to switch it, or its
 /// effort and permissions. An idle mate restarts on a new model.
 struct ModelChip: View {

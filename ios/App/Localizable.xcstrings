@@ -41,6 +41,16 @@
         }
       }
     },
+    "1 mate, {w} working": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 parça, {w} trabalhando"
+          }
+        }
+      }
+    },
     "1 more needs you": {
       "localizations": {
         "pt-BR": {
@@ -107,6 +117,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Um parça"
+          }
+        }
+      }
+    },
+    "A mate asks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um parça pergunta"
           }
         }
       }
@@ -331,6 +351,26 @@
         }
       }
     },
+    "Answered": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Respondida"
+          }
+        }
+      }
+    },
+    "Answer…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Responder…"
+          }
+        }
+      }
+    },
     "Appearance": {
       "localizations": {
         "pt-BR": {
@@ -377,6 +417,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Perguntar antes"
+          }
+        }
+      }
+    },
+    "Ask the Captain": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pergunte ao Capitão"
           }
         }
       }
@@ -527,6 +577,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cancelar"
+          }
+        }
+      }
+    },
+    "Captain": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capitão"
           }
         }
       }
@@ -1177,6 +1237,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Recolhe o passo"
+          }
+        }
+      }
+    },
+    "From the Captain": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Do Capitão"
+          }
+        }
+      }
+    },
+    "From the Captain · {run}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Do Capitão · {run}"
           }
         }
       }
@@ -1881,6 +1961,16 @@
         }
       }
     },
+    "Open the project": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir o projeto"
+          }
+        }
+      }
+    },
     "Open ttyl first": {
       "localizations": {
         "pt-BR": {
@@ -1977,6 +2067,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pareando…"
+          }
+        }
+      }
+    },
+    "Per {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segundo {name}"
           }
         }
       }
@@ -2187,6 +2287,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Devolver"
+          }
+        }
+      }
+    },
+    "Queued": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na fila"
           }
         }
       }
@@ -3431,6 +3541,16 @@
         }
       }
     },
+    "This project has no Captain. Turn Crew on for it on the Mac.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este projeto não tem Capitão. Ative o Crew nele no Mac."
+          }
+        }
+      }
+    },
     "Thought": {
       "localizations": {
         "pt-BR": {
@@ -3751,6 +3871,16 @@
         }
       }
     },
+    "Waiting on you": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperando você"
+          }
+        }
+      }
+    },
     "Waiting until every one is green. ttyl merges them all then.": {
       "localizations": {
         "pt-BR": {
@@ -3911,12 +4041,32 @@
         }
       }
     },
+    "You answered: {answer}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você respondeu: {answer}"
+          }
+        }
+      }
+    },
     "You can also scan it with the Camera app.": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Dá pra escanear com o app Câmera também."
+          }
+        }
+      }
+    },
+    "Your answer": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua resposta"
           }
         }
       }
@@ -4751,6 +4901,16 @@
         }
       }
     },
+    "{from} handed {run} to {stage}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{from} passou {run} para {stage}"
+          }
+        }
+      }
+    },
     "{host} offline since {time}": {
       "localizations": {
         "pt-BR": {
@@ -4817,6 +4977,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Resposta: {names}"
+          }
+        }
+      }
+    },
+    "{name} asks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{name} pergunta"
           }
         }
       }
@@ -4917,6 +5087,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "{n} parças trabalhando"
+          }
+        }
+      }
+    },
+    "{n} mates, {w} working": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} parças, {w} trabalhando"
           }
         }
       }
