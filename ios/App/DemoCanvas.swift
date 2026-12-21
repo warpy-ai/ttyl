@@ -7,7 +7,8 @@ import UIKit
 /// under All, ttyl's Captain chat with an ask, its mates in every state
 /// (Claude, Codex and Gemini), eng's chat mid-turn on its PR and twelve
 /// artifacts. `-demoCaptain 1` starts in project 1's Captain chat (I2,
-/// frame 1); `-demoOpen eng` in eng's chat (frame 3).
+/// frame 1); `-demoOpen eng` in eng's chat (frame 3). `-demoMates 40`
+/// gives ttyl forty mates, for a crew too big for the screen (I4).
 extension Demo {
     static var canvas: Bool { ProcessInfo.processInfo.arguments.contains("-demoCanvas") }
 
@@ -99,6 +100,7 @@ extension Demo {
         b.turns["eng"] = Turn(id: "ct1", startedAt: now - 2 * min, entries: [
             TurnEntry(kind: .text, text: "Writing the PR body", at: now - min),
         ])
+        if let n = mateCount { resize(&b, to: n, now: now) }
         return b
     }
 
