@@ -10,7 +10,7 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { ENDED, askPath, consultCancelPath, fanoutPath, giveTo, holdPath, reassignPath, routerRows, runTagOf, useRouterChat, watching, withMerges, type BounceStage, type RouterChatAttachment, type RouterChatLine } from '../lib/routerChat.ts'
+import { ENDED, askPath, consultCancelPath, fanoutPath, giveTo, holdPath, reassignPath, routerRows, routerHistory, runTagOf, sentArtifacts, useRouterChat, watching, withMerges, type BounceStage, type RouterChatAttachment, type RouterChatLine } from '../lib/routerChat.ts'
 import { shortLabel, talkingNow, useLiveTalks } from '../lib/talks.ts'
 import type { Attachment, LiveTalk, MateView, MergeView } from '../lib/types.ts'
 import { fromPath, preview, sizeLabel } from '../lib/attach.ts'
@@ -24,6 +24,7 @@ import { steerSound } from '../lib/sound.ts'
 import { MergeCard } from './MergeCard.tsx'
 import { RouterMark, TalkChip, TalkIcon, type TalkState } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
+import { CaptainArtifacts, CaptainText } from './CaptainReferences.tsx'
 import { InlineComposer, PanelCorner } from '../views/InlineComposer.tsx'
 import { useCrewBounds } from '../lib/crewBounds.ts'
 import { MODES } from '../lib/commands-builtin.ts'
@@ -605,10 +606,13 @@ function Attached({ bridge, files }: { bridge: Bridge; files: RouterChatAttachme
 function Words({ line, bridge }: { line: RouterChatLine; bridge: Bridge }) {
   const owner = line.role === 'owner'
   const pending = line.id.startsWith('pending:')
+  const artifacts = owner ? sentArtifacts(line.attachments) : []
+  const files = line.attachments?.filter((a) => !a.artifact || a.artifact_version == null) ?? []
   return (
     <li id={lineId(line.id)} className={`router-line ${owner ? 'owner' : 'router'}${pending ? ' pending' : ''}`} title={`${owner ? t('You') : t('Captain')} ${new Date(line.created_at).toLocaleString()}`}>
-      {line.text && <p className="router-text">{line.text}</p>}
-      {owner && line.attachments && line.attachments.length > 0 && <Attached bridge={bridge} files={line.attachments} />}
+      {line.text && <p className="router-text">{owner ? <CaptainText bridge={bridge} text={line.text} /> : line.text}</p>}
+      {owner && files.length > 0 && <Attached bridge={bridge} files={files} />}
+      <CaptainArtifacts bridge={bridge} artifacts={artifacts} />
     </li>
   )
 }
@@ -888,7 +892,8 @@ export function RouterPanel({
   }, [focus, onFocused])
 
   // What the owner said here, newest first, for ↑ in the empty line.
-  const said = lines ? [...new Set(lines.filter((l) => l.role === 'owner').map((l) => l.text).reverse())].slice(0, 50) : []
+  const said = routerHistory(lines)
+  const contextMates = mates.filter((m) => (m.workspace ?? 1) === workspace)
 
   const [moreOpen, setMoreOpen] = useState(false)
   // Router only gives the chat the whole window already: nothing to expand over.
@@ -1068,7 +1073,7 @@ export function RouterPanel({
         </div>
       )}
       {error && lines !== null && <p className="router-error">{error}</p>}
-      <InlineComposer bridge={bridge} captain={{ workspace, busy, say }} history={said} focused={keys} />
+      <InlineComposer bridge={bridge} captain={{ workspace, busy, say, mates: contextMates, history: said }} focused={keys} />
       {/* The bottom-right corner, as a box's: the Captain's model. */}
       <div className="box-meta">
         <PanelCorner bridge={bridge} mate={null} returnFocus={() => field()?.focus()} crew={{ bounds: crewBounds.view?.bounds ?? null, set: crewBounds.set }} />

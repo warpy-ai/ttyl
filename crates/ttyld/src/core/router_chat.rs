@@ -18,9 +18,9 @@ use std::time::Duration;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use ttyl_api::api::{
-    AttachIn, Attachment, AttachmentKind, Bounds, RouterBounce, RouterChat, RouterChatMessage,
-    RouterChatTask, RouterConsultCancelled, RouterMessageKind, RouterRef, RouterSteer, RouterWait,
-    StreamEvent,
+    AttachIn, Attachment, AttachmentKind, Bounds, RouterArtifactIn, RouterBounce, RouterChat,
+    RouterChatMessage, RouterChatTask, RouterConsultCancelled, RouterMessageKind, RouterRef,
+    RouterSteer, RouterWait, StreamEvent,
 };
 
 use super::crew_queue::NEW;
@@ -858,7 +858,15 @@ fn prompt(
                 AttachmentKind::File => "file",
                 AttachmentKind::Folder => "folder",
             };
-            out.push_str(&format!("- {} ({what}): {}\n", a.name, a.path));
+            if let (Some(id), Some(version)) = (&a.artifact, a.artifact_version) {
+                let source = a.artifact_source.as_deref().unwrap_or(&a.name);
+                out.push_str(&format!(
+                    "- {} (artifact, id: {id}, version: {version}, source: {source}): {}\n",
+                    a.name, a.path
+                ));
+            } else {
+                out.push_str(&format!("- {} ({what}): {}\n", a.name, a.path));
+            }
         }
     }
     Ok(out)
@@ -1749,7 +1757,7 @@ impl Core {
         n: u32,
         say: &str,
         attached: &[AttachIn],
-        artifacts: &[String],
+        artifacts: &[RouterArtifactIn],
     ) -> Result<RouterChat> {
         workspaces::check_n(n)?;
         let say = say.trim();
@@ -1761,8 +1769,12 @@ impl Core {
         }
         {
             let inner = self.lock();
-            for id in artifacts {
-                let a = super::artifacts::as_attachment(&inner.db, id)?;
+            for artifact in artifacts {
+                let (id, version) = match artifact {
+                    RouterArtifactIn::Pinned { id, version } => (id, Some(*version)),
+                    RouterArtifactIn::Latest(id) => (id, None),
+                };
+                let a = super::artifacts::as_attachment(&inner.db, n, id, version)?;
                 if !attachments.iter().any(|x| x.path == a.path) {
                     attachments.push(a);
                 }

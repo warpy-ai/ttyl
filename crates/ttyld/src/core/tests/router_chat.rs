@@ -1048,7 +1048,12 @@ async fn an_artifact_goes_with_a_say_by_id_and_reaches_the_mate_as_its_file() {
     answering(&f, &say("check the launch plan"));
     let chat = f
         .core
-        .router_say_with(1, "", &[], std::slice::from_ref(&plan))
+        .router_say_with(
+            1,
+            "",
+            &[],
+            &[ttyl_api::api::RouterArtifactIn::Latest(plan.clone())],
+        )
         .await
         .unwrap();
     let a = &chat.messages[0].attachments;
@@ -1060,7 +1065,10 @@ async fn an_artifact_goes_with_a_say_by_id_and_reaches_the_mate_as_its_file() {
     // The store gives the line back with its artifact.
     assert_eq!(f.core.router_chat(1).unwrap().messages[0].attachments, *a);
     let (_, prompt, _) = asked(&f);
-    assert!(prompt.contains(&format!("- Launch plan (artifact): {}", a[0].path)));
+    assert!(prompt.contains(&format!(
+        "- Launch plan (artifact, id: {plan}, version: 1, source: launch.md): {}",
+        a[0].path
+    )));
     let pm = named(&f.core, "pm", None);
     f.core.drain_queues();
     let handoff = f
@@ -1078,13 +1086,89 @@ async fn an_artifact_goes_with_a_say_by_id_and_reaches_the_mate_as_its_file() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn the_captain_receives_the_chosen_artifact_version_and_exact_url() {
+    use ttyl_api::api::RouterArtifactIn;
+    let f = routed_fixture();
+    team_on(&f);
+    let maker = named(&f.core, "eng", None);
+    let publish = |source, bytes: &[u8]| {
+        f.core
+            .publish_artifact(
+                &maker.id,
+                std::path::Path::new(source),
+                bytes,
+                Some("Launch plan"),
+            )
+            .unwrap()
+            .0
+    };
+    let other = publish("/work/alternate.md", b"alternate");
+    let id = publish("/work/production.md", b"first");
+    publish("/work/production.md", b"selected");
+    publish("/work/production.md", b"newer");
+    let msg = "Check this against https://example.com/launch?type=release&ref=a%2Bb#ready";
+    let input: ttyl_api::api::RouterChatSay = serde_json::from_value(serde_json::json!({
+        "text": msg, "artifacts": [{"id": id, "version": 2}]
+    }))
+    .unwrap();
+
+    // A reference outside this workspace is rejected before recording a line.
+    assert!(matches!(
+        f.core.router_say_with(2, msg, &[], &input.artifacts).await,
+        Err(CoreError::BadRequest(_))
+    ));
+    assert!(f.core.router_chat(2).unwrap().messages.is_empty());
+    assert!(matches!(
+        f.core
+            .router_say_with(
+                1,
+                msg,
+                &[],
+                &[RouterArtifactIn::Pinned {
+                    id: id.clone(),
+                    version: 99
+                }]
+            )
+            .await,
+        Err(CoreError::BadRequest(_))
+    ));
+    assert!(f.core.router_chat(1).unwrap().messages.is_empty());
+
+    answering(&f, r#"{"reply":"I received the launch context."}"#);
+    let chat = f
+        .core
+        .router_say_with(1, &input.text, &input.attachments, &input.artifacts)
+        .await
+        .unwrap();
+    let owner = &chat.messages[0];
+    assert_eq!(owner.text, msg);
+    let [a] = owner.attachments.as_slice() else {
+        panic!("expected exactly one artifact")
+    };
+    assert_eq!(a.artifact.as_deref(), Some(id.as_str()));
+    assert_eq!(a.artifact_version, Some(2));
+    assert_eq!(a.artifact_source.as_deref(), Some("production.md"));
+    assert_eq!(std::fs::read(&a.path).unwrap(), b"selected");
+    let (_, prompt, _) = asked(&f);
+    assert!(prompt.contains(msg));
+    assert!(prompt.contains(&format!("id: {id}, version: 2, source: production.md")));
+    assert!(!prompt.contains(&other));
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn an_unknown_artifact_is_refused_and_nothing_is_stored() {
     let f = routed_fixture();
     team_on(&f);
     answering(&f, &say("x"));
     let r = f
         .core
-        .router_say_with(1, "look", &[], &["nope".to_owned()])
+        .router_say_with(
+            1,
+            "look",
+            &[],
+            &[ttyl_api::api::RouterArtifactIn::Latest("nope".to_owned())],
+        )
         .await;
     assert!(matches!(r, Err(CoreError::BadRequest(_))));
     assert!(f.core.router_chat(1).unwrap().messages.is_empty());
@@ -1100,7 +1184,10 @@ fn the_say_body_takes_attachments_and_text_is_optional() {
     assert!(s.attachments.is_empty());
     assert!(s.artifacts.is_empty());
     let s: ttyl_api::api::RouterChatSay = serde_json::from_str(r#"{"artifacts":["a_1"]}"#).unwrap();
-    assert_eq!(s.artifacts, ["a_1"]);
+    assert_eq!(
+        s.artifacts,
+        [ttyl_api::api::RouterArtifactIn::Latest("a_1".into())]
+    );
 }
 
 /// The router consults pm, whose call (the second) hangs until it is

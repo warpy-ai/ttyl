@@ -19,7 +19,7 @@ import { ModelPick } from '../components/ModelPick.tsx'
 import { CAPTAIN, InlineComposer, PanelMic, modelPick, pickModel, useCaptainModel, type LineFoot } from './InlineComposer.tsx'
 import { modelLabel } from '../lib/agents.ts'
 import { EFFORTS, MODES } from '../lib/commands-builtin.ts'
-import { useRouterChat, type RouterChatLine } from '../lib/routerChat.ts'
+import { routerHistory, useRouterChat, type RouterChatLine } from '../lib/routerChat.ts'
 import { HOME_TABS, homeTabName, stepTab, type HomeTab } from '../lib/home.ts'
 import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { runTag, useCrewBoard, useGraphMode, type CrewBoard } from '../lib/crew.ts'
@@ -119,7 +119,7 @@ export function ProjectHome({
     window.addEventListener('keydown', on, true)
     return () => window.removeEventListener('keydown', on, true)
   }, [shut, crewOn])
-  const said = chat.lines ? [...new Set(chat.lines.filter((l) => l.role === 'owner').map((l) => l.text).reverse())].slice(0, 50) : []
+  const said = routerHistory(chat.lines)
 
   // ⌥1–6 while the home has the keyboard: the bar's ⌥digit answers a question, so the home takes it only here (D2).
   // ? opens the keys sheet; the arrows, J and K walk the tab's list and Enter opens the row (H9).
@@ -203,8 +203,7 @@ export function ProjectHome({
             <kbd className="home-ask-key">{hint('home-captain')}</kbd>
             <InlineComposer
               bridge={bridge}
-              captain={{ workspace, busy: chat.busy, say: chat.say }}
-              history={said}
+              captain={{ workspace, busy: chat.busy, say: chat.say, mates: [...mates, ...state.helpers.filter((m) => (m.workspace ?? 1) === workspace)], history: said }}
               focused={asking}
               placeholder={t('Ask the Captain about {name}, or give the crew work', { name })}
               foot={(f) => <AskFoot bridge={bridge} line={f} returnFocus={() => line()?.focus()} />}

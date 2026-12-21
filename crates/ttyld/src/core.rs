@@ -5102,6 +5102,8 @@ fn check_attachments(list: &[AttachIn]) -> Result<Vec<Attachment>> {
             kind,
             size,
             artifact: None,
+            artifact_version: None,
+            artifact_source: None,
         });
     }
     Ok(out)
