@@ -268,13 +268,10 @@ fn report(gh: Option<&Path>, repo: &str, number: u64, deadline: Instant) -> Repo
         .all(|c| matches!(c.bucket.as_str(), "pass" | "skipping"))
     {
         "green"
-    } else if checks.iter().any(|c| {
-        c.bucket == "fail"
-            && matches!(
-                c.state.as_str(),
-                "FAILURE" | "ERROR" | "TIMED_OUT" | "STARTUP_FAILURE"
-            )
-    }) {
+    } else if checks
+        .iter()
+        .any(|c| matches!(c.bucket.as_str(), "fail" | "cancel"))
+    {
         "failed"
     } else {
         "waiting for required CI"
@@ -349,31 +346,81 @@ fn handoff_prs(task: &str, context: Option<&str>) -> Vec<(String, u64)> {
     prs
 }
 
-fn receipt(db: &Connection, from: &str, run: &str, epoch: Option<i64>) -> Option<String> {
-    db.query_row(
-        "SELECT c.claim_id, c.review_task, c.report FROM crew_review_ci c
+struct Receipt {
+    claim: String,
+    review_task: Option<String>,
+    report: String,
+    intent: Intent,
+}
+
+impl Receipt {
+    fn replay(
+        &self,
+        task: &str,
+        context: Option<&str>,
+        needs: &[String],
+        prs: &[(String, u64)],
+        can_correct: bool,
+    ) -> Option<std::result::Result<String, String>> {
+        let same_prs =
+            self.intent.prs.len() == prs.len() && self.intent.prs.iter().all(|pr| prs.contains(pr));
+        if !same_prs
+            || self.intent.handoff.task != task
+            || self.intent.handoff.context.as_deref() != context
+            || self.intent.needs != needs
+        {
+            return if can_correct && self.review_task.is_none() {
+                None
+            } else {
+                Some(Err(format!(
+                    "Claim {} already has a different review handoff.",
+                    self.claim
+                )))
+            };
+        }
+        let reply = match &self.review_task {
+            Some(task) => format!("Required CI passed. Review task {task} already exists."),
+            None => {
+                let report = serde_json::from_str::<Vec<Report>>(&self.report).unwrap_or_default();
+                let status = report
+                    .iter()
+                    .map(Report::summary)
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                format!("Claim {} stays in its implementation lane while ttyl checks required CI. {status}", self.claim)
+                    .trim_end().to_owned()
+            }
+        };
+        Some(Ok(reply))
+    }
+}
+
+fn receipt(
+    db: &Connection,
+    from: &str,
+    run: &str,
+    epoch: Option<i64>,
+) -> Result<Option<Receipt>, String> {
+    let row: Option<(String, Option<String>, String, String)> = db
+        .query_row(
+            "SELECT c.claim_id, c.review_task, c.report, c.intent FROM crew_review_ci c
          JOIN crew_claims src ON src.id = c.claim_id
          WHERE src.mate_id = ?1 AND src.run = ?2 AND (?3 IS NULL OR src.epoch = ?3)
          ORDER BY src.epoch DESC LIMIT 1",
-        params![from, run, epoch],
-        |row| {
-            let claim: String = row.get(0)?;
-            let task: Option<String> = row.get(1)?;
-            let report: String = row.get(2)?;
-            Ok(match task {
-                Some(task) => format!("Required CI passed. Review task {task} already exists."),
-                None => {
-                    let report = serde_json::from_str::<Vec<Report>>(&report).unwrap_or_default();
-                    let status = report.iter().map(Report::summary).collect::<Vec<_>>().join("; ");
-                    format!("Claim {claim} stays in its implementation lane while ttyl checks required CI. {status}")
-                        .trim_end().to_owned()
-                }
-            })
-        },
-    )
-    .optional()
-    .ok()
-    .flatten()
+            params![from, run, epoch],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+    row.map(|(claim, review_task, report, intent)| {
+        Ok(Receipt {
+            claim,
+            review_task,
+            report,
+            intent: serde_json::from_str(&intent).map_err(|error| error.to_string())?,
+        })
+    })
+    .transpose()
 }
 
 impl Core {
@@ -389,7 +436,10 @@ impl Core {
         epoch: Option<i64>,
         cwd: Option<&str>,
     ) -> Option<std::result::Result<String, String>> {
-        let (target, preferred_reviewer, workspace, run, source_epoch) = {
+        let prs = handoff_prs(task, context);
+        let task = truncate(task, factory::MAX_TASK_CHARS);
+        let context = context.map(|text| truncate(text.trim(), factory::MAX_TASK_CHARS));
+        let (target, preferred_reviewer, workspace, run, source_epoch, previous_at) = {
             let inner = self.lock();
             let sender = inner.live.get(from)?;
             let workspace = sessions::runs_in(&inner.db, &sender.rec);
@@ -430,11 +480,19 @@ impl Core {
                 recipient.map(|live| live.rec.id.clone())
             };
             let held = crew_claims::held_on(&inner.db, from, None);
+            let mut previous_at = None;
             if let Some(run) = factory::current_run(&inner, from) {
-                if let Some(reply) =
-                    receipt(&inner.db, from, &run, held.as_ref().map(|h| h.0).or(epoch))
-                {
-                    return Some(Ok(reply));
+                match receipt(&inner.db, from, &run, held.as_ref().map(|h| h.0).or(epoch)) {
+                    Ok(Some(receipt)) => {
+                        if let Some(reply) =
+                            receipt.replay(&task, context.as_deref(), needs, &prs, held.is_some())
+                        {
+                            return Some(reply);
+                        }
+                        previous_at = Some(receipt.intent.handoff.at);
+                    }
+                    Ok(None) => {}
+                    Err(error) => return Some(Err(error)),
                 }
             }
             source_stages(&inner, &map, from, held.as_ref().map(|h| h.2.as_str())).next()?;
@@ -452,9 +510,9 @@ impl Core {
                 workspace,
                 run,
                 source_epoch,
+                previous_at,
             )
         };
-        let prs = handoff_prs(task, context);
         if prs.is_empty() {
             return Some(Err("Include the GitHub pull request URL for each implementation PR in the review handoff.".into()));
         }
@@ -469,8 +527,20 @@ impl Core {
                 "The worker changed while checking the handoff. Try again.".into(),
             ));
         }
-        if let Some(reply) = receipt(db, from, &run, Some(source_epoch)) {
-            return Some(Ok(reply));
+        let current_at = match receipt(db, from, &run, Some(source_epoch)) {
+            Ok(Some(receipt)) => {
+                if let Some(reply) = receipt.replay(&task, context.as_deref(), needs, &prs, true) {
+                    return Some(reply);
+                }
+                Some(receipt.intent.handoff.at)
+            }
+            Ok(None) => None,
+            Err(error) => return Some(Err(error)),
+        };
+        if current_at != previous_at {
+            return Some(Err(
+                "The review handoff changed while checking the correction. Try again.".into(),
+            ));
         }
         let source: rusqlite::Result<(String, Option<String>)> = db.query_row(
             "SELECT id, task_id FROM crew_claims WHERE mate_id = ?1 AND run = ?2 AND epoch = ?3
@@ -497,9 +567,10 @@ impl Core {
                 from_label: sender.label(),
                 workspace,
                 run: run.clone(),
-                task: truncate(task, factory::MAX_TASK_CHARS),
-                context: context.map(|text| truncate(text.trim(), factory::MAX_TASK_CHARS)),
-                at: now_ms(),
+                task,
+                context,
+                // Keep successive intents distinct even within one clock tick.
+                at: now_ms().max(previous_at.map_or(0, |at| at + 1)),
             },
             target,
             needs: needs.to_vec(),
@@ -509,8 +580,10 @@ impl Core {
         Some((|| {
             let json = serde_json::to_string(&intent).map_err(|error| error.to_string())?;
             db.execute(
-                "INSERT INTO crew_review_ci (claim_id, intent, next_check) VALUES (?1, ?2, ?3)",
-                params![claim, json, intent.handoff.at],
+                "INSERT INTO crew_review_ci (claim_id, intent, next_check) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(claim_id) DO UPDATE SET intent = excluded.intent, report = '',
+                    next_check = excluded.next_check",
+                params![claim, json, now_ms()],
             )
             .map_err(|error| error.to_string())?;
             crew_events::record_for(
@@ -520,7 +593,12 @@ impl Core {
                 Some(&run),
                 &format!("claim {claim} stays in implementation pending required CI"),
             );
-            Ok(format!("Claim {claim} stays in its implementation lane. ttyl checks required CI automatically."))
+            let reply = format!("Claim {claim} stays in its implementation lane. ttyl checks required CI automatically.");
+            if previous_at.is_some() {
+                Ok(format!("Updated the review handoff. {reply}"))
+            } else {
+                Ok(reply)
+            }
         })())
     }
 
@@ -570,8 +648,9 @@ impl Core {
             if inner.db.execute(
                 "UPDATE crew_review_ci SET next_check = ?2 WHERE claim_id = ?1
                    AND review_task IS NULL AND next_check <= ?3
+                   AND intent = ?4
                    AND EXISTS (SELECT 1 FROM crew_claims WHERE id = ?1 AND state = 'claimed')",
-                params![claim, now + RECHECK_MS, now],
+                params![claim, now + RECHECK_MS, now, json],
             )? == 0
             {
                 return Ok(());
@@ -585,12 +664,17 @@ impl Core {
             .collect();
         let mut inner = self.lock();
         let db = &inner.db;
+        // A correction may have arrived while GitHub was responding.
+        let prior: Option<String> = db
+            .query_row(
+                "SELECT report FROM crew_review_ci WHERE claim_id = ?1 AND intent = ?2
+                   AND review_task IS NULL",
+                params![claim, json],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(prior) = prior else { return Ok(()) };
         // A temporary API outage must not erase the last observed head.
-        let prior: String = db.query_row(
-            "SELECT report FROM crew_review_ci WHERE claim_id = ?1",
-            [claim],
-            |row| row.get(0),
-        )?;
         let prior = serde_json::from_str::<Vec<Report>>(&prior).unwrap_or_default();
         for (report, previous) in reports.iter_mut().zip(prior) {
             if report.head.is_none() {

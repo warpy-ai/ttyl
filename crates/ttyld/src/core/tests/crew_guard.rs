@@ -432,7 +432,9 @@ async fn required_ci_keeps_the_source_claim_and_creates_one_review_task() {
 
     let test_dir = tempfile::tempdir().unwrap();
     let gh = test_dir.path().join("gh");
-    let state = test_dir.path().join("checks");
+    let state = |pr| test_dir.path().join(format!("checks-{pr}"));
+    let block = test_dir.path().join("block");
+    let polling = test_dir.path().join("polling");
     let head = "0000000000000000000000000000000000000042";
     std::fs::write(
         &gh,
@@ -442,13 +444,22 @@ case "$1/$2" in
   api/graphql) echo '{{"data":{{"repository":{{"pullRequest":{{"headRefOid":"{head}","baseRefName":"main","state":"OPEN","isDraft":false,"baseRef":{{"branchProtectionRule":null}}}}}}}}}}' ;;
   api/*) echo '[{{"type":"required_status_checks","parameters":{{"required_status_checks":[{{"context":"Linux"}},{{"context":"Windows"}}]}}}}]' ;;
   pr/checks)
-    test "$3" = 42 && test "$5" = example/app && test "$6" = --required || exit 99
-    cat '{}'
+    test "$5" = example/app && test "$6" = --required || exit 99
+    if test -f '{dir}/block'; then
+      touch '{dir}/polling'
+      while test -f '{dir}/block'; do sleep 0.01; done
+    fi
+    checks=$(cat "{dir}/checks-$3") || exit 99
+    printf '%s\n' "$checks"
+    case "$checks" in
+      *'"cancel"'*|*'"fail"'*) exit 1 ;;
+      *'"pending"'*) exit 8 ;;
+    esac
     ;;
   *) exit 99 ;;
 esac
 "#,
-            state.display(),
+            dir = test_dir.path().display(),
         ),
     )
     .unwrap();
@@ -491,11 +502,7 @@ esac
             )
             .unwrap()
     };
-    let poll = |offset, checks: &str| {
-        std::fs::write(&state, checks).unwrap();
-        f.core
-            .poll_review_ci(&claim, &intent, Some(&gh), at + offset)
-            .unwrap();
+    let stored_report = || {
         f.core
             .lock()
             .db
@@ -505,6 +512,13 @@ esac
                 |row| row.get::<_, String>(0),
             )
             .unwrap()
+    };
+    let poll = |offset, checks: &str| {
+        std::fs::write(state(42), checks).unwrap();
+        f.core
+            .poll_review_ci(&claim, &intent, Some(&gh), at + offset)
+            .unwrap();
+        stored_report()
     };
     let pending = r#"[{"name":"Linux","state":"IN_PROGRESS","bucket":"pending"}]"#;
     let partial = r#"[{"name":"Linux","state":"SUCCESS","bucket":"pass"}]"#;
@@ -529,13 +543,78 @@ esac
     assert!(events(&f, "guard_failed").is_empty());
     assert!(events(&f, "required_ci_failed").is_empty());
 
+    for (offset, bucket, check_state) in [
+        (90_000, "cancel", "CANCELLED"),
+        (120_000, "fail", "ACTION_REQUIRED"),
+    ] {
+        let checks = serde_json::json!([{"name":"Linux","state":check_state,"bucket":bucket}]);
+        let report = poll(offset, &checks.to_string());
+        assert!(report.contains(r#""status":"failed""#), "{report}");
+        assert_eq!(review_count(), 0);
+        assert!(events(&f, "required_ci_failed")
+            .iter()
+            .any(|event| event.contains(check_state)));
+    }
+
     assert!(f.core.crew_stage_hold(1, "review", true).unwrap());
-    std::fs::write(&state, green).unwrap();
+    std::fs::write(state(42), green).unwrap();
+    std::fs::write(state(43), pending).unwrap();
+    std::fs::write(&block, "").unwrap();
+    let corrected = "Review example/app#42 and example/app#43";
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            f.core
+                .poll_review_ci(&claim, &intent, Some(&gh), at + 150_000)
+                .unwrap()
+        });
+        let deadline = Instant::now() + std::time::Duration::from_secs(2);
+        while !polling.exists() && Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let started = polling.exists();
+        let reply = hand(&f, &eng.id, ec, &target, corrected, None);
+        std::fs::remove_file(&block).unwrap();
+        assert!(started, "the old poll did not reach GitHub");
+        reply.unwrap();
+    });
+    assert_eq!(review_count(), 0);
+    assert!(stored_report().is_empty());
+
+    let corrected_intent: String = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT intent FROM crew_review_ci WHERE claim_id = ?1",
+            [&claim],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_ne!(intent, corrected_intent);
+    f.core
+        .poll_review_ci(&claim, &intent, Some(&gh), at + 180_000)
+        .unwrap();
+    assert_eq!(review_count(), 0);
+    f.core
+        .poll_review_ci(&claim, &corrected_intent, Some(&gh), at + 180_000)
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_str(&stored_report()).unwrap();
+    assert_eq!(report[0]["number"], 42);
+    assert_eq!(report[0]["status"], "green");
+    assert_eq!(report[1]["number"], 43);
+    assert_eq!(report[1]["status"], "waiting for required CI");
+    assert_eq!(review_count(), 0);
+    assert_eq!(
+        source_state(),
+        ("implement".into(), "claimed".into(), "claimed".into())
+    );
+
+    std::fs::write(state(43), green).unwrap();
     std::thread::scope(|scope| {
         for _ in 0..2 {
             scope.spawn(|| {
                 f.core
-                    .poll_review_ci(&claim, &intent, Some(&gh), at + 90_000)
+                    .poll_review_ci(&claim, &corrected_intent, Some(&gh), at + 210_000)
                     .unwrap()
             });
         }
@@ -545,9 +624,16 @@ esac
         source_state(),
         ("implement".into(), "completed".into(), "completed".into())
     );
-    assert_eq!(queued(&f), ["Review example/app#42"]);
-    poll(120_000, green);
-    hand(&f, &eng.id, ec, "review", "Review example/app#42", None).unwrap();
+    assert_eq!(queued(&f), [corrected]);
+    f.core
+        .poll_review_ci(&claim, &corrected_intent, Some(&gh), at + 240_000)
+        .unwrap();
+    hand(&f, &eng.id, ec, "review", corrected, None).unwrap();
+    assert!(
+        hand(&f, &eng.id, ec, "review", "Review example/app#42", None)
+            .unwrap_err()
+            .contains("different review handoff")
+    );
     assert_eq!(review_count(), 1);
     let proof: (String, String) = f
         .core
