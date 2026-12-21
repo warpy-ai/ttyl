@@ -2014,6 +2014,8 @@ const ptBR: Record<string, string> = {
   "Say a mate's name, then what you need.": 'Diga o nome de um parça e o que você precisa.',
   'Composer': 'Escrita',
   'Send a message with': 'Enviar mensagem com',
+  'Interface sounds': 'Sons da interface',
+  'Steering plays soft clicks and tones.': 'Ao pilotar, tocam cliques e tons suaves.',
   'Enter': 'Enter',
   '{mod} Enter': '{mod} Enter',
   'Enter makes a new line. {key} sends to the background.': 'Enter quebra a linha. {key} envia em segundo plano.',
