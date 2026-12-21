@@ -260,7 +260,7 @@ test('? opens the keys sheet, its caps from the key table; Esc closes it and kee
   await key(el.querySelector('.project-home')!, { key: '?', code: 'Slash', shiftKey: true })
   const sheet = el.querySelector('.keys-sheet')!
   expect(document.activeElement).toBe(sheet)
-  expect([...sheet.querySelectorAll('.keys-group')].map((h) => h.textContent)).toEqual(['Everywhere', 'On the home', 'In a thread’s Crew drawer'])
+  expect([...sheet.querySelectorAll('.keys-group')].map((h) => h.textContent)).toEqual(['Everywhere', 'On the home', 'Steering', 'In a thread’s Crew drawer'])
   const rows = [...sheet.querySelectorAll('li')].map((li) => `${[...li.querySelectorAll('.keys-cap')].map((c) => c.textContent).join(' ')} ${li.querySelector('.keys-text')!.textContent}`)
   // D1: the home is ⌘P and the Captain stays on ⌘0.
   expect(rows).toEqual([
@@ -275,6 +275,14 @@ test('? opens the keys sheet, its caps from the key table; Esc closes it and kee
     '⏎ Open it · a thread in its panel, a run in its detail',
     'Esc Back from a run to its tab',
     '⌥ 1–3 A Board thread’s actions · in place of the tabs, on its row',
+    '⌘ ; Steer the mate · from its line; on the Captain’s, tab for the crew',
+    '↑ ↓ Next or previous ring · ↑ sets the ring you leave',
+    '← → Choose on the ring · typing filters the models',
+    '⏎ Set all three',
+    'Esc Leave, nothing changes',
+    '⇥ The Captain’s chat or the crew · on the Captain’s wheel',
+    '⇧ ← ⇧ → Move the range’s other end · crew mode',
+    'Space ⇧ Space Allow or drop a model · with Shift, its provider',
     '⌥ 1–4 Graph, Lanes, Stream, Feed',
     '⌘ P The same view on the home',
   ])

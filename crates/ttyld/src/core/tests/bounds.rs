@@ -1,13 +1,17 @@
 //! The crew's bounds and the clamp at a mate's next turn
 //! (docs/CREW-STEERING.md).
 
-use super::crew_queue::{free, team_on};
+use super::crew_queue::free;
+#[cfg(unix)]
+use super::crew_queue::team_on;
+#[cfg(unix)]
 use super::router::{answering, routed_fixture};
 use super::*;
 use crate::core::bounds::nearest_model;
+#[cfg(unix)]
+use ttyl_api::api::BoundsAnswer;
 use ttyl_api::api::{
-    AgentView, Bounds, BoundsAnswer, BoundsRules, ModelView, PutCrewBounds, RouterChatMessage,
-    RouterMessageKind,
+    AgentView, Bounds, BoundsRules, ModelView, PutCrewBounds, RouterChatMessage, RouterMessageKind,
 };
 
 pub(super) fn bounds(max_mode: PermissionMode, lo: &str, hi: &str, models: &[&str]) -> Bounds {

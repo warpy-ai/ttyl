@@ -3,7 +3,9 @@
 use super::bounds::{bounds, lines, put, settings, settle};
 use super::crew_queue::free;
 use super::*;
-use ttyl_api::api::{BudgetCap, RouterMessageKind, RouterSteer};
+use ttyl_api::api::RouterMessageKind;
+#[cfg(unix)]
+use ttyl_api::api::{BudgetCap, RouterSteer};
 
 /// Mate `id` takes `stage` of `run`.
 fn claim(f: &Fixture, id: &str, run: &str, stage: &str) {
