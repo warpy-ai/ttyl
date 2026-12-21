@@ -1,7 +1,7 @@
 /* Crew steering (docs/CREW-STEERING.md, canvas page Steering): an
    instrument in one ink. Hairlines, white only for what you touch, no accent.
    `ink` is the theme's text colour, the ground its window background. */
-.steer-layer, .steer-knob, .steer-mark, .bounds-bar, .bounds-card, .bounds-line, .steer-line {
+.steer-layer, .steer-knob, .steer-mark, .bounds-bar, .bounds-card, .bounds-line, .steer-line, .bounds-summary {
   --ink: var(--text);
   --ink2: color-mix(in srgb, var(--text) 64%, transparent);
   --ink3: color-mix(in srgb, var(--text) 40%, transparent);
@@ -9,7 +9,7 @@
   --ink5: color-mix(in srgb, var(--text) 10%, transparent);
   --ground: var(--window-bg);
 }
-:root.light :is(.steer-layer, .steer-knob, .steer-mark, .bounds-bar, .bounds-card, .bounds-line, .steer-line) {
+:root.light :is(.steer-layer, .steer-knob, .steer-mark, .bounds-bar, .bounds-card, .bounds-line, .steer-line, .bounds-summary) {
   --ink2: color-mix(in srgb, var(--text) 66%, transparent);
   --ink3: color-mix(in srgb, var(--text) 44%, transparent);
   --ink4: color-mix(in srgb, var(--text) 24%, transparent);
@@ -168,3 +168,6 @@
 .steer-note { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px; color: var(--text-dim); }
 .steer-note b { color: var(--text); font-weight: 600; }
 
+/* Settings › Workspaces: the bounds read-only, with the way to the Captain chat. */
+.bounds-summary { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.bounds-summary-line { display: inline-flex; align-items: center; gap: 10px; font: 400 11px var(--mono); color: var(--ink3); white-space: nowrap; }

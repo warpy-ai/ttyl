@@ -293,3 +293,38 @@ export function SteerNote({ text, time }: { text: string; time: string }) {
   )
 }
 
+/**
+ * The bounds read-only, for Settings › Workspaces: they are set in the
+ * Captain chat, which `onOpen` shows. None set says what that means.
+ */
+export function BoundsSummary({ bounds, onOpen }: { bounds: Bounds | null; onOpen(): void }) {
+  const agents = useAgents()
+  return (
+    <span className="bounds-summary">
+      {bounds ? (
+        <span className="bounds-summary-line">
+          <span>
+            ≤ <span className="bounds-ink">{modeShort(bounds)}</span>
+          </span>
+          <Cells cells={modeCells(bounds.max_mode)} />
+          <span className="bounds-ink">
+            {effortShort(bounds.effort_min)} → {effortShort(bounds.effort_max)}
+          </span>
+          <Cells cells={effortCells(bounds.effort_min, bounds.effort_max)} />
+          <span className="bounds-ink">
+            {providersOf(bounds.models, agents)
+              .filter((p) => p.allowed)
+              .map((p) => p.name)
+              .join(' ')}
+          </span>
+          <span>{t('{n} of {total} rules', { n: rulesOn(bounds.rules), total: RULES.length })}</span>
+        </span>
+      ) : (
+        <span className="dim">{t('None: the Captain changes no mate’s settings.')}</span>
+      )}
+      <button type="button" className="set-link" onClick={onOpen}>
+        {t('In the Captain chat')}
+      </button>
+    </span>
+  )
+}
