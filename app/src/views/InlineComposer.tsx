@@ -10,7 +10,7 @@ import { label } from '../lib/store.ts'
 import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { step, type Recall } from '../lib/history.ts'
 import { TYPE_EVENT, type TypeDetail } from '../lib/typing.ts'
-import { agentOf, agentView, loadAgents, routerAgents, useAgents } from '../lib/agents.ts'
+import { agentOf, agentView, loadAgents, routerAgentNotice, routerAgents, useAgents } from '../lib/agents.ts'
 import { ModelPick } from '../components/ModelPick.tsx'
 import { focusLine, knobFill, STEER_EVENT, SteerKnob, SteerWheel, useKnobState } from '../components/SteerWheel.tsx'
 import { OPEN_BOUNDS, patchOf, type Bounds, type Settings } from '../lib/steer.ts'
@@ -25,7 +25,7 @@ import { EDIT_EVENT, type EditDetail } from '../lib/queue.ts'
 import { micCancel, micDown, micUp, usePanelVoice } from '../lib/panelVoice.ts'
 import { SEND_WINDOW_MS } from '../lib/voice.ts'
 import { VoiceOrb } from '../components/VoiceOrb.tsx'
-import { CaptainArtifacts, addArtifacts, useCaptainReferences } from '../components/CaptainReferences.tsx'
+import { CaptainArtifacts, CaptainUrls, addArtifacts, useCaptainReferences } from '../components/CaptainReferences.tsx'
 import { sentArtifacts, type CaptainArtifact, type RouterChatLine } from '../lib/routerChat.ts'
 import './inline.css'
 
@@ -37,14 +37,17 @@ export const sendToMate = (bridge: Pick<Bridge, 'api'>, id: string, text: string
 export const pickModel = (p: RouterPick | null | undefined): string | null => {
   if (!p) return null
   if (p.agent === 'claude') return p.model ?? null
-  return p.model ? `${p.agent}/${p.model}` : p.agent
+  // Settings and ttyld keep a model qualified already (`codex/gpt-5.5`); only a bare id gets its agent.
+  if (!p.model || p.model === p.agent || p.model.startsWith(`${p.agent}/`)) return p.model ?? p.agent
+  return `${p.agent}/${p.model}`
 }
 
 /** The model a pick of `model` saves: null (Auto) clears the router's pick. */
 export const modelPick = (model: string | null): RouterPick | null => {
   if (!model) return null
   const a = agentOf(model)
-  return { agent: a.id, model: a.model }
+  // Qualified, as a mate's `model` names it; ttyld takes the bare id as well but stores this form.
+  return { agent: a.id, model: a.model ? model : null }
 }
 
 /**
@@ -366,6 +369,7 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
           setArtifacts((current) => current.filter((x) => x.id !== a.id || x.version !== a.version))
           field.current?.focus()
         }} />
+        {captain && <CaptainUrls text={text} />}
         <div className="slash-anchor">{slash.menu ?? references.menu}</div>
         <div className={`inline-line${hearing && !text ? ' hearing' : ''}`}>
           {hearing && (
@@ -577,7 +581,7 @@ export function useCaptainModel(bridge: Bridge) {
       (e) => (setError(String((e as Error).message ?? e)), false),
     )
   }
-  return { agents: routerAgents(agents), view, error, setOpen, save }
+  return { agents: routerAgents(agents), notice: routerAgentNotice(agents), view, error, setOpen, save }
 }
 
 /** The workspace's crew bounds, for the Captain's wheel: `set` is the PUT. */
@@ -595,7 +599,8 @@ function CaptainModel({ bridge, returnFocus, crew }: { bridge: Bridge; returnFoc
   const current: Settings = { mode: 'ask', effort: null, model: pickModel(c.view?.pick) }
   return (
     <span className="model-corner" title={c.error ?? undefined}>
-      <ModelPick defaultName={t('Fast model · Auto')} agents={c.agents} current={pickModel(c.view?.pick)} forNew={false} mate={null} onOpenChange={c.setOpen} onPick={(m) => void c.save(modelPick(m))} onSettings={() => {}} returnFocus={returnFocus} />
+      {c.error && <span className="inline-error" role="alert">{c.error}</span>}
+      <ModelPick defaultName={t('Fast model · Auto')} notice={c.notice} agents={c.agents} current={pickModel(c.view?.pick)} forNew={false} mate={null} onOpenChange={c.setOpen} onPick={(m) => void c.save(modelPick(m))} onSettings={() => {}} returnFocus={returnFocus} />
       {crew && <SteerKnob id={CAPTAIN} fill={crew.bounds ? 1 : 0} state={knob} open={!!wheel} label={t('Steer the Captain')} onOpen={(at, drag, start) => setWheel({ at, drag, crew: start })} />}
       {wheel && crew && (
         <SteerWheel

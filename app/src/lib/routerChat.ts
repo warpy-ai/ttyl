@@ -21,7 +21,7 @@ export type RouterChatAttachment = { path: string } & Partial<Omit<Attachment, '
   artifact_version?: number
   artifact_source?: string
 }
-export type CaptainArtifact = Pick<ArtifactView, 'id' | 'title' | 'name'> & { version: number }
+export type CaptainArtifact = Pick<ArtifactView, 'id' | 'title' | 'name'> & { version: number; publisher?: string }
 
 export function sentArtifacts(files: RouterChatAttachment[] = []): CaptainArtifact[] {
   return files.flatMap((f) =>

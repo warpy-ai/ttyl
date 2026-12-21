@@ -3444,8 +3444,8 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-strip-mates span { display: inline-flex; align-items: center; gap: 5px; }
 .crew-strip-mates .mate-tile { --size: 12px; --under: var(--card); }
 .crew-strip ol { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.crew-strip li { display: grid; grid-template-columns: 64px 190px 1fr 64px; align-items: center; gap: 14px; height: 28px; font: var(--t-small) var(--font); }
-.crew-strip-run { justify-self: start; padding: 0; border: 0; background: none; font: var(--t-code) var(--mono); font-weight: 500; color: var(--text); cursor: pointer; }
+.crew-strip li { display: grid; grid-template-columns: minmax(64px, 168px) 190px 1fr 64px; align-items: center; gap: 14px; height: 28px; font: var(--t-small) var(--font); }
+.crew-strip-run { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; font: var(--t-code) var(--mono); font-weight: 500; color: var(--text); cursor: pointer; }
 .crew-strip-run:hover { text-decoration: underline; }
 .crew-strip-where .ink { color: var(--text); }
 .crew-strip-where { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -3606,15 +3606,32 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-flow-key .line { background: var(--k); }
 .crew-flow-key .line.bounce { background: repeating-linear-gradient(90deg, var(--bounce) 0 4px, transparent 4px 7px); }
 .crew-flow-key.caps { gap: 6px 14px; font: var(--t-small) var(--font); }
-.crew-full-body.flow { grid-template-columns: minmax(0, 1fr) minmax(280px, 380px); grid-template-rows: minmax(0, 1fr) auto; background: radial-gradient(color-mix(in srgb, var(--text) 9%, transparent) 1px, transparent 1px) 0 0 / 16px 16px; }
+.crew-full-body.flow { background: radial-gradient(color-mix(in srgb, var(--text) 9%, transparent) 1px, transparent 1px) 0 0 / 16px 16px; }
+.crew-full-body.flow > .crew-full-side { background: var(--card); }
+/* The dividers: a 6px hit area with a 1px line, which lights on hover, drag and keyboard focus. */
+.crew-pane-sep { position: relative; z-index: 1; background: var(--card); touch-action: none; outline: none; }
+.crew-pane-sep::after { content: ''; position: absolute; background: var(--edge); transition: background 120ms var(--ease); }
+.crew-pane-sep.x { cursor: col-resize; }
+.crew-pane-sep.x::after { left: 2px; right: 3px; top: 0; bottom: 0; }
+.crew-pane-sep.y { cursor: row-resize; }
+.crew-pane-sep.y::after { top: 2px; bottom: 3px; left: 0; right: 0; }
+.crew-pane-sep:hover::after, .crew-pane-sep:active::after, .crew-pane-sep:focus-visible::after { background: var(--edge-strong); }
+.crew-pane-sep:focus-visible { box-shadow: inset 0 0 0 1px var(--edge-strong); }
+.crew-pane-bar { display: flex; align-items: center; justify-content: space-between; margin: -8px -8px 0 0; font: var(--t-tag) var(--font); text-transform: uppercase; letter-spacing: 0.06em; }
+.crew-pane-close { width: 22px; height: 22px; margin-left: auto; flex: none; }
+.crew-strip-mates + .crew-pane-close { margin-left: 0; }
+.crew-pane-openers { display: inline-flex; gap: 6px; margin-left: auto; }
+.crew-pane-open { flex: none; padding: 2px 8px; font: var(--t-small) var(--font); white-space: nowrap; }
+.crew-flow-key ~ .crew-pane-openers { margin-left: 0; }
+.crew-flow.fit { flex: 1 1 0; min-height: 0; overflow: auto; }
+.crew-flow-fit { position: relative; }
+.crew-flow-fit.scaled { overflow: clip; }
 /* H7: on the home the stage starts under a rule, 18 px below the tabs. */
 .home-body > .crew-full.bare > .crew-full-body.flow { margin-top: 18px; box-shadow: inset 0 1px 0 var(--edge); }
 .crew-full-body.flow .crew-full-main { padding: 12px 22px; gap: 10px; }
-.crew-full-body.flow > .crew-strip { grid-column: 1 / -1; margin: 0; padding: 10px 22px 6px; border-top: 1px solid var(--edge); }
-.crew-full-body.flow > .crew-strip ol { max-height: 112px; overflow-y: auto; padding-right: 8px; }
+.crew-full-body.flow > .crew-strip { display: flex; flex-direction: column; min-height: 0; overflow: hidden; margin: 0; padding: 8px 22px 6px; background: var(--card); }
+.crew-full-body.flow > .crew-strip ol { flex: 1; min-height: 0; overflow-y: auto; padding-right: 8px; }
 .crew-full-body.flow > .crew-strip li { flex: none; }
-.crew-full-body.flow.run > .crew-strip { grid-column: 1; }
-.crew-full-body.flow.run > .crew-full-side { grid-row: 1 / -1; grid-column: 2; }
 .crew-full-body.flow.run .crew-full-main { padding: 20px 24px; gap: 14px; }
 .crew-full-body.flow .crew-flow-head .crew-full-cap { margin: 0; }
 .crew-full-body.flow .crew-flow-key:not(.caps) { gap: 6px 14px; margin: 0; padding: 0; font: var(--t-small) var(--font); }
@@ -3698,7 +3715,17 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .crew-full-head .crew-full-split { margin-left: 0; }
 .crew-run-foot { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
 .crew-run-foot p { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--body); }
-@container (max-width: 720px) { .crew-full-body, .crew-full-body.crew-run-detail, .crew-full-body.flow { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } .crew-full-body.flow.run > .crew-full-side { grid-row: auto; grid-column: 1; } .crew-full-body.flow { overflow-y: auto; grid-auto-rows: max-content; } .crew-full-body.flow .crew-full-main, .crew-full-body.flow .crew-full-side { overflow: visible; } .crew-full-side { border-left: 0; border-top: 1px solid var(--edge); } }
+@container (min-width: 721px) {
+  .crew-full-body.flow { grid-template-columns: minmax(0, 1fr) 6px var(--side, 340px); grid-template-rows: minmax(0, 1fr) 6px var(--runs, 168px); }
+  .crew-full-body.flow.side-closed { grid-template-columns: minmax(0, 1fr); }
+  .crew-full-body.flow.runs-closed { grid-template-rows: minmax(0, 1fr); }
+  .crew-full-body.flow > .crew-full-main { grid-column: 1; grid-row: 1; }
+  .crew-full-body.flow > .crew-full-side { grid-column: 3; grid-row: 1; }
+  .crew-full-body.flow > .crew-strip { grid-column: 1 / -1; grid-row: 3; }
+  .crew-full-body.flow.run > .crew-strip { grid-column: 1; }
+  .crew-full-body.flow.run > .crew-full-side { grid-row: 1 / -1; grid-column: 3; }
+}
+@container (max-width: 720px) { .crew-full-body, .crew-full-body.crew-run-detail, .crew-full-body.flow { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } .crew-full-body.flow > .crew-pane-sep { display: none; } .crew-full-body.flow > .crew-strip { max-height: 220px; } .crew-flow.fit { flex: none; height: 520px; } .crew-full-body.flow { overflow-y: auto; grid-auto-rows: max-content; } .crew-full-body.flow .crew-full-main, .crew-full-body.flow .crew-full-side { overflow: visible; } .crew-full-side { border-left: 0; border-top: 1px solid var(--edge); } }
 /* The Map view (H8, #581, #785): the file's line with Raw file, Rescan and
    Edit map, the Captain's proposal, then a row per stage. */
 .crew-map { display: flex; flex-direction: column; font: var(--t-ui) var(--font); }

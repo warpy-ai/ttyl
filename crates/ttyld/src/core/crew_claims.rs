@@ -83,11 +83,14 @@ pub(super) fn held(db: &Connection, mate_id: &str) -> Option<(i64, String, Strin
     held_on(db, mate_id, None)
 }
 
-/// Whether `mate_id` holds a claim on a stage of the map. One from a direct
-/// handoff (#675) doesn't keep the mate from taking queued work.
+/// Whether `mate_id` holds a stage or a queued review handoff's source claim.
+/// Ordinary direct handoffs (#675) leave the mate free to take queued work.
 pub(super) fn holds_stage(db: &Connection, mate_id: &str) -> bool {
     db.query_row(
-        "SELECT 1 FROM crew_claims WHERE mate_id = ?1 AND state = 'claimed' AND stage <> ?2",
+        "SELECT 1 FROM crew_claims src WHERE mate_id = ?1 AND state = 'claimed'
+           AND (stage <> ?2 OR EXISTS (
+             SELECT 1 FROM crew_review_ci WHERE claim_id = src.id AND review_task IS NULL
+           ))",
         params![mate_id, DIRECT],
         |_| Ok(()),
     )
@@ -106,7 +109,7 @@ pub(super) fn held_on(
     db.query_row(
         "SELECT epoch, run, stage FROM crew_claims WHERE mate_id = ?1 AND state = 'claimed'
            AND (?2 IS NULL OR run = ?2)
-         ORDER BY claimed_at DESC, rowid DESC LIMIT 1",
+         ORDER BY (stage = 'direct'), claimed_at DESC, rowid DESC LIMIT 1",
         params![mate_id, run],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )
@@ -686,6 +689,13 @@ impl Core {
         for (id, ws, run, stage, role, mate, epoch, lease_until, renewed_at, session, claimed_at) in
             rows
         {
+            if super::crew_review_ci::waiting(&inner.db, &id) {
+                let _ = inner.db.execute(
+                    "UPDATE crew_claims SET lease_until = ?2 WHERE id = ?1",
+                    params![id, now + LEASE_MS],
+                );
+                continue;
+            }
             let live = inner.live.get(&mate).filter(|l| !l.closing);
             let is_live = live.is_some();
             // In a turn, or waiting on the owner (an ask, a merge card). A
@@ -833,6 +843,18 @@ impl Core {
             &format!("{stage} epoch {epoch}: {why}"),
         );
         if let Some((from_id, from_label, task, context, handed_at, task_id)) = task {
+            // Work whose pull request merged meanwhile is done, not rework.
+            if crew_tasks::is_review_task(stage, &task)
+                && crew_tasks::settled_pr(&inner.db, ws, &task, context.as_deref()).is_some()
+            {
+                if let Some(t) = &task_id {
+                    crew_tasks::ended(&inner.db, ws, t, "completed", "its pull request is settled");
+                }
+                if let Some(l) = inner.live.get(mate) {
+                    l.claim_lost(Some(epoch));
+                }
+                return;
+            }
             if let Some(t) = &task_id {
                 crew_tasks::set_state(&inner.db, t, "ready");
             }
@@ -1084,6 +1106,9 @@ impl Core {
             .unwrap_or(0);
         let mut maps: std::collections::HashMap<u32, crew::CrewMap> = Default::default();
         for (id, ws, run, stage, mate, task, claimed_at, renewed_at) in rows {
+            if super::crew_review_ci::waiting(&inner.db, &id) {
+                continue;
+            }
             let map = maps
                 .entry(ws)
                 .or_insert_with(|| super::factory::crew_map(&inner.db, &inner.data_dir, ws).map);

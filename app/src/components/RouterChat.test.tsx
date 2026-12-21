@@ -19,14 +19,14 @@ isolate()
 const tick = () => act(async () => void (await new Promise((r) => setTimeout(r, 10))))
 
 type Listener = (ev: unknown) => void
-async function mount(bridge: Shell, mates: unknown[] = []) {
+async function mount(bridge: Shell, mates: unknown[] = [], onPeek?: (id: string) => void) {
   const b = bridge as unknown as { onEvent?: (cb: Listener) => () => void }
   b.onEvent ??= () => () => {}
   const { RouterPanel } = await import('./RouterChat.tsx')
   const el = document.createElement('div')
   document.body.appendChild(el)
   const root = createRoot(el)
-  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, name: 'ttyl', mates } as never)))
+  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, name: 'ttyl', mates, onPeek } as never)))
   await tick()
   return { el, done: () => act(async () => (root.unmount(), el.remove())) }
 }
@@ -46,6 +46,36 @@ const enter = (el: HTMLElement) => {
 }
 
 const texts = (el: HTMLElement) => [...el.querySelectorAll('.router-line .router-text')].map((p) => p.textContent)
+
+test("Captain replies open workspace mates, the newest matching artifact and exact HTTPS links", async () => {
+  const opened: unknown[] = []
+  const artifact = { id: 'a1', mate_id: 'c_1', workspace_id: 2, title: 'Plan', kind: 'doc', name: 'plan.md', latest: 3, updated_at: 4 }
+  const table = { ...artifact, id: 'table', kind: 'table', name: 'sales.csv' }
+  const diagram = { ...artifact, id: 'diagram', kind: 'diagram', name: 'flow.mmd' }
+  const pdf = { ...artifact, id: 'pdf', kind: 'code', name: 'Launch plan (draft).pdf' }
+  const url = 'https://example.com/doc?tab=risks%20only#ready'
+  const text = `Ask #34 or #35 about plan.md, SALES.CSV, flow.mmd, and Launch plan (draft).pdf. Missing: missing.md, missing.csv, sales.csv.bak, plan.md.bak. See “${url}” or ‘${url}’.`
+  const bridge = {
+    api: async (_method: string, path: string) => path === '/v1/artifacts?workspace=2'
+      ? [artifact, { ...artifact, id: 'a2', latest: 8, updated_at: 3 }, { ...artifact, id: 'outside', workspace_id: 3, updated_at: 9 }, table, diagram, pdf]
+      : { workspace: 2, messages: [{ id: 'reply', role: 'router', text, tasks: [], created_at: 1 }] },
+    openUrl: async (target: string) => void opened.push(target),
+    openArtifact: async (mate: string, ref: { id: string; version: number }) => void opened.push([mate, ref.id, ref.version]),
+  } as unknown as Shell
+  const { el, done } = await mount(bridge, [
+    { id: 'c_1', number: 34, name: 'implement', workspace: 2, status: 'idle' },
+    { id: 'c_2', number: 35, name: 'elsewhere', workspace: 3, status: 'idle' },
+  ], (id) => void opened.push(id))
+  const reply = el.querySelector('.router-line.router .router-text')!
+  const targets = [...reply.querySelectorAll<HTMLElement>('button, a')]
+  expect(reply.textContent).toBe(text)
+  expect(targets.map((target) => target.textContent)).toEqual(['#34', 'plan.md', 'SALES.CSV', 'flow.mmd', 'Launch plan (draft).pdf', url, url])
+  expect([...reply.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual([url, url])
+  expect(reply.querySelector(':scope > code')?.textContent).toBe('missing.md')
+  for (const target of targets) await act(async () => target.click())
+  expect(opened).toEqual(['c_1', ['c_1', 'a1', 3], ['c_1', 'table', 3], ['c_1', 'diagram', 3], ['c_1', 'pdf', 3], url, url])
+  await done()
+})
 
 test('says a line: shows it at once, then the router answer', async () => {
   let answer!: (v: unknown) => void
@@ -374,20 +404,28 @@ test('a fanout the CLI settled shows as moved on', async () => {
   await done()
 })
 
-test('the corner carries the router model picker: Auto until you pick, a pick saves to /v1/router', async () => {
+test('the Captain model corner shows the current pick and explains unavailable installed agents', async () => {
   const calls: [string, string, unknown][] = []
   const bridge = {
     api: (m: string, p: string, body?: unknown) => {
       calls.push([m, p, body])
       if (p === '/v1/router') return Promise.resolve({ pick: { agent: 'claude', model: 'haiku' }, auto: null, answer_ms: {}, ask: false })
-      if (p === '/v1/agents') return Promise.resolve([])
+      if (p === '/v1/agents') return Promise.resolve([
+        { id: 'claude', label: 'Claude Code', installed: true, router: true, models: [{ id: 'haiku', label: 'haiku' }] },
+        { id: 'antigravity', label: 'Antigravity', installed: true, router: false, models: [{ id: 'antigravity', label: 'Antigravity' }] },
+      ])
       return Promise.resolve({ workspace: 2, messages: [] })
     },
   } as unknown as Shell
   const { el, done } = await mount(bridge)
   // In the panel's bottom-right corner, where a box keeps its mate's model; not in the line.
   expect(el.querySelector('.inline-composer .model-corner')).toBeNull()
-  expect(el.querySelector('.router-main > .box-meta .model-corner .mp-chip')!.textContent).toContain('haiku')
+  const chip = el.querySelector<HTMLButtonElement>('.router-main > .box-meta .model-corner .mp-chip')!
+  expect(chip.textContent).toContain('haiku')
+  await act(async () => chip.click())
+  const picker = el.querySelector('.model-corner .mp-panel')!
+  expect(picker.textContent).toContain('The Captain needs quick calls. Antigravity can run mates only.')
+  expect(picker.querySelector('[data-id="antigravity"]')).toBeNull()
   await done()
 })
 

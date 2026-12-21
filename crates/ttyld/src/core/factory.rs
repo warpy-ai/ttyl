@@ -632,6 +632,7 @@ enum Receiver {
 
 /// A handoff on its way to its receiver: who sent it, from which project,
 /// in which run, and what.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub(super) struct Handing {
     pub from: String,
     pub from_label: String,
@@ -848,6 +849,11 @@ impl Core {
                 )));
             }
         }
+        if let Some(result) =
+            self.submit_review_ci(from, conn, to, task, context, needs, epoch, cwd)
+        {
+            return Some(result.map(Some));
+        }
         // A stage of the crew map goes to its queue or a free mate of its
         // role; a role with no mate at all starts one as a name would.
         let (stage, to, fallback) = {
@@ -1008,6 +1014,15 @@ impl Core {
             crew_tasks::Outcome::Done,
             "handed off",
         );
+        self.note_handoff_from(inner, h, what)
+    }
+
+    pub(super) fn note_handoff_from(
+        &self,
+        inner: &mut Inner,
+        h: &Handing,
+        what: &str,
+    ) -> Result<()> {
         // Handing off answers what the sender was working on.
         mark_answered(inner, &h.from, None, h.at)?;
         let mut note = insert_message(
@@ -1345,20 +1360,35 @@ impl Core {
         let mut stmt = inner
             .db
             .prepare(
-                "SELECT id, run, task FROM crew_claims
+                "SELECT id, run, task, context, workspace FROM crew_claims
              WHERE mate_id = ?1 AND state = 'claimed' AND stage = 'review'
              ORDER BY claimed_at DESC, rowid DESC",
             )
             .ok()?;
         let mut rows = stmt
             .query_map([mate_id], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get::<_, String>(2)?))
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get(4)?,
+                ))
             })
             .ok()?
             .flatten();
-        rows.find_map(|(id, run, task)| {
-            super::crew_tasks::settled_task("review", &task, repo, number, &closes)
-                .then_some((id, run))
+        rows.find_map(|(id, run, task, context, workspace)| {
+            let bare_ok = !super::crew_tasks::number_collides(&inner.db, workspace, repo, number);
+            super::crew_tasks::settled_task_in(
+                "review",
+                &task,
+                context.as_deref(),
+                bare_ok,
+                repo,
+                number,
+                &closes,
+            )
+            .then_some((id, run))
         })
     }
 

@@ -1088,9 +1088,10 @@ async fn an_outgoing_review_ignores_a_source_claim_that_ended_before_it() {
     let mate = &t.rev1.id;
     db.execute_batch(&format!(
         "INSERT INTO crew_tasks (id, workspace, run, stage, role, state, from_id, from_label,
-                                 task, handed_at, created_at)
-         VALUES ('ta', 1, 'run-r', 'implement', 'eng', 'ready', 'pm', 'pm', 'Implement slice', 50, 50),
-                ('tb', 1, 'run-r', 'review', 'review', 'ready', '{mate}', 'r', 'Review o/r#7 at aaa', 300, 300);
+                                 task, handed_at, created_at, context)
+         VALUES ('ta', 1, 'run-r', 'implement', 'eng', 'ready', 'pm', 'pm', 'Implement slice', 50, 50, NULL),
+                ('tb', 1, 'run-r', 'review', 'review', 'ready', '{mate}', 'r', 'Review #7 at aaa', 300, 300,
+                 'https://github.com/o/r/pull/7');
          INSERT INTO crew_queue (id, workspace, stage, role, run, from_id, from_label, task,
                                  priority, prefer_until, enqueued_at, handed_at, task_id)
          VALUES ('qa', 1, 'implement', 'eng', 'run-r', 'pm', 'pm', 'Implement slice', 0, 0, 250, 50, 'ta');
@@ -1122,6 +1123,261 @@ async fn an_outgoing_review_ignores_a_source_claim_that_ended_before_it() {
         [],
     )
     .unwrap();
+    crate::core::crew_tasks::drop_for_pr(db, 1, "other/repo", 7, &[], true);
+    assert_eq!(
+        live(db),
+        1,
+        "same-numbered PR in another repo leaves the slice live"
+    );
     crate::core::crew_tasks::drop_for_pr(db, 1, "o/r", 7, &[], true);
     assert_eq!(live(db), 0, "held slice settles");
+}
+
+fn claims_of(t: &Team, state: &str) -> Vec<String> {
+    let inner = t.f.core.lock();
+    let mut stmt = inner
+        .db
+        .prepare("SELECT task FROM crew_claims WHERE state = ?1 ORDER BY rowid")
+        .unwrap();
+    stmt.query_map([state], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+/// A review whose pull request merged while its claim sat idle stays done:
+/// idle expiries and restarts (tick gaps) never put it back as rework, an
+/// unrelated review stays live, and the two reviewers hold distinct PRs.
+#[tokio::test]
+async fn a_settled_review_stays_terminal_through_idle_expiry_and_restarts() {
+    let t = team();
+    handoff_needs(&t, "review", "Review o/r#1020 at aaa", &[]).unwrap();
+    handoff_needs(&t, "review", "Review o/r#1031 at bbb", &[]).unwrap();
+    t.f.core.drain_queues();
+    // Two existing reviewers claim distinct queued PRs.
+    let mut held = claims_of(&t, "claimed");
+    held.sort();
+    assert_eq!(held, ["Review o/r#1020 at aaa", "Review o/r#1031 at bbb"]);
+    let who: i64 =
+        t.f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT COUNT(DISTINCT mate_id) FROM crew_claims WHERE state = 'claimed'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+    assert_eq!(who, 2);
+    super::crew_queue::free(&t.f, &t.rev1.id, t.c1);
+    super::crew_queue::free(&t.f, &t.rev2.id, t.c2);
+
+    // #1020 merges, but nobody calls `complete`; the claim goes idle.
+    t.f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO merges (id, mate_id, run, repo, number, summary, state, created_at)
+             VALUES ('m1', ?1, NULL, 'o/r', 1020, 's', 'merged', 0)",
+            [&t.rev1.id],
+        )
+        .unwrap();
+    let t0 = now_ms();
+    let grace = crate::core::crew_claims::IDLE_GRACE_MS;
+    // Idle sweeps, a restart gap between, then sweeps again.
+    for start in [t0, t0 + grace + 30 * 60_000] {
+        let mut at = start;
+        while at <= start + grace + 2 * 60_000 {
+            t.f.core.tick_claims(at);
+            at += 60_000;
+        }
+    }
+    t.f.core.drain_queues();
+
+    assert_eq!(state(&t, "Review o/r#1020 at aaa").0, "completed");
+    let queue: Vec<String> = queue_tasks(&t).into_iter().map(|(t, _)| t).collect();
+    assert!(
+        !queue.iter().any(|q| q.contains("#1020")),
+        "settled work is not rework: {queue:?}"
+    );
+    assert!(!claims_of(&t, "claimed").iter().any(|c| c.contains("#1020")));
+    // The unrelated review is still live (queued or claimed), not completed.
+    assert_ne!(state(&t, "Review o/r#1031 at bbb").0, "completed");
+}
+
+/// A bare `#42` is its own workspace's pull request: a merged `a/one#42`
+/// from another workspace neither completes the queued or claimed review nor
+/// lets idle expiry treat it as settled. The same merge from this workspace
+/// does settle it.
+#[tokio::test]
+async fn a_merge_in_another_workspace_settles_nothing_here() {
+    let t = team();
+    let other = named(&t.f.core, "other", None);
+    {
+        let inner = t.f.core.lock();
+        inner
+            .db
+            .execute(
+                "UPDATE mates SET workspace = 2, session_id = NULL WHERE id = ?1",
+                [&other.id],
+            )
+            .unwrap();
+        inner
+            .db
+            .execute(
+                "INSERT INTO merges (id, mate_id, run, repo, number, summary, state, created_at)
+                 VALUES ('mx', ?1, NULL, 'a/one', 42, 's', 'merged', 0)",
+                [&other.id],
+            )
+            .unwrap();
+    }
+    handoff_needs(&t, "review", "Review #42 at aaa", &[]).unwrap();
+    t.f.core.drain_queues();
+    assert_eq!(claims_of(&t, "claimed"), ["Review #42 at aaa"]);
+
+    // Tick, then idle expiry past the grace: the claim is lost as rework
+    // (back in the queue), never completed as settled.
+    let t0 = now_ms();
+    let grace = crate::core::crew_claims::IDLE_GRACE_MS;
+    let mut at = t0;
+    while at <= t0 + grace + 2 * 60_000 {
+        t.f.core.tick_claims(at);
+        at += 60_000;
+    }
+    assert_ne!(state(&t, "Review #42 at aaa").0, "completed");
+    let queue: Vec<String> = queue_tasks(&t).into_iter().map(|(t, _)| t).collect();
+    assert!(
+        queue.iter().any(|q| q.contains("#42")) || !claims_of(&t, "claimed").is_empty(),
+        "still live: {queue:?}"
+    );
+
+    // The same number merged from this workspace does settle it.
+    t.f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO merges (id, mate_id, run, repo, number, summary, state, created_at)
+             VALUES ('my', ?1, NULL, 'b/two', 42, 's', 'merged', 0)",
+            [&t.rev1.id],
+        )
+        .unwrap();
+    let inner = t.f.core.lock();
+    assert_eq!(
+        crate::core::crew_tasks::settled_pr(&inner.db, 1, "Review #42 at aaa", None),
+        Some(("b/two".to_string(), 42))
+    );
+    assert_eq!(
+        crate::core::crew_tasks::settled_pr(&inner.db, 2, "Review #42 at aaa", None),
+        Some(("a/one".to_string(), 42))
+    );
+}
+
+fn handoff_ctx(t: &Team, to: &str, task: &str, context: &str, needs: &[&str]) -> String {
+    match t.f.core.channel_frame(
+        &t.pm.id,
+        t.pc,
+        ChannelFrame::Handoff {
+            req: 9,
+            to: to.into(),
+            task: task.into(),
+            context: Some(context.into()),
+            needs: needs.iter().map(|n| n.to_string()).collect(),
+            epoch: None,
+            cwd: None,
+        },
+    ) {
+        Some(DaemonFrame::Answer { text, .. }) => text,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// One workspace, two repositories, both with a #42. A task that says `#42`
+/// and carries `b/two`'s URL in its context is about `b/two#42` only: the
+/// merge of `a/one#42` leaves it queued, claimed and its dependent blocked;
+/// the merge of `b/two#42` settles it. A bare `#42` with no context is
+/// ambiguous and stays live for both.
+#[tokio::test]
+async fn context_qualifies_a_bare_ref_when_two_repos_share_a_number() {
+    let t = team();
+    {
+        let inner = t.f.core.lock();
+        for (id, repo) in [("ma", "a/one"), ("mb", "b/two")] {
+            inner
+                .db
+                .execute(
+                    "INSERT INTO merges (id, mate_id, run, repo, number, summary, state, created_at)
+                     VALUES (?1, ?2, NULL, ?3, 42, 's', 'merged', 0)",
+                    rusqlite::params![id, t.rev1.id, repo],
+                )
+                .unwrap();
+        }
+    }
+    let url = "https://github.com/b/two/pull/42";
+    // Both reviewers busy: the first task queues; a dependent waits on it.
+    for id in [&t.rev1.id, &t.rev2.id] {
+        t.f.core.send(to(&[id], "busy")).unwrap();
+    }
+    handoff_ctx(&t, "review", "Review #42 at aaa", url, &[]);
+    let first = task_id(&t, "Review #42 at aaa");
+    handoff_ctx(&t, "review", "Review #42 at bbb", url, &[&first]);
+
+    {
+        let db = &t.f.core.lock().db;
+        let gone = |db: &rusqlite::Connection| -> Vec<String> {
+            let mut s = db
+                .prepare("SELECT task FROM crew_queue ORDER BY task")
+                .unwrap();
+            s.query_map([], |r| r.get(0)).unwrap().flatten().collect()
+        };
+        crate::core::crew_tasks::drop_for_pr(db, 1, "a/one", 42, &[], true);
+        let left = gone(db);
+        let st = |task: &str| -> String {
+            db.query_row(
+                "SELECT state FROM crew_tasks WHERE task = ?1",
+                [task],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        assert_ne!(st("Review #42 at aaa"), "completed");
+        assert_eq!(st("Review #42 at bbb"), "waiting");
+        assert!(left.contains(&"Review #42 at aaa".to_string()), "{left:?}");
+        crate::core::crew_tasks::drop_for_pr(db, 1, "b/two", 42, &[], true);
+        let left = gone(db);
+        assert!(!left.contains(&"Review #42 at aaa".to_string()), "{left:?}");
+        assert_eq!(st("Review #42 at aaa"), "completed");
+        // The bare, context-free ref is ambiguous: neither merge takes it.
+        db.execute(
+            "INSERT INTO crew_queue (id, workspace, stage, role, run, from_id, from_label,
+                                     task, context, priority, prefer_until, enqueued_at, handed_at)
+             SELECT 'qc', workspace, stage, role, run, from_id, from_label,
+                    'Review #42 at ccc', NULL, priority, 0, enqueued_at, handed_at
+             FROM crew_queue LIMIT 1",
+            [],
+        )
+        .unwrap();
+        let _ = left;
+        for repo in ["a/one", "b/two"] {
+            crate::core::crew_tasks::drop_for_pr(db, 1, repo, 42, &[], true);
+        }
+        let left = gone(db);
+        assert!(left.contains(&"Review #42 at ccc".to_string()), "{left:?}");
+        assert_eq!(
+            crate::core::crew_tasks::settled_pr(db, 1, "Review #42 at ccc", None),
+            None
+        );
+        assert_eq!(
+            crate::core::crew_tasks::settled_pr(db, 1, "Review #42 at aaa", Some(url)),
+            Some(("b/two".to_string(), 42))
+        );
+        assert_eq!(
+            crate::core::crew_tasks::settled_pr(
+                db,
+                1,
+                "Review #42 at aaa",
+                Some("https://github.com/a/one/pull/42")
+            ),
+            Some(("a/one".to_string(), 42))
+        );
+    }
 }

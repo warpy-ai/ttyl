@@ -41,6 +41,7 @@ pub(super) const NEEDS: i64 = 1;
 pub(super) const NEW: i64 = 0;
 
 /// A handoff aimed at a stage of the crew map.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub(super) struct StageTarget {
     pub stage: String,
     pub role: String,
@@ -58,7 +59,12 @@ pub(super) enum Routed {
     Blocked(String, String),
 }
 
-fn has_role(db: &rusqlite::Connection, live: Option<&Live>, mate_id: &str, role: &str) -> bool {
+pub(super) fn has_role(
+    db: &rusqlite::Connection,
+    live: Option<&Live>,
+    mate_id: &str,
+    role: &str,
+) -> bool {
     if let Some(l) = live {
         return serves(l.rec.name.as_deref(), &l.rec.profile, role);
     }
@@ -150,7 +156,7 @@ pub(super) fn role_mates<'a>(inner: &'a Inner, n: u32, role: &str) -> Vec<&'a Li
 
 /// Rework when `run` already went to a mate of `role`; then that mate is who
 /// the run prefers. Otherwise new work.
-fn classify(inner: &Inner, run: &str, role: &str) -> (i64, Option<String>) {
+pub(super) fn classify(inner: &Inner, run: &str, role: &str) -> (i64, Option<String>) {
     let Ok(mut stmt) = inner
         .db
         .prepare("SELECT to_id FROM handoffs WHERE run = ?1 ORDER BY created_at DESC")
@@ -527,7 +533,12 @@ impl Core {
                 continue;
             }
             let mates = role_mates(&inner, n, &role);
-            if mates.is_empty() || mates.iter().any(|l| has_free_lane(&inner, &l.rec.id)) {
+            // CI-gated handoffs enter the stage queue after verification,
+            // even when a reviewer hasn't been started yet.
+            if mates.is_empty() && !crew_review_ci::has_ready_review(&inner.db, n, &stage) {
+                continue;
+            }
+            if mates.iter().any(|l| has_free_lane(&inner, &l.rec.id)) {
                 continue;
             }
             let wait = now - oldest;
@@ -828,6 +839,16 @@ impl Core {
         st: &StageTarget,
         cwd: Option<&str>,
     ) -> Result<(), String> {
+        self.check_edge_guards(from, st, cwd, false)
+    }
+
+    pub(super) fn check_edge_guards(
+        &self,
+        from: &str,
+        st: &StageTarget,
+        cwd: Option<&str>,
+        required_ci: bool,
+    ) -> Result<(), String> {
         let guards = {
             let inner = self.lock();
             let n = inner
@@ -837,8 +858,10 @@ impl Core {
             let map = factory::crew_map(&inner.db, &inner.data_dir, n).map;
             let held = crew_claims::held_on(&inner.db, from, None);
             let stages: Vec<&crew::Stage> = match &held {
-                Some((_, _, s)) => map.stage(s).into_iter().collect(),
-                None => map
+                Some((_, _, s)) if !required_ci || s != crew_claims::DIRECT => {
+                    map.stage(s).into_iter().collect()
+                }
+                _ => map
                     .stages
                     .iter()
                     .filter(|s| has_role(&inner.db, inner.live.get(from), from, &s.role))
@@ -860,6 +883,9 @@ impl Core {
                         guards.push(g);
                     }
                 }
+            }
+            if required_ci {
+                guards.retain(|guard| *guard != crew_guard::Guard::CiGreen);
             }
             if guards.is_empty() {
                 return Ok(());
@@ -1034,17 +1060,38 @@ impl Core {
                 .into_iter()
                 .map(|l| {
                     let busy = l.derived.status != Status::Waiting;
-                    let run = inner
-                        .db
-                        .query_row(
-                            "SELECT run FROM crew_claims WHERE workspace = ?1 AND mate_id = ?2
-                             AND stage = ?3 AND state = 'claimed'
-                             ORDER BY claimed_at DESC, rowid DESC LIMIT 1",
-                            params![n, l.rec.id, s.name],
-                            |r| r.get(0),
-                        )
-                        .optional()
-                        .ok()
+                    // The run it holds now (this stage's claim first, a direct
+                    // one last), not the last thing handed to it: that can be
+                    // a task that already ended.
+                    let run = busy
+                        .then(|| {
+                            let held: Option<String> = inner
+                                .db
+                                .query_row(
+                                    "SELECT run FROM crew_claims
+                                     WHERE mate_id = ?1 AND workspace = ?2 AND state = 'claimed'
+                                     ORDER BY (stage = ?3) DESC, (stage = 'direct'),
+                                              claimed_at DESC, rowid DESC LIMIT 1",
+                                    params![l.rec.id, n, s.name],
+                                    |r| r.get(0),
+                                )
+                                .optional()
+                                .ok()
+                                .flatten();
+                            held.or_else(|| {
+                                inner
+                                    .db
+                                    .query_row(
+                                        "SELECT run FROM handoffs WHERE to_id = ?1
+                                         ORDER BY created_at DESC LIMIT 1",
+                                        [&l.rec.id],
+                                        |r| r.get(0),
+                                    )
+                                    .optional()
+                                    .ok()
+                                    .flatten()
+                            })
+                        })
                         .flatten();
                     CrewStageMate {
                         mate_id: l.rec.id.clone(),

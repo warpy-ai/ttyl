@@ -109,10 +109,13 @@ export function ModelPick({
   onSettings,
   returnFocus,
   defaultName,
+  notice,
   chip,
 }: {
   /** What the no-model row is called: the router's is Auto. */
   defaultName?: string
+  /** Explains why some installed agents are unavailable to this picker. */
+  notice?: string
   /** The chip's own face in place of the dot and the name (the Project home's, H1). */
   chip?: ReactNode
   /** What ttyld lists: every agent, whether this Mac has it, and its models. */
@@ -290,6 +293,7 @@ export function ModelPick({
               </span>
             )}
           </div>
+          {notice && <span className="mp-empty">{notice}</span>}
           {/* Every row always drawn, so the card keeps one height while the picker is open:
               through a search that finds nothing, and when ttyld's agents arrive and the
               effort row would come or go. */}

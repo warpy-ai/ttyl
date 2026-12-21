@@ -261,6 +261,25 @@ test('owner HTTPS links open the exact target with prose punctuation outside', a
   await done()
 })
 
+test('Captain previews distinct draft URLs and sends the original text', async () => {
+  const posts: unknown[] = []
+  const { bridge } = make({ api: async (method: string, path: string, body?: unknown) => {
+    if (method === 'POST' && path.endsWith('/router/chat')) posts.push(body)
+    return path.endsWith('/router/chat') ? { workspace: 2, messages: [] } : { pick: null }
+  } })
+  const { el, done } = await mount(bridge)
+  const url = 'https://example.com/Guide_(draft)?q=risks%20only#ready'
+  const text = `Read (${url}). Then ${url} and http://localhost:3000/docs.`
+  const textarea = el.querySelector('textarea')!
+  await act(async () => void propsOf(textarea).onChange!({ target: { value: text, selectionStart: text.length } }))
+  const previews = [...el.querySelectorAll('.captain-url')]
+  expect(previews.map((preview) => preview.getAttribute('title'))).toEqual([url, 'http://localhost:3000/docs'])
+  await act(async () => void enter(el))
+  expect(posts).toEqual([{ text }])
+  expect(el.querySelector('.captain-url')).toBeNull()
+  await done()
+})
+
 test('slash: commands that need a mate are left out of the router menu and refused if typed', async () => {
   const { registerSource } = await import('../lib/commands.ts')
   const off = registerSource('router-test', () => [{ name: 'ping', description: 'Says pong', source: 'router-test', run: () => ({ note: 'pong' }) }])

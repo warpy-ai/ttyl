@@ -2004,7 +2004,7 @@ const NROW = 160 / 3
  * right. It is wide wherever H7's layout fits with every card's text whole
  * (`fit`), else narrow.
  */
-export function layoutFlow(mates: CrewMate[], lanes: CrewLane[], width: number, opts: { moves?: boolean; fit?: FlowFit } = {}): FlowLayout {
+export function layoutFlow(mates: CrewMate[], lanes: CrewLane[], width: number, opts: { moves?: boolean; fit?: FlowFit; compact?: boolean } = {}): FlowLayout {
   const w = Math.max(280, Math.floor(width))
   const fit = opts.fit ?? (() => 0)
   const done = lanes.some((l) => l.to === END)
@@ -2058,20 +2058,23 @@ export function layoutFlow(mates: CrewMate[], lanes: CrewLane[], width: number, 
   const capW = Math.min(210, Math.max(140, nodeW, fit(CAPTAIN, true)))
   const right = back.length ? 34 + 12 * (back.length - 1) : 24
   const mateX = w - right - nodeW
-  // Rows 70 px apart from 11 px down, with room for the handoffs pill under the middle mate.
+  // In a short pane, close up the rows before shrinking the graph below its readable scale.
+  const cardH = opts.compact ? 36 : 46
+  const row = opts.compact ? 42 : 70
+  const moveGap = opts.compact ? 28 : 36
   const split = opts.moves && mates.length > 1 ? Math.ceil(mates.length / 2) - 1 : -1
   const span = (side.length - 1) * STEP
   const capH = Math.max(112, span + 44)
-  const rows = mates.map((_, i) => 11 + i * 70 + (split >= 0 && i > split ? 36 : 0))
-  const block = mates.length ? rows[rows.length - 1]! + 46 : 0
-  const height = Math.max(block + 13, capH + 24, span + 2 * (46 + 44))
+  const rows = mates.map((_, i) => 11 + i * row + (split >= 0 && i > split ? moveGap : 0))
+  const block = mates.length ? rows[rows.length - 1]! + cardH : 0
+  const height = Math.max(block + 13, capH + 24, span + 2 * (cardH + 44))
   const capY = Math.round((mates.length ? (11 + block) / 2 : height / 2) - capH / 2)
   const top = capY + (capH - span) / 2 + 2
   const ys0 = side.map((_, i) => top + i * STEP)
   const yAt = new Map<string, number>()
   mates.forEach((m, i) => yAt.set(m.id, rows[i]!))
   // How many lanes turn up and down into the mates: their turns need room left of the column.
-  const centre = (id: string) => (yAt.get(id) ?? 0) + 23
+  const centre = (id: string) => (yAt.get(id) ?? 0) + cardH / 2
   const ups = side.filter((l, i) => index.has(other(l)) && centre(other(l)) < ys0[i]! - 0.5).length
   const downs = side.filter((l, i) => index.has(other(l)) && centre(other(l)) > ys0[i]! + 0.5).length
   const turns = Math.max(1, ups, downs)
@@ -2086,10 +2089,10 @@ export function layoutFlow(mates: CrewMate[], lanes: CrewLane[], width: number, 
     const gapR = Math.min(want, Math.max(least, room - 70))
     const step = Math.max(4, Math.min(10, (gapR - 10 - 40) / Math.max(1, turns - 1)))
     const midX = mateX - gapR - midW
-    mates.forEach((m, i) => add({ id: m.id, kind: 'mate', x: mateX, y: rows[i]!, w: nodeW, h: 46 }))
+    mates.forEach((m, i) => add({ id: m.id, kind: 'mate', x: mateX, y: rows[i]!, w: nodeW, h: cardH }))
     add({ id: CAPTAIN, kind: 'captain', x: 0, y: capY, w: capW, h: capH })
-    add({ id: YOU, kind: 'you', x: midX, y: (rows[0] ?? 11) + 6, w: midW, h: 46 })
-    if (done) add({ id: END, kind: 'done', x: midX, y: (rows[rows.length - 1] ?? height - 59) + 2, w: midW, h: 46 })
+    add({ id: YOU, kind: 'you', x: midX, y: (rows[0] ?? 11) + 6, w: midW, h: cardH })
+    if (done) add({ id: END, kind: 'done', x: midX, y: (rows[rows.length - 1] ?? height - 59) + 2, w: midW, h: cardH })
     const left = edgePorts(side, (l) => [other(l)])
     const ys = side.map((l, i) => [ys0[i]!, left(other(l))] as const)
     const up = side.filter((_, i) => ys[i]![1] < ys[i]![0] - 0.5 && index.has(other(side[i]!)))
@@ -2128,7 +2131,7 @@ export function layoutFlow(mates: CrewMate[], lanes: CrewLane[], width: number, 
       ports,
       ties,
       runs: { x: tieX, y: top - 46 },
-      moves: gap ? { x: mateX + nodeW / 2 + 15, y: gap.y + gap.h + 19 } : null,
+      moves: gap ? { x: mateX + nodeW / 2 + 15, y: gap.y + gap.h + (opts.compact ? 6 : 19) } : null,
     }
   }
 
@@ -2141,8 +2144,9 @@ export function layoutFlow(mates: CrewMate[], lanes: CrewLane[], width: number, 
   const nCapW = Math.min(colX - 12, capNeed)
   add({ id: CAPTAIN, kind: 'captain', x: 0, y: 0, w: nCapW, h: 46 })
   const col = [YOU, ...mateIds, ...(done ? [END] : [])]
-  col.forEach((id, i) => add({ id, kind: id === YOU ? 'you' : id === END ? 'done' : 'mate', x: colX, y: Math.round(22 + i * NROW) - 17, w: colW, h: 34 }))
-  const nHeight = Math.round(22 + (col.length - 1) * NROW) + 17
+  const narrowRow = opts.compact ? 39 : NROW
+  col.forEach((id, i) => add({ id, kind: id === YOU ? 'you' : id === END ? 'done' : 'mate', x: colX, y: Math.round(22 + i * narrowRow) - 17, w: colW, h: 34 }))
+  const nHeight = Math.round(22 + (col.length - 1) * narrowRow) + 17
   const left = edgePorts(side, (l) => [other(l)])
   const bundle = side.filter((l) => other(l) !== YOU)
   // The bottom target leaves the Captain leftmost, so the lanes nest.
