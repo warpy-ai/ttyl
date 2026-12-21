@@ -4,6 +4,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Bridge } from '../lib/bridge.ts'
 import type { DaemonState } from '../lib/store.ts'
+import type { WorkspaceView } from '../lib/types.ts'
 
 // Crew's full view (C2): the map with each edge's rule, the selected run's
 // steps on the right, "Open the run" for its detail (C6), Esc to step back.
@@ -315,4 +316,201 @@ test('H7: the runs strip lists open runs in two-minute cells; a mate picked on a
   expect([...el.querySelectorAll('.crew-full-main > .crew-key span')].map((x) => x.textContent)).toEqual(['route', 'handoff', 'result', 'bounce', 'asks you', "LIN-42's path"])
   expect(el.querySelectorAll('.crew-path').length).toBeGreaterThan(0)
   await act(async () => (root.unmount(), el.remove()))
+})
+
+// #1024: the flow body's panes.
+async function mountFlow() {
+  const { bridge } = harness()
+  const leased = { ...debug, leases: [{ stage: 'implement', run: 'LIN-42', run_tag: 'LIN-42', mate_id: 'eng', epoch: 2, claimed_at: T0 + 40 * 60_000, lease_until: T0 + 50 * 60_000 }] }
+  const api = bridge.api
+  ;(bridge as unknown as { api: Bridge['api'] }).api = (async (m: string, path: string) => (path.startsWith('/v1/crew/debug') ? leased : api(m, path))) as Bridge['api']
+  return mount(bridge, null)
+}
+const key = (el: Element, k: string, shift = false) => act(async () => void el.dispatchEvent(new KeyboardEvent('keydown', { key: k, shiftKey: shift, bubbles: true, cancelable: true })))
+const saved = () => JSON.parse(localStorage.getItem('ttyl.crew.panes.1') ?? 'null')
+
+test('#1024: Inspected closes from its head, comes back from the Crew head, and the choice is kept', async () => {
+  localStorage.clear()
+  const m = await mountFlow()
+  expect(m.el.querySelector('.crew-full-side')).not.toBeNull()
+  expect(m.el.querySelector('.crew-pane-sep.x')).not.toBeNull()
+  await click(m.el.querySelector('.crew-full-side .crew-pane-close')!)
+  expect(m.el.querySelector('.crew-full-side')).toBeNull()
+  expect(m.el.querySelector('.crew-pane-sep.x')).toBeNull()
+  expect(m.el.querySelector('.crew-full-body.flow')!.classList.contains('side-closed')).toBe(true)
+  // Runs is untouched.
+  expect(m.el.querySelector('.crew-strip')).not.toBeNull()
+  expect(saved().sideOpen).toBe(false)
+  expect(saved().runsOpen).toBe(true)
+  // Closed stays closed on the next open.
+  await m.done()
+  const again = await mountFlow()
+  expect(again.el.querySelector('.crew-full-side')).toBeNull()
+  await click(button(again.el, 'Show Inspected'))
+  expect(again.el.querySelector('.crew-full-side')).not.toBeNull()
+  expect(saved().sideOpen).toBe(true)
+  await again.done()
+})
+
+test('#1024: Runs closes and reopens on its own', async () => {
+  localStorage.clear()
+  const m = await mountFlow()
+  await click(m.el.querySelector('.crew-strip .crew-pane-close')!)
+  expect(m.el.querySelector('.crew-strip')).toBeNull()
+  expect(m.el.querySelector('.crew-pane-sep.y')).toBeNull()
+  expect(m.el.querySelector('.crew-full-side')).not.toBeNull()
+  expect(saved().runsOpen).toBe(false)
+  expect(saved().sideOpen).toBe(true)
+  await click(button(m.el, 'Show Runs'))
+  expect(m.el.querySelector('.crew-strip')).not.toBeNull()
+  // Both closed: both chips, and the graph is the whole body.
+  await click(m.el.querySelector('.crew-strip .crew-pane-close')!)
+  await click(m.el.querySelector('.crew-full-side .crew-pane-close')!)
+  expect(m.el.querySelector('.crew-full-side, .crew-strip')).toBeNull()
+  expect(button(m.el, 'Show Inspected')).toBeDefined()
+  expect(button(m.el, 'Show Runs')).toBeDefined()
+  // Picking a mate on the graph shows its inspector again.
+  await click(m.el.querySelector('.crew-fn.mate[aria-label^="eng"]')!)
+  expect(m.el.querySelector('.crew-full-side .crew-inspector-head')!.textContent).toBe('eng#2')
+  expect(saved().sideOpen).toBe(true)
+  await m.done()
+})
+
+test('#1024: the dividers are separators; arrow keys resize, Shift steps further, Home/End go to the limits, a double-click resets, and sizes are kept', async () => {
+  localStorage.clear()
+  const m = await mountFlow()
+  const body = m.el.querySelector<HTMLElement>('.crew-full-body.flow')!
+  const v = m.el.querySelector('.crew-pane-sep.x')!
+  const h = m.el.querySelector('.crew-pane-sep.y')!
+  expect(v.getAttribute('role')).toBe('separator')
+  expect(v.getAttribute('aria-orientation')).toBe('vertical')
+  expect(h.getAttribute('aria-orientation')).toBe('horizontal')
+  expect(v.getAttribute('aria-valuenow')).toBe('340')
+  // Left grows the Inspected pane, right shrinks it.
+  await key(v, 'ArrowLeft')
+  expect(v.getAttribute('aria-valuenow')).toBe('356')
+  expect(body.style.getPropertyValue('--side')).toBe('356px')
+  await key(v, 'ArrowLeft', true)
+  expect(v.getAttribute('aria-valuenow')).toBe('420')
+  await key(v, 'ArrowRight')
+  expect(v.getAttribute('aria-valuenow')).toBe('404')
+  await key(v, 'Home')
+  expect(v.getAttribute('aria-valuenow')).toBe('240')
+  // No keyboard path takes it below the minimum.
+  await key(v, 'ArrowRight', true)
+  expect(v.getAttribute('aria-valuenow')).toBe('240')
+  // Up grows Runs.
+  await key(h, 'ArrowUp')
+  expect(h.getAttribute('aria-valuenow')).toBe('184')
+  expect(body.style.getPropertyValue('--runs')).toBe('184px')
+  await key(h, 'ArrowDown', true)
+  await key(h, 'ArrowDown', true)
+  await key(h, 'ArrowDown', true)
+  expect(h.getAttribute('aria-valuenow')).toBe('72')
+  expect(saved()).toMatchObject({ side: 240, runs: 72 })
+  // Sizes come back on the next open.
+  await m.done()
+  const again = await mountFlow()
+  expect(again.el.querySelector('.crew-pane-sep.x')!.getAttribute('aria-valuenow')).toBe('240')
+  expect(again.el.querySelector('.crew-pane-sep.y')!.getAttribute('aria-valuenow')).toBe('72')
+  await act(async () => void again.el.querySelector('.crew-pane-sep.x')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
+  expect(again.el.querySelector('.crew-pane-sep.x')!.getAttribute('aria-valuenow')).toBe('340')
+  await again.done()
+})
+
+test('#1024: the graph scales to the height its box has, down to a floor, and not at all when it fits', async () => {
+  localStorage.clear()
+  const boxes: Array<(w: number, h: number) => void> = []
+  ;(globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
+    cb: ResizeObserverCallback
+    constructor(cb: ResizeObserverCallback) {
+      this.cb = cb
+    }
+    observe(el: Element) {
+      boxes.push((w, h) => this.cb([{ target: el, contentRect: { width: w, height: h } } as ResizeObserverEntry], this as unknown as ResizeObserver))
+    }
+    disconnect() {}
+    unobserve() {}
+  }
+  const m = await mountFlow()
+  const scale = () => Number(m.el.querySelector('.crew-flow')!.getAttribute('data-scale'))
+  const fit = (w: number, h: number) => act(async () => boxes.forEach((b) => b(w, h)))
+  await fit(900, 2000)
+  expect(scale()).toBe(1)
+  expect(m.el.querySelector<HTMLElement>('.crew-flow-canvas')!.style.transform).toBe('')
+  await fit(900, 20)
+  expect(scale()).toBe(0.6)
+  const canvas = m.el.querySelector<HTMLElement>('.crew-flow-canvas')!
+  expect(canvas.style.transform).toBe('scale(0.6)')
+  // The scaled graph takes the room it needs in the box, so nothing is cut off at the bottom.
+  const natural = parseFloat(canvas.style.height)
+  expect(parseFloat((m.el.querySelector('.crew-flow-fit') as HTMLElement).style.height)).toBeCloseTo(natural * 0.6)
+  await m.done()
+  delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver
+})
+
+test('#1024: ten mates fit beneath the Project Graph header with Runs open', async () => {
+  const workspace = 1
+  localStorage.removeItem('ttyl.crew.panes.1')
+  const restore = globalThis.ResizeObserver
+  const boxes = new Map<Element, ResizeObserverCallback>()
+  globalThis.ResizeObserver = class {
+    constructor(private callback: ResizeObserverCallback) {}
+    observe(el: Element) { boxes.set(el, this.callback) }
+    unobserve(el: Element) { boxes.delete(el) }
+    disconnect() {
+      for (const [el, callback] of boxes) if (callback === this.callback) boxes.delete(el)
+    }
+  }
+  const extras = Array.from({ length: 7 }, (_, i) => ({ id: `idle-${i}`, number: i + 4, name: `idle-${i}`, workspace, status: 'idle' as const }))
+  const leased = {
+    ...debug,
+    leases: [{ stage: 'implement', run: 'LIN-42', run_tag: 'LIN-42', mate_id: 'eng', epoch: 2 }],
+    stages: debug.stages.map((s, i) => ({
+      ...s,
+      mates: [...s.mates, ...extras.filter((_, n) => n % debug.stages.length === i).map((m) => ({ mate_id: m.id, label: m.name, busy: false, run: null }))],
+    })),
+  }
+  const { bridge } = harness([], { debug: leased })
+  const { ProjectHome } = await import('../views/ProjectHome.tsx')
+  const fixture = { ...state, mates: [...state.mates, ...extras] } as DaemonState
+  const ws = { crew: true } as WorkspaceView
+  const el = document.createElement('div')
+  document.body.append(el)
+  const root = createRoot(el)
+  const resize = (target: Element, width: number, height: number) => boxes.get(target)?.([{ target, contentRect: { width, height } } as ResizeObserverEntry], {} as ResizeObserver)
+  try {
+    await act(async () => root.render(createElement(ProjectHome, { bridge, state: fixture, workspace, ws, name: 'ttyl', tab: 'graph' })))
+    await tick()
+    // Both drawing modes are controlled by the live ProjectHome header.
+    await click(button(el.querySelector('.home-head') as HTMLElement, 'stages'))
+    expect(el.querySelector('.crew-flow.fit')).toBeNull()
+    await click(button(el.querySelector('.home-head') as HTMLElement, 'mates'))
+    expect(el.querySelector('.home-head [role=tab][aria-selected=true]')?.textContent).toContain('Graph')
+
+    const flow = el.querySelector('.crew-full-body.flow')!
+    const graph = el.querySelector('.crew-flow.fit')!
+    expect(graph.querySelectorAll('.crew-fn.mate')).toHaveLength(10)
+    expect(graph.querySelector('.crew-fn.done')).not.toBeNull()
+    expect(el.querySelector('.crew-strip')).not.toBeNull()
+    for (const [width, height, paneHeight] of [[1026, 392, 640], [866, 304, 480]] as const) {
+      await act(async () => {
+        resize(flow, width + 390, paneHeight)
+        resize(graph, width, height)
+      })
+      const bounds = graph.querySelector<HTMLElement>('.crew-flow-fit')!
+      const scale = Number(graph.getAttribute('data-scale'))
+      expect(scale).toBeGreaterThanOrEqual(0.6)
+      expect(parseFloat(bounds.style.height)).toBeLessThanOrEqual(height + 1)
+      expect(parseFloat(bounds.style.width)).toBeLessThanOrEqual(width + 1)
+    }
+    expect(el.querySelector('.crew-pane-sep.y')?.getAttribute('aria-valuenow')).toBe('96')
+    await act(async () => resize(flow, 1416, 640))
+    expect(el.querySelector('.crew-pane-sep.y')?.getAttribute('aria-valuenow')).toBe('168')
+    expect(localStorage.getItem('ttyl.crew.panes.1')).toBeNull()
+  } finally {
+    await act(async () => root.unmount())
+    el.remove()
+    globalThis.ResizeObserver = restore
+  }
 })
