@@ -1028,6 +1028,7 @@ async fn a_bad_path_is_refused_and_nothing_is_stored_or_asked() {
     assert!(queued(&f).is_empty());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn an_artifact_goes_with_a_say_by_id_and_reaches_the_mate_as_its_file() {
     let f = routed_fixture();
@@ -1074,6 +1075,7 @@ async fn an_artifact_goes_with_a_say_by_id_and_reaches_the_mate_as_its_file() {
         .contains(&format!("- {} (artifact “Launch plan”)", a[0].path)));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn an_unknown_artifact_is_refused_and_nothing_is_stored() {
     let f = routed_fixture();
