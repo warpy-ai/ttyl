@@ -41,6 +41,16 @@
         }
       }
     },
+    "1 mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 parça"
+          }
+        }
+      }
+    },
     "1 mate working": {
       "localizations": {
         "pt-BR": {
@@ -167,6 +177,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Um parça novo espera por você"
+          }
+        }
+      }
+    },
+    "About “{title}”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sobre “{title}”"
           }
         }
       }
@@ -1531,6 +1551,16 @@
         }
       }
     },
+    "Mates": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parças"
+          }
+        }
+      }
+    },
     "Max": {
       "localizations": {
         "pt-BR": {
@@ -2017,6 +2047,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abrir {name}"
+          }
+        }
+      }
+    },
+    "Opens the Captain chat": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre a conversa com o Capitão"
+          }
+        }
+      }
+    },
+    "Opens the backlog and the project’s sessions": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre o backlog e as sessões do projeto"
           }
         }
       }
@@ -2641,16 +2691,6 @@
         }
       }
     },
-    "Roster": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Equipe"
-          }
-        }
-      }
-    },
     "Roster & backlog": {
       "localizations": {
         "pt-BR": {
@@ -2837,6 +2877,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Buscou {n} vezes"
+          }
+        }
+      }
+    },
+    "See all {n}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver todos os {n}"
           }
         }
       }
@@ -4231,6 +4281,16 @@
         }
       }
     },
+    "asks you": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pergunta pra você"
+          }
+        }
+      }
+    },
     "at {time}": {
       "localizations": {
         "pt-BR": {
@@ -4381,16 +4441,6 @@
         }
       }
     },
-    "guest": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "convidado"
-          }
-        }
-      }
-    },
     "held": {
       "localizations": {
         "pt-BR": {
@@ -4407,6 +4457,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ajudante"
+          }
+        }
+      }
+    },
+    "idle": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "parado"
           }
         }
       }
@@ -4447,16 +4507,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "depois"
-          }
-        }
-      }
-    },
-    "lead": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "líder"
           }
         }
       }
@@ -5141,6 +5191,16 @@
         }
       }
     },
+    "{name} waits on you": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{name} espera por você"
+          }
+        }
+      }
+    },
     "{name} · lead": {
       "localizations": {
         "pt-BR": {
@@ -5187,6 +5247,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "{n} itens"
+          }
+        }
+      }
+    },
+    "{n} mates": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} parças"
           }
         }
       }
@@ -5257,6 +5327,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "{n} ainda trabalhando"
+          }
+        }
+      }
+    },
+    "{n} wait on you": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} esperam por você"
           }
         }
       }
