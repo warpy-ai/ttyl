@@ -1,8 +1,8 @@
 # Crew steering
 
-Crew steering sets a mate's permission, effort and model from one control,
-a wheel that opens upward from a knob beside the model chip. On the Captain
-(the router in code), the same wheel sets the crew's bounds: the range of
+Crew steering sets a mate's permission, provider, model and effort from one
+control, a wheel that opens upward from a knob beside the model chip. On the
+Captain (the router in code), the same wheel sets the crew's bounds: the range of
 settings the Captain may move its mates within. The bounds live in the
 Captain chat.
 
@@ -37,9 +37,9 @@ that can't open the canvas can still read them.
 
 | Frame | File | Shows |
 | --- | --- | --- |
-| S1 | [S1SteerMate.png](designs/steering/S1SteerMate.png) | Steering one mate: the wheel open over eng's panel, on Codex's models. |
-| S1b | [S1bSteerRealList.png](designs/steering/S1bSteerRealList.png) | A real-sized list: six providers, Claude's nine models, Gemini's six, and every name the rim writes. |
-| S2 | [S2SteerRings.png](designs/steering/S2SteerRings.png) | The closed knob, permission, effort, the provider tier, the model tier, and carrying the knob through the rim. |
+| S1 | [S1SteerMate.png](designs/steering/S1SteerMate.png) | Steering one mate: the wheel open over eng's panel, on the model ring, permission and provider set. |
+| S1b | [S1bSteerRealList.png](designs/steering/S1bSteerRealList.png) | A real-sized list: a busy provider ring with three names showing, Claude's nine models, Gemini's six, and every name the wheel can write. |
+| S2 | [S2SteerRings.png](designs/steering/S2SteerRings.png) | The closed knob, then each of the four rings in play, then effort waiting for a provider that takes none. |
 | S3 | [S3SteerCrew.png](designs/steering/S3SteerCrew.png) | Crew bounds in the Captain chat: asked for in words, proposed as a card, set, pinned under the header. |
 | S4 | [S4CaptainSteers.png](designs/steering/S4CaptainSteers.png) | The Captain changing mates inside the bounds, and asking when a mate needs more. |
 | S5 | [S5SteerMateLight.png](designs/steering/S5SteerMateLight.png) | S1 in ttyl Light. |
@@ -52,13 +52,13 @@ rendered for each state, so the frames and the app can't drift apart.
 
 ## Terms
 
-- **Steer**: set a mate's permission, effort and model together.
+- **Steer**: set a mate's permission, provider, model and effort together.
 - **Knob**: the steer button, a 14 px gauge. It sits right of the model chip
   in a composer, and is the wheel's centre when the wheel is open.
-- **Ring**: one arc of the wheel. Ring 1 is permission, ring 2 effort, ring
-  3 (the rim) the provider and then the model.
-- **Tier**: the rim's two steps. *Choosing* offers providers, dashed;
-  *tuning* offers one provider's models, solid.
+- **Ring**: one arc of the wheel. Inside out: ring 1 permission, ring 2
+  provider, ring 3 the chosen provider's models, ring 4 effort.
+- **In play**: the ring you are choosing on, the only one with marks and
+  more than one name.
 - **Sector**: one option's slice of a ring.
 - **Crew mode**: the wheel opened from the Captain's knob with "the crew"
   chosen. Each ring becomes a range or a set.
@@ -107,31 +107,34 @@ the designs call "at its cost cap".
 ## The wheel
 
 Redrawn on 2026-12-21. The first build put every model of every agent on one
-rim, about thirty names, and drew the wheel about twice this size.
+ring, about thirty names, and drew the wheel about twice this size. A second
+pass split that ring into a provider tier and a model tier. This one gives
+each its own ring and names nothing at rest.
 
 ### Layout
 
-The wheel is a small fan that opens upward from the knob. The knob does not
-move: its centre is the fan's centre, so the wheel always grows from the
-button you pressed. The numbers live in `app/src/lib/steer.ts`. The wheel,
-its tests and the design frames all read them from there.
+The wheel is a small fan of four rings that opens upward from the knob. The
+knob does not move: its centre is the fan's centre, so the wheel always grows
+from the button you pressed. The numbers live in `app/src/lib/steer.ts`. The
+wheel, its tests and the design frames all read them from there.
 
 | Constant | Value | Notes |
 | --- | --- | --- |
 | `SWING` | ±60° from straight up | 120° of arc in all |
-| `RADII` | 64, 108, 150 px | Permission, effort, the rim |
-| `BANDS` | 86, 129 px | Where a ring's pointer band ends, halfway to the next |
+| `RADII` | 52, 88, 124, 160 px | Permission, provider, model, effort, 36 px apart |
+| `BANDS` | 70, 106, 142 px | Where a ring's pointer band ends, halfway to the next |
 | `HUB` | r 7 (14 px) | The closed knob and the open wheel's hub |
-| `FUTURE` | r 6 (12 px) | The future knob, `FUTURE_INSET` 16 px inside the active ring |
-| `MARK` | 12 px | Boundary marks across the active ring, half inside, half out |
+| `FUTURE` | r 6 (12 px) | The future knob, `FUTURE_INSET` 16 px inside the ring in play |
+| `MARK` | 12 px | Boundary marks across the ring in play, half inside, half out |
 | `LABEL_GAP` | 12 px | From the ring to its names, and from the names to the readout |
 | `LINE` / `PAD` | 14 / 3 px | A name's line, and the plate's padding around the candidate |
 | `DOT` | r 3 | A set ring's mark |
-| `CENTERED` | 10° | Names closer than this to straight up sit centred above their point |
-| `MAX_LABELS` | 10 | Names shown on a ring at once |
-| Backdrop | `BACKDROP_INSIDE` 28 px inside ring 1 to `BACKDROP_REACH` 64 px past the active ring, swing + 8° | A band of the window's own ground at .92 |
-| `HIT_REACH` | 48 px | A release further than this past the rim leaves |
-| `ROOM` | 202 px | What the fan needs above the knob: rim, names, readout |
+| `SET_TEXT` / `SET_GAP` | 9 px / 8 px | A set ring's one word, and its distance outside the ring |
+| `CENTERED` | 10° | Names within this of straight up sit centred above their point |
+| `NEIGHBOURS` | 1 | Names either side of the candidate on the ring in play |
+| Backdrop | `BACKDROP_INSIDE` 28 px inside ring 1 to `BACKDROP_REACH` 64 px past ring 4, swing + 8° | A band of the window's own ground at .92 |
+| `HIT_REACH` | 48 px | A release further than this past ring 4 leaves |
+| `ROOM` | 212 px | What the fan needs above the knob: ring 4, its names, the readout |
 
 Angles are measured from straight up, negative to the left. A point on a ring
 is:
@@ -157,52 +160,71 @@ the centre is clamped inward and a hairline tether joins it to the knob.
 
 ### Option order
 
-Each ring reads left to right from least to most.
+Rings go inside out, and each reads left to right from least to most.
 
 | Ring | Options |
 | --- | --- |
 | 1 permission | plan only, ask first, accept edits, auto |
-| 2 effort | auto (the model's own), low, medium, high, xhigh, max |
-| 3 the rim, choosing | the providers this Mac offers: claude, codex, then each ACP agent in ttyld's order |
-| 3 the rim, tuning | one provider's models: its default first, then unrated models in ttyld's order, then rated ones from least to most able |
+| 2 provider | the providers this Mac offers: claude, codex, then each ACP agent in ttyld's order |
+| 3 model | the chosen provider's models: its default first, then unrated models in ttyld's order, then rated ones from least to most able |
+| 4 effort | auto (the model's own), low, medium, high, xhigh, max |
 
 Permission is ordered by what a mate may do, which is not the order of
 `MODES`. The wheel keeps its own order table and maps back to
 `PermissionMode`.
 
+Effort comes last because it depends on the model. Where the provider takes
+no effort (`AgentView.effort` false, as Gemini), ring 4 is drawn pending and
+unnamed, skipped by ↑ and by the drag, and its value isn't sent. ttyld has no
+per-model effort levels yet, so a provider that takes effort offers every
+level on ring 4.
+
 ### Provider, then model
 
-The rim has two tiers, so it never holds every model at once.
-
-- **Choosing** (dashed rim): one sector per provider in `offeredAgents`, plus
-  the mate's current agent when it isn't installed. That one is faint and
-  can't be opened. A provider's name is its agent id up to the first dash:
+- **Provider** (ring 2): one sector per provider in `offeredAgents`, plus the
+  mate's current agent when it isn't installed. That one is faint and can't
+  be chosen. A provider's name is its agent id up to the first dash:
   `claude`, `codex`, `gemini`, `opencode`, `cursor`, `copilot`.
-- **Tuning** (solid rim): that provider's models alone. The readout shows the
-  way in as a crumb, `codex ›`.
+- **Model** (ring 3): the chosen provider's models alone. Changing the
+  provider moves the model candidate to the one you last picked on that
+  provider while the wheel is open, or to its current model if it has one,
+  or to its default.
 - The wheel opens on the mate's own provider, with its current model picked.
-  Each provider remembers the model you last picked on it while the wheel is
-  open.
 
-A model's name on the rim is short but distinct within its provider. It
-comes from the label `ModelPick` shows. The maker's word goes (`claude`,
-`codex`, `gemini`, and the agent's own first word), and the version stays:
-`opus 4.7`, `opus 4.6`, `gpt-5.5 mini`, `2.5 pro`, `grok code fast 1`. Where the
-label has no version and the id does, the name comes from the id. Two rows
-that still read the same get the id's name, then a number. The default row
-reads `default`. These are `namesOf` and `shortName`.
+A model's name is short but distinct within its provider. It comes from the
+label `ModelPick` shows. The maker's word goes (`claude`, `codex`, `gemini`,
+and the agent's own first word), and the version stays: `opus 4.7`,
+`opus 4.6`, `gpt-5.5 mini`, `2.5 pro`, `grok code fast 1`. Where the label has
+no version and the id does, the name comes from the id. Two rows that still
+read the same get the id's name, then a number. The default row reads
+`default`. These are `namesOf` and `shortName`.
 
 A real Mac lists 33 models across six providers (frame S1b). The largest
-provider, Claude, has nine. At most `MAX_LABELS` names show on a ring.
+provider, Claude, has nine.
 
-Every name the wheel draws goes through one collision pass across all rings
-(`placeNames`), in a mate's wheel and in crew mode alike. The active ring
-places first, its candidate before everything, then outward from it. Each
-other ring follows by its distance from the active one. A name gives way
-where its line would touch one already placed, the readout, or the window's
-edge, and shows again as you steer onto it. A range end that gives way is
-hidden, not shortened: the readout already states the range. This replaces
-the old plan to page the rim past 20 models.
+### Names only as you steer
+
+With many mates and many models, fixed names crowd the wheel. So no ring
+names anything at rest:
+
+- **The ring in play** has a mark at every sector edge, its candidate's name
+  on a plate, and its two neighbours' names faint (`ink4`). The neighbours
+  lean away from the candidate: the left one ends at its point, the right one
+  starts there. The plate and neighbours follow the pointer and ← →, with no
+  easing.
+- **A set ring** shows only its chosen name, 9 px, `SET_GAP` outside its dot.
+- **A pending ring** shows nothing.
+- A screen reader still gets every option, through the hidden radiogroups.
+
+Every name goes through one collision pass across all rings (`placeNames`).
+The candidate places first and never gives way. Each set ring's word comes
+next, nearest the ring in play first, then the neighbours. A name gives way
+where its line would touch a name already placed, the readout, the future
+knob or the window's edge. Before it does, a neighbour tries a line or two
+further out, and a set ring's word tries inside its ring, then a line further
+out or in. On the demo's 33 models, every set word finds room at every pick,
+on either edge. A neighbour that still can't fit waits until you steer onto
+it. Names draw last, over every arc, dot and the link.
 
 ### The knob
 
@@ -227,17 +249,18 @@ Hairlines, one ink, and only the ring in play drawn in full.
 | Token | Dark | Light | Used for |
 | --- | --- | --- | --- |
 | `ink` | white | `rgb(17 17 20)` | The ring in play, its marks, the selected sector, the plate, the readout's live words |
-| `ink2` | .64 | .66 | Names on the active ring |
+| `ink2` | .64 | .66 | Set rings' words, a range's other end |
 | `ink3` | .40 | .44 | The readout's dim words, the idle knob, hints |
-| `ink4` | .22 | .24 | Set rings, faint names (missing providers) |
+| `ink4` | .22 | .24 | Set rings, the candidate's neighbours, faint names |
 | `ink5` | .10 | .10 | Rings not reached yet |
-| `ground` | `rgb(14 14 16)` at .92 | `rgb(250 250 251)` at .92 | The backdrop band, the name halo, text on the plate |
+| `ground` | `rgb(14 14 16)` at .92 | `rgb(250 250 251)` at .92 | The backdrop band, the readout's ground, the name halo, text on the plate |
 
 There is no scrim: the backdrop band covers only the rings, names and
 readout, so the rest of the window stays readable. Strokes are 1 px, the
-selected sector 3 px, and dashes `3 3`. All wheel text is JetBrains Mono at
-10 px with a 4 px halo of `ground` behind it. The candidate's name sits on an
-`ink` plate `LINE + PAD` tall. There are no ring numbers and no group names.
+selected sector 3 px, and dashes `3 3`. Wheel text is JetBrains Mono at 10 px,
+a set ring's word at 9 px, with a 4 px halo of `ground` behind it. The
+candidate's name sits on an `ink` plate `LINE + PAD` tall. There are no ring
+numbers and no group names.
 
 These map onto the app's theme tokens, not new colours: `ink` is the theme's
 foreground and `ground` its window background.
@@ -248,49 +271,46 @@ Every ring is in one of four states.
 
 | State | Arc | Marks and names | Mark |
 | --- | --- | --- | --- |
-| Pending (not reached) | `ink5`, dashed | none | none |
-| Active (in play) | `ink`, solid; the rim dashed while choosing a provider | a mark at every sector edge; up to ten names in `ink2` | the candidate sector at 3 px, its name plated |
-| Set | `ink4`, solid | none | a 3 px dot at the chosen sector's middle |
-| Range (crew mode) | `ink`, solid | marks; the ends' names | 3 px over every allowed sector; on rings 1 and 2, a handle at each end |
+| Pending (not reached, or effort the provider doesn't take) | `ink5`, dashed | none | none |
+| Active (in play) | `ink`, solid | a mark at every sector edge; the candidate plated and a faint neighbour each side | the candidate sector at 3 px |
+| Set | `ink4`, solid | its chosen name, 9 px | a 3 px dot at the chosen sector's middle |
+| Range or set (crew mode) | `ink` in play, `ink4` otherwise | marks; names only in play | 3 px over every allowed sector; on ranges, a handle at each end |
 
 **The link.** A solid polyline from the hub through each set ring's dot. From
 the last set dot it is dashed to the *future knob* on the candidate. The
-future knob is 12 px, dashed while choosing a provider, and filled a third
-per ring set (a conic wedge). While you drag on the provider tier, the fill
-shows instead how far the pointer has to go to carry through the rim. The
+future knob is 12 px, filled by the share of rings set (a conic wedge). The
 dashes say "not set until you let go".
 
 **The hub.** A 14 px circle with a 1 px pip. While dragging it grows a
 reticle of four 5 px ticks.
 
-**The readout** sits on the axis, `LABEL_GAP` past the active ring's names,
-one line. Dim words say where you are and the live word says what you'd get:
+**The readout** sits on the axis, `LABEL_GAP` past ring 4's names, whichever
+ring is in play, so it never moves and no name reaches it. It reads in ring
+order, with the ring in play's word live and the rest dim:
 
 ```
-permission accept edits
-accept edits › effort high
-accept edits · high › provider codex
-accept edits · high › codex › gpt-5.5
+accept edits › codex › gpt-5.5 › high
+ask first › gemini › 2.5 pro              (Gemini takes no effort)
 ```
 
-In crew mode the readout sums the set up:
+In crew mode it reads the same order:
 
-- `crew up to accept edits · low–xhigh all models` when every provider is
+- `crew up to accept edits › all models › low–xhigh` when every provider is
   fully allowed;
-- `… claude codex +1` naming two providers and counting the rest;
-- `… codex: 4 of 5` on a provider's model tier.
+- `… › claude codex +1 › …` naming two providers and counting the rest;
+- `… › codex: 4 of 5 › …` while the model ring is in play.
 
-The readout is always one line. When it would come within 20 px of the
-window's edge, it slides along its line. A screen-reader copy carries the
-same words, with every allowed provider named.
+The readout is always one line, on its own ground. When it would come within
+20 px of the window's edge, it slides along its line. A screen-reader copy
+carries the same words, with every allowed provider named.
 
 ### Motion
 
 | Moment | Motion |
 | --- | --- |
-| Open | The band and rings grow from the knob over 180 ms, ease-out; the readout and hints fade in over 120 ms |
-| Change ring or tier | Arc strokes and names cross-fade over 90 ms |
-| Change candidate | The 3 px sector, the plate and the dashed link follow the pointer, no easing |
+| Open | The band, rings and names grow from the knob over 180 ms, ease-out; the readout and hints fade in over 120 ms |
+| Change ring | Arc strokes cross-fade over 90 ms; the names move to the new ring at once |
+| Change candidate | The 3 px sector, the plate, the neighbours and the dashed link follow the pointer, no easing |
 | Commit or leave | The fan shrinks into the knob over 140 ms; the readout and hints fade out |
 
 The closed knob has motion of its own (`useKnobState` and `--near` in
@@ -308,9 +328,9 @@ General):
 
 - `near` when the pointer reaches a knob.
 - `grab` and `release` for a press.
-- `ring` for a ring change, and also for moving from the rim's provider tier
-  to its model tier or back.
-- `cross` for each option crossed on any ring or tier, pitched by its index.
+- `ring` for a ring change.
+- `cross` for each option crossed on any ring, pitched by its index. A new
+  provider is one cross, though its model changes with it.
 - `disabled`, once, for landing on what can't be chosen.
 - `take` for a set that changes something, `remove` for a leave.
 - In crew mode, `ruler` for a range end, `toggle` for allowing or dropping,
@@ -322,7 +342,7 @@ General):
 
 - Click the knob, or press **⌘;** while the composer has focus.
 - Press and drag up from the knob: the wheel opens under the pointer and a
-  release commits, so one gesture can set all three.
+  release commits, so one gesture can set all four.
 - Hovering the knob shows `steer · ⌘;`.
 
 The wheel opens on ring 1 with the mate's current settings as the
@@ -335,38 +355,36 @@ distance picks the ring.
 
 | Band | Ring |
 | --- | --- |
-| r < 86 | 1 permission |
-| 86 ≤ r < 129 | 2 effort |
-| r ≥ 129 | 3 the rim |
+| r < 70 | 1 permission |
+| 70 ≤ r < 106 | 2 provider |
+| 106 ≤ r < 142 | 3 model |
+| r ≥ 142 | 4 effort |
 
 - Moving outward through a ring sets it. Moving back inward makes the inner
-  ring active again without clearing the outer one. Moving back to ring 1 or 2
-  returns the rim to its providers.
-- On the provider tier, carrying the pointer past the rim (r ≥ 150) opens the
-  provider under it.
-- A release commits all three. A release below the knob, or more than
-  `HIT_REACH` past the rim, leaves without change.
+  ring active again without clearing the outer one.
+- Where effort waits, ring 4's band picks on ring 3 instead.
+- A release commits all four. A release below the knob, or more than
+  `HIT_REACH` past ring 4, leaves without change.
 
 ### Keyboard
 
 | Key | Does |
 | --- | --- |
-| ↑ / ↓ | Next / previous ring. ↑ sets the ring you leave. On the provider tier, ↑ opens the provider |
-| ← / → | Previous / next option, skipping disabled ones. ← on the first model goes back to the providers |
-| Typing | Filters the tier in play: matching names stay lit, the rest go faint; ← → move among matches |
-| ↵ | On the provider tier, opens the provider. Anywhere else, sets all three and closes |
-| esc | On the model tier, back to the providers. Anywhere else, closes and nothing changes |
-| ⌫ | With nothing typed, on the model tier, back to the providers |
+| ↑ / ↓ | Next / previous ring. ↑ sets the ring you leave; a ring that can't be taken is skipped |
+| ← / → | Previous / next option, skipping disabled ones |
+| Typing | On the provider or the model ring, filters it: the candidate moves to the first match, ← → move among matches; ⌫ takes a letter back |
+| ↵ | Sets all four and closes |
+| esc | Closes; nothing changes |
 | tab | Only on the Captain's wheel: switches this chat / the crew |
 
 ### Disabled options
 
-- **Effort, when it doesn't reach the agent** (`AgentView.effort` false): ring 2
-  is drawn as pending and skipped by ↑ ↓. Its value isn't sent.
+- **Effort, when it doesn't reach the agent** (`AgentView.effort` false): ring 4
+  is drawn as pending, unnamed, and skipped. Its value isn't sent.
 - **Auto, when the agent has no auto mode**: still selectable, as today. The
   chip then shows `mode_applied` ("Ask first (not Auto)").
 - **A provider this Mac doesn't have**: shown faint when it is the mate's
-  current agent, and can't be opened.
+  current agent, and can't be chosen.
 - **A model outside the crew's bounds**, on a mate the Captain runs: still
   selectable. Steering by hand pins the mate, which puts it outside the
   Captain's reach, not outside the bounds' rules for the Captain.
@@ -419,22 +437,24 @@ to the chat.
 
 ### Crew mode on the wheel
 
-- Rings 1 and 2 are **ranges**: a contiguous run of sectors, drawn 3 px, with
-  a handle at each end. Drag a handle, or use ← → to move the nearer end and
-  shift + ← → for the other.
-- Ring 1's low end is always `plan only`; only its high end moves. A bound is
-  "up to accept edits".
-- Ring 3 is an **allow-set per provider**, in the same two tiers as a
-  mate's wheel. On the provider tier, a provider's sector is solid when all
-  its models are allowed, dashed when some are, and bare when none are.
-  Space allows or drops the whole provider. ↑, or carrying the pointer past
-  the rim, opens it. On its model tier, space allows or drops one model and
-  shift + space the whole provider. ←, at the first model, or esc goes back.
-  The set is never left empty.
-- The focused ring labels what fits. The ranges label their ends, and the
-  unfocused rim labels nothing. All of these share the one collision pass.
-- ↵ always sets the bounds, on either tier.
-- There is no dashed link in crew mode: all three rings are live at once, and
+The same four rings, each a range or an allow-set:
+
+- **Permission** (ring 1) is a range: its low end is always `plan only`, and
+  only its high end moves. A bound is "up to accept edits".
+- **Provider** (ring 2) is an allow-set. A provider's sector is solid when all
+  its models are allowed, dashed when some are, and bare when none are. Space
+  allows or drops the whole provider.
+- **Model** (ring 3) is an allow-set for the provider under ring 2's
+  candidate. Space allows or drops one model, shift + space the whole
+  provider.
+- **Effort** (ring 4) is a range. ← → move the nearer end, shift + ← → the
+  other; drag a handle with the pointer.
+- The set is never left empty.
+- Only the ring in play names anything. A range names its two ends, the
+  focused one plated; an allow-set names its candidate and a faint neighbour
+  each side.
+- ↑ ↓ move between rings; ↵ always sets the bounds.
+- There is no dashed link in crew mode: all four rings are live at once, and
   the knob is full.
 
 ### In the chat
@@ -587,8 +607,8 @@ pinned bar and Settings refresh.
 Every part of this works for all three families on day one.
 
 - **Model ring**: built from `GET /v1/agents`, the same rows as `ModelPick`.
-  Codex and each ACP agent are groups on the rim like Claude.
-- **Effort**: drawn per agent from `AgentView.effort`. A ring 2 bound is
+  Codex and each ACP agent are providers on ring 2 like Claude.
+- **Effort**: drawn per agent from `AgentView.effort`. A ring 4 bound is
   stored as levels, and an agent that ignores effort ignores the bound too.
 - **Permission**: `PermissionMode` is ttyl's, mapped per agent by the worker
   as today. A bound caps the chosen mode; `mode_applied` still reports the
@@ -602,18 +622,18 @@ Every part of this works for all three families on day one.
 - The open wheel is a `dialog` labelled `Steer {mate}` (or `Crew bounds`), with
   focus trapped and returned to the knob on close.
 - Each ring is a `radiogroup` (a `group` of two sliders for a range in crew
-  mode; a `group` of checkboxes for the rim in crew mode). Options are
-  `radio` with the full label, not the short one.
+  mode; a `group` of checkboxes per provider in crew mode). Options are
+  `radio` with the full label, not the short one, and every option is there,
+  whatever the wheel names on screen.
 - The readout is an `aria-live="polite"` region.
 - The canvas-like drawing is `aria-hidden`; a visually hidden list carries the
   same choices.
 - Every action has a key. Pointer drag is never the only way.
-- The hidden list has a `radiogroup` for permission, effort, provider and
-  model (in crew mode, a `group` of checkboxes per provider).
+- The hidden list has a `radiogroup` for permission, provider, model and
+  effort, in ring order (in crew mode, a `group` of checkboxes per provider).
 - Hit targets: each sector is at least 24 px along its arc at its ring's
-  radius. On the rim that holds up to 12 options at 150 px. The provider tier
-  keeps every provider's list well under that, and the keys reach every
-  option whatever its size.
+  radius. On the model ring that holds up to 10 options at 124 px, more than
+  any provider lists, and the keys reach every option whatever its size.
 
 ## Build order
 
@@ -641,11 +661,15 @@ Each step ships alone and ends in a check.
   (same agent, same family, meters, none installed).
 - `SteerWheel`: opening shows the current settings; ↵ with no change sends
   nothing; esc sends nothing; one commit sends one `PATCH` with only changed
-  fields; effort is skipped for an agent with `effort: false`; the provider
-  tier opens by ↑, ↵ and pointer, and esc or ← goes back; typing filters the
-  tier in play. With the real-sized demo list (33 models, six providers) the
-  model tier shows at most ten names, no two alike, and no two names' boxes
-  touch.
+  fields; ↑ walks permission, provider, model, effort; a new provider brings
+  its last-picked model, or its current one; effort is skipped, by keys and
+  drag, for an agent with `effort: false`; typing filters the provider or
+  model ring. With the real-sized demo list (33 models, six providers), at
+  1440 × 900 and 1024 × 700, at both window edges, in a mate's wheel and in
+  crew mode, every candidate on every ring keeps the rule: at most three
+  names on the ring in play, one on each set ring, none on the rest, no two
+  boxes touching, and the readout inside the window. Every set word finds
+  room at every pick (`steer.ts`). The sounds fire as listed above.
 - ttyld: `PUT` bounds clamps a mate outside them at its next turn and not
   before; a pinned mate is never moved; undo restores the previous bounds;
   `raise_on_bounce` stops at `effort_max`; `switch_on_cap` moves back when the
@@ -668,5 +692,5 @@ Each step ships alone and ends in a check.
 
 The wheel's instrument language is adapted from an MIT-licensed
 text-steering prototype, Copyright (c) 2026 Sun. That covers the swing, the
-mark and label sizes, the plated selection, the backdrop band, and the
-dashed choosing rim that turns solid once a choice is carried through.
+mark and label sizes, the plated selection, the backdrop band, and showing
+names only near the candidate.
