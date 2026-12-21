@@ -197,7 +197,7 @@ private struct CaptainRowView: View {
     /// as tiles above it (I5, frame 3).
     private func mine(_ l: CaptainLine) -> some View {
         VStack(alignment: .trailing, spacing: 6) {
-            if !l.attachments.isEmpty { SentAttachments(attachments: l.attachments) }
+            if !l.attachments.isEmpty { SentAttachments(message: l.id, attachments: l.attachments) }
             if !l.text.isEmpty {
                 Text(verbatim: l.text)
                     .type(.body)
@@ -300,7 +300,8 @@ private struct CaptainRowView: View {
 private struct ReplyChips: View {
     @EnvironmentObject var model: AppModel
     let refs: [CaptainRef]
-    @State private var file: FileSource?
+    /// The file a chip opened, and the line it named.
+    @State private var file: OpenFile?
     @State private var artifact: OpenArtifact?
 
     var body: some View {
@@ -309,7 +310,7 @@ private struct ReplyChips: View {
         }
         // 12 pt under the words with the row's 6: the canvas's 25 pt lines leave that much.
         .padding(.top, 6)
-        .sheet(item: $file) { s in FileSheet(source: s) }
+        .sheet(item: $file) { f in FileSheet(source: f.source, line: f.line) }
         .sheet(item: $artifact) { o in ArtifactSheet(ref: o.ref, latest: o.latest) }
     }
 
@@ -329,8 +330,9 @@ private struct ReplyChips: View {
         case .file(let name, let path, let message, let index, let line):
             Button {
                 let kind: AttachmentKind = FileKind(name: name) == .image ? .image : .file
-                file = .attached(messageId: message, index: index,
-                                 Attachment(name: name, path: path, kind: kind, size: 0))
+                file = OpenFile(source: .attached(messageId: message, index: index,
+                                                  Attachment(name: name, path: path, kind: kind, size: 0)),
+                                line: line)
             } label: {
                 ChatChip(text: line.map { t("{name}, line {line}", ["name": name, "line": $0]) } ?? name) {
                     PathIcon(d: AttachIcon.file).stroke(Theme.text.opacity(0.85), size: 15)
@@ -355,6 +357,12 @@ private struct ReplyChips: View {
             EmptyView()
         }
     }
+}
+
+private struct OpenFile: Identifiable {
+    let source: FileSource
+    let line: Int?
+    var id: String { source.id }
 }
 
 /// A mate's question the Captain relays: a surface card with an amber edge,
