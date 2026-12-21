@@ -159,6 +159,32 @@ extension Demo {
         }
     }
 
+    /// `-demoProject <n>`: start on project n's screen, pushed from its
+    /// Captain chat as the app opens it.
+    static var canvasPath: [Route]? {
+        let n = UserDefaults.standard.integer(forKey: "demoProject")
+        return n > 0 ? [.captain(n), .project(n)] : nil
+    }
+
+    /// `-demoArtifact <id>` with `-demoProject`: that artifact opens full
+    /// screen over the project, once.
+    static func takeCanvasArtifact() -> String? {
+        defer { artifactTaken = true }
+        return artifactTaken ? nil : UserDefaults.standard.string(forKey: "demoArtifact")
+    }
+
+    private static var artifactTaken = false
+
+    /// `-demoProjectScrolled` with `-demoProject`: the screen scrolled until
+    /// its mates sit under the bar, the title folded into it.
+    static var canvasScrolled: Bool { ProcessInfo.processInfo.arguments.contains("-demoProjectScrolled") }
+
+    /// `-demoArtifactAsk` with `-demoArtifact`: then "Ask about this".
+    static var canvasAsk: Bool { ProcessInfo.processInfo.arguments.contains("-demoArtifactAsk") }
+
+    /// Where `-demoProjectScrolled` scrolls the project screen to.
+    static let foldMark = "demo-fold"
+
     static let canvasBodies = [
         "ca1": """
         # Crew steering

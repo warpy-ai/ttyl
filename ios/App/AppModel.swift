@@ -153,6 +153,7 @@ final class AppModel: ObservableObject {
             if let id = UserDefaults.standard.string(forKey: "demoOpen") { path = [.mate(id)] }
             // `-demoCaptain <n>`: start in that project's Captain chat.
             if let n = Demo.opensCaptain { path = [.captain(n)] }
+            if let canvas = Demo.canvasPath { path = canvas }
             // `-demoStory <workspace>`: start in that workspace's story.
             let storyOf = UserDefaults.standard.integer(forKey: "demoStory")
             if storyOf > 0 { story = storyOf }
