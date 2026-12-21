@@ -50,11 +50,14 @@ const texts = (el: HTMLElement) => [...el.querySelectorAll('.router-line .router
 test("Captain replies open workspace mates, the newest matching artifact and exact HTTPS links", async () => {
   const opened: unknown[] = []
   const artifact = { id: 'a1', mate_id: 'c_1', workspace_id: 2, title: 'Plan', kind: 'doc', name: 'plan.md', latest: 3, updated_at: 4 }
+  const table = { ...artifact, id: 'table', kind: 'table', name: 'sales.csv' }
+  const diagram = { ...artifact, id: 'diagram', kind: 'diagram', name: 'flow.mmd' }
+  const pdf = { ...artifact, id: 'pdf', kind: 'code', name: 'Launch plan (draft).pdf' }
   const url = 'https://example.com/doc?tab=risks%20only#ready'
-  const text = `Ask #34 or #35 about plan.md and missing.md. See (${url}).`
+  const text = `Ask #34 or #35 about plan.md, SALES.CSV, flow.mmd, and Launch plan (draft).pdf. Missing: missing.md, missing.csv, sales.csv.bak. See “${url}” or ‘${url}’.`
   const bridge = {
     api: async (_method: string, path: string) => path === '/v1/artifacts?workspace=2'
-      ? [artifact, { ...artifact, id: 'a2', latest: 8, updated_at: 3 }, { ...artifact, id: 'outside', workspace_id: 3, updated_at: 9 }]
+      ? [artifact, { ...artifact, id: 'a2', latest: 8, updated_at: 3 }, { ...artifact, id: 'outside', workspace_id: 3, updated_at: 9 }, table, diagram, pdf]
       : { workspace: 2, messages: [{ id: 'reply', role: 'router', text, tasks: [], created_at: 1 }] },
     openUrl: async (target: string) => void opened.push(target),
     openArtifact: async (mate: string, ref: { id: string; version: number }) => void opened.push([mate, ref.id, ref.version]),
@@ -66,10 +69,11 @@ test("Captain replies open workspace mates, the newest matching artifact and exa
   const reply = el.querySelector('.router-line.router .router-text')!
   const targets = [...reply.querySelectorAll<HTMLElement>('button, a')]
   expect(reply.textContent).toBe(text)
-  expect(targets.map((target) => target.textContent)).toEqual(['#34', 'plan.md', url])
+  expect(targets.map((target) => target.textContent)).toEqual(['#34', 'plan.md', 'SALES.CSV', 'flow.mmd', 'Launch plan (draft).pdf', url, url])
+  expect([...reply.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual([url, url])
   expect(reply.querySelector(':scope > code')?.textContent).toBe('missing.md')
   for (const target of targets) await act(async () => target.click())
-  expect(opened).toEqual(['c_1', ['c_1', 'a1', 3], url])
+  expect(opened).toEqual(['c_1', ['c_1', 'a1', 3], ['c_1', 'table', 3], ['c_1', 'diagram', 3], ['c_1', 'pdf', 3], url, url])
   await done()
 })
 

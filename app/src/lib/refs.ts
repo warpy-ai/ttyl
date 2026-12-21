@@ -23,29 +23,34 @@ const EXT =
 
 // One alternation, tried left to right at each position. The order matters:
 // a URL before a path, owner/repo#N before a path, a file name before a word.
-const TOKEN = new RegExp(
-  [
+function referenceToken(fileNames: Iterable<string> = []): RegExp {
+  const names = [...fileNames].filter(Boolean).sort((a, b) => b.length - a.length)
+    .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  return new RegExp([
     // 1 url
-    String.raw`(https:\/\/[^\s<>"'\`]+)`,
+    String.raw`(https:\/\/[^\s<>"'\x60“”‘’]+)`,
     // 2 repo, 3 number: owner/repo#12
     String.raw`(?<![\w/.-])([A-Za-z0-9][\w.-]*\/[\w.-]+)#(\d{1,7})(?!\w)`,
     // 4 number: #12, also the second of #12/#13 (but not path/#12)
     String.raw`(?<![\w&#])(?<![^\d\s]\/)#(\d{1,7})(?![\w#])`,
-    // 5 a path with a slash: lib/ops, ./scripts/x.sh, ~/Library/Caches, src/*.ts
+    // 5 a published filename, including spaces and extensions unknown to the code heuristic
+    names.length ? String.raw`(?<![\p{L}\p{N}_/.-])(${names.join('|')})(?![\p{L}\p{N}_/-]|\.[\p{L}\p{N}_-])` : '((?!))',
+    // 6 a path with a slash: lib/ops, ./scripts/x.sh, ~/Library/Caches, src/*.ts
     String.raw`(?<![\w/@.:-])((?:~|\.{1,2})?\/?[\w.@*-]+(?:\/[\w.@*-]+)+\/?)(?![\w/])`,
-    // 6 a file name with a known extension: CLAUDE.md, tsconfig.json, .env
+    // 7 a file name with a known extension: CLAUDE.md, tsconfig.json, .env
     String.raw`(?<![\w/.-])((?:[\w-]+)?\.(?:[\w-]+\.)*(?:${EXT}))(?![\w/])`,
-    // 7 a flag: --strict, --no-verify
+    // 8 a flag: --strict, --no-verify
     String.raw`(?<![\w-])(--[a-z][\w-]*(?:=[\w./-]+)?)(?![\w-])`,
-    // 8 snake case or a leading underscore: _id, report_to_parent, MAX_HELPERS
+    // 9 snake case or a leading underscore: _id, report_to_parent, MAX_HELPERS
     String.raw`(?<![\w.])(_*[A-Za-z][A-Za-z0-9]*_[\w]*|_[A-Za-z]\w*)(?!\w)`,
-    // 9 a call: open(), Tiling::widen(), bridge.openUrl()
+    // 10 a call: open(), Tiling::widen(), bridge.openUrl()
     String.raw`(?<![\w.])([A-Za-z_][\w]*(?:(?:\.|::)[A-Za-z_]\w*)*\(\))`,
-    // 10 a Rust path: core::helpers, Tiling::widen
+    // 11 a Rust path: core::helpers, Tiling::widen
     String.raw`(?<![\w.])([A-Za-z_]\w*::[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)(?!\w)`,
-  ].join('|'),
-  'g',
-)
+  ].join('|'), names.length ? 'giu' : 'g')
+}
+
+const TOKEN = referenceToken()
 
 // Punctuation that ends a sentence rather than a URL.
 export function trimUrl(url: string): string {
@@ -79,6 +84,10 @@ function isPath(s: string): boolean {
  * it code.
  */
 export function refSegments(text: string): Segment[] {
+  return splitReferences(text, TOKEN)
+}
+
+function splitReferences(text: string, token: RegExp): Segment[] {
   const out: Segment[] = []
   let last = 0
   const push = (seg: Segment) => {
@@ -86,7 +95,7 @@ export function refSegments(text: string): Segment[] {
     if (seg.t === 'text' && prev?.t === 'text') prev.s += seg.s
     else out.push(seg)
   }
-  for (const m of text.matchAll(TOKEN)) {
+  for (const m of text.matchAll(token)) {
     const at = m.index!
     let raw = m[0]
     let seg: Segment | null = null
@@ -97,11 +106,11 @@ export function refSegments(text: string): Segment[] {
       seg = { t: 'hash', s: raw, n: Number(m[3]), repo: m[2] }
     } else if (m[4]) {
       seg = { t: 'hash', s: raw, n: Number(m[4]) }
-    } else if (m[5]) {
+    } else if (m[6]) {
       // A trailing full stop ends the sentence, not the path.
-      raw = m[5].replace(/[.]+$/, '')
+      raw = m[6].replace(/[.]+$/, '')
       if (isPath(raw)) seg = { t: 'code', s: raw }
-    } else if (m[6] || m[7] || m[8] || m[9] || m[10]) {
+    } else {
       seg = { t: 'code', s: raw }
     }
     if (!seg) continue
@@ -111,6 +120,11 @@ export function refSegments(text: string): Segment[] {
   }
   if (last < text.length) push({ t: 'text', s: text.slice(last) })
   return out
+}
+
+export function artifactRefSegments(fileNames: Iterable<string>): (text: string) => Segment[] {
+  const token = referenceToken(fileNames)
+  return (text) => splitReferences(text, token)
 }
 
 /** Where a #N or a link goes, as the box resolved it. */

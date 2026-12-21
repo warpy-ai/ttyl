@@ -4,7 +4,7 @@ import { mergeArtifact } from '../lib/artifacts.ts'
 import { t } from '../lib/i18n/index.ts'
 import { keyIndex, matches } from '../lib/keys.ts'
 import { hashQuery, insertLink, matchLinkables, mateLinkables } from '../lib/linkables.ts'
-import { refSegments, trimUrl } from '../lib/refs.ts'
+import { artifactRefSegments, trimUrl, type Segment } from '../lib/refs.ts'
 import type { CaptainArtifact } from '../lib/routerChat.ts'
 import { label } from '../lib/store.ts'
 import type { ArtifactView, MateView } from '../lib/types.ts'
@@ -98,14 +98,29 @@ export function useCaptainArtifacts(bridge: Bridge, workspace: number) {
   return result?.workspace === workspace ? result.artifacts : undefined
 }
 
+export type ReplyArtifacts = {
+  byName: ReadonlyMap<string, ArtifactView>
+  segments(text: string): Segment[]
+}
+
+export function captainReplyArtifacts(artifacts: Iterable<ArtifactView>): ReplyArtifacts {
+  const byName = new Map<string, ArtifactView>()
+  for (const artifact of artifacts) {
+    const name = artifact.name.toLowerCase()
+    const previous = byName.get(name)
+    if (!previous || artifact.updated_at > previous.updated_at) byName.set(name, artifact)
+  }
+  return { byName, segments: artifactRefSegments(byName.keys()) }
+}
+
 export function CaptainReply({ bridge, text, mates, artifacts, onOpen }: {
   bridge: Bridge
   text: string
   mates: ReadonlyMap<number, MateView>
-  artifacts: ReadonlyMap<string, ArtifactView>
+  artifacts: ReplyArtifacts
   onOpen?: (id: string) => void
 }) {
-  return refSegments(text).map((seg, i) => {
+  return artifacts.segments(text).map((seg, i) => {
     if (seg.t === 'url') {
       return <a key={i} href={seg.url} title={seg.url} onClick={(e) => {
         e.preventDefault()
@@ -117,7 +132,7 @@ export function CaptainReply({ bridge, text, mates, artifacts, onOpen }: {
       if (mate && onOpen) return <button key={i} type="button" className="ref-link" title={t('Open {name}', { name: label(mate) })} onClick={() => onOpen(mate.id)}>{seg.s}</button>
     }
     if (seg.t === 'code') {
-      const artifact = artifacts.get(seg.s.toLowerCase())
+      const artifact = artifacts.byName.get(seg.s.toLowerCase())
       if (!artifact) return <code key={i}>{seg.s}</code>
       return <button key={i} type="button" className="ref-link" title={t('Open {name}', { name: artifact.title || artifact.name })} onClick={() => {
         void bridge.openArtifact(artifact.mate_id, { id: artifact.id, title: artifact.title, kind: artifact.kind, version: artifact.latest }).catch(() => {})
