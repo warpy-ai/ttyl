@@ -1,49 +1,40 @@
 import SwiftUI
 import TtylKit
 
-/// Home: the Mac's name, what happened while you were away, then every mate
-/// grouped by project. A project is a section with its name, a line of what
-/// its mates are doing, `+` for a new mate there and a chevron that folds it;
-/// a row is one mate (its ring, its task and its state) and opens the
-/// project's pager on that mate. The bar at the bottom has Settings, a search
-/// pill with the needs-you filter, and the composer. Which projects are
-/// folded and whether the filter is on stay across launches.
+/// Home (canvas I1): your projects, the pinned ones first with their mates'
+/// latest updates, then every other project. The menu at the top has the
+/// Mac and its connection, the usage and the composer; search filters the
+/// projects and their updates. At the bottom, New project and the tab bar.
+/// Tapping a project opens it, an update its mate; holding a project pins
+/// or unpins it.
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @FocusState private var composing: Bool
     @State private var expanded = false
+    @State private var opening = Self.startsOpening
     @State private var showSettings = Self.startsInSettings
-    @State private var search = ""
-    @AppStorage(Prefs.homeNeedsOnly) private var needsOnly = false
-    @AppStorage(Prefs.homeFolded) private var folded = ""
+    @State private var searching = Self.startsSearching != nil
+    @State private var search = Self.startsSearching ?? ""
+    @FocusState private var searchFocused: Bool
+    /// The pinned projects whose updates are all open.
+    @State private var unfolded = Self.startsUnfolded
+    /// Bumped by the Projects tab: the list goes back to its top.
+    @State private var toTop = 0
+    @AppStorage(Prefs.homePinned) private var pins = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var mates: [Mate] { model.board.byPriority }
-
     var body: some View {
+        let home = model.board.home(pins: Pins.parse(pins))
+        let empty = home.pinned.isEmpty && home.all.isEmpty
         NavigationStack(path: $model.path) {
             ZStack(alignment: .bottom) {
-                Group {
-                    if mates.isEmpty {
-                        VStack(spacing: 0) {
-                            TopBar(onHost: { showSettings = true })
-                                .padding(.horizontal, 16)
-                                .launchArrival(0)
-                            Group {
-                                if model.connection == .connecting && model.board.host.isEmpty {
-                                    Connecting(name: model.pairing?.macName ?? "Mac")
-                                } else {
-                                    EmptyHome(onStart: { expanded = true; composing = true })
-                                }
-                            }
-                            .launchArrival(1)
-                        }
-                    } else {
-                        projects
-                    }
+                VStack(spacing: 0) {
+                    topBar.launchArrival(0)
+                    if empty { emptyHome } else { list(home) }
                 }
-                // The keyboard lifts the bar, not the list.
+                // The keyboard lifts the composer, not the list.
                 .ignoresSafeArea(.keyboard)
+                fade
                 if composing {
                     // Tapping away puts the keyboard down and keeps the draft.
                     Color.black.opacity(0.35)
@@ -51,11 +42,17 @@ struct HomeView: View {
                         .onTapGesture { composing = false }
                         .transition(.opacity)
                 }
-                HomeBar(composing: $composing, expanded: $expanded, search: $search, needsOnly: $needsOnly,
-                        onSettings: { showSettings = true })
-                    .padding(.bottom, 8)
+                HomeBar(composing: $composing, expanded: $expanded, opening: $opening,
+                        tabs: HomeTabs(onProjects: { toTop += 1 },
+                                       onArtifacts: (home.pinned.first ?? home.all.first).map { p in
+                                           { model.path.append(.project(p.n)) }
+                                       },
+                                       onSettings: { showSettings = true }))
             }
-            .animation(Motion.fade, value: mates.isEmpty)
+            // The keyboard lifts the composer; while you search, New
+            // project and the tabs stay under it.
+            .ignoresSafeArea(.keyboard, edges: expanded || composing ? [] : .bottom)
+            .animation(Motion.fade, value: empty)
             .animation(Motion.fade, value: composing)
             .background(Theme.bg.ignoresSafeArea())
             .background(SwipeBack())
@@ -96,292 +93,320 @@ struct HomeView: View {
         #endif
     }
 
+    /// `-demo -demoUnfold 1` starts with project 1's updates all shown.
+    private static var startsUnfolded: Set<Int> {
+        #if DEBUG
+        return Demo.isOn ? Demo.canvasUnfolded : []
+        #else
+        return []
+        #endif
+    }
+
+    /// `-demo -demoNewProject` starts with New project tapped.
+    private static var startsOpening: HomeBar.Opening? {
+        #if DEBUG
+        return Demo.isOn && Demo.canvasNewProject ? .newProject : nil
+        #else
+        return nil
+        #endif
+    }
+
+    /// `-demo -demoSearch crew` starts searching for "crew".
+    private static var startsSearching: String? {
+        #if DEBUG
+        return Demo.isOn ? Demo.canvasSearch : nil
+        #else
+        return nil
+        #endif
+    }
+
+    // ---- the top bar -------------------------------------------------------------
+
+    /// The menu and search, 52 pt under the status bar; while searching,
+    /// the search field and Cancel.
+    private var topBar: some View {
+        HStack(spacing: 4) {
+            if searching {
+                searchField.transition(.opacity)
+            } else {
+                menu
+                Spacer(minLength: 0)
+                Button(action: openSearch) { icon(PathIcon.search) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(t("Search"))
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 52)
+        .animation(Motion.fade, value: searching)
+    }
+
+    /// What home has no other place for: the Mac and its connection, the
+    /// usage of its agents, and the composer.
+    private var menu: some View {
+        Menu {
+            Section {
+                Button(t("Compose"), systemImage: "square.and.pencil") { opening = .compose }
+                if let usage { Text(verbatim: usage) }
+            } header: {
+                Text(verbatim: host)
+            }
+        } label: {
+            icon(PathIcon.menu)
+        }
+        .accessibilityLabel(t("Menu"))
+    }
+
+    /// "studio-mac · connected".
+    private var host: String {
+        let name = model.board.host.isEmpty ? (model.pairing?.macName ?? "Mac") : model.board.host
+        let status: String
+        switch model.connection {
+        case .live: status = t("connected")
+        case .connecting: status = t("connecting")
+        case .offline: status = t("offline")
+        }
+        return "\(name) · \(status)"
+    }
+
+    /// "Usage 62%, resets 14:20".
+    private var usage: String? {
+        guard let w = model.board.usage.headline, let used = w.used else { return nil }
+        return t("Usage {n}%", ["n": Int(used)]) + (w.resetsAt.map { t(", resets {time}", ["time": Theme.clock($0)]) } ?? "")
+    }
+
+    private func icon(_ d: String) -> some View {
+        PathIcon(d: d)
+            .stroke(Theme.text, size: 22)
+            .frame(width: 40, height: 40)
+            .contentShape(Circle())
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                PathIcon(d: PathIcon.search).stroke(Theme.dim, size: 18)
+                TextField(t("Search projects"), text: $search)
+                    .font(.step(.body))
+                    .focused($searchFocused)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    // The field is only in the tree once searching, so focus it as it arrives.
+                    .onAppear { DispatchQueue.main.async { searchFocused = true } }
+                if !search.isEmpty {
+                    Button { search = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.faint)
+                            .frame(width: 28, height: 40)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(t("Clear search"))
+                }
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, 6)
+            .frame(height: 40)
+            .background(Theme.surface, in: Capsule())
+            .overlay(Capsule().stroke(Theme.edge))
+            Button(t("Cancel"), action: closeSearch)
+                .font(.step(.chip))
+                .foregroundStyle(Theme.text)
+                .padding(.horizontal, 8)
+                .frame(minHeight: 44)
+                .buttonStyle(.plain)
+        }
+        .padding(.leading, 8)
+    }
+
+    private func openSearch() { searching = true }
+
+    private func closeSearch() {
+        search = ""
+        searchFocused = false
+        searching = false
+    }
+
     // ---- the projects ------------------------------------------------------------
 
-    private var foldedSet: Set<Int> { Set(folded.split(separator: ",").compactMap { Int($0) }) }
+    private static let top = "top"
 
-    private func fold(_ n: Int) {
-        var set = foldedSet
-        if !set.insert(n).inserted { set.remove(n) }
-        folded = set.sorted().map(String.init).joined(separator: ",")
+    /// A project as listed, with the update lines under its row.
+    private struct Entry: Identifiable {
+        let project: HomeProject
+        let updates: [Mate]
+        var id: Int { project.n }
     }
 
     private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var filtering: Bool { needsOnly || !query.isEmpty }
 
-    /// Whether a mate passes the needs-you filter and the search words.
-    private func shown(_ m: Mate, project: String) -> Bool {
-        let board = model.board
-        if needsOnly && board.priority(of: m) > 2 { return false }
-        guard !query.isEmpty else { return true }
-        return [m.label, m.role ?? "", m.statusNote ?? "", m.lastReply ?? "", project]
-            .contains { $0.localizedCaseInsensitiveContains(query) }
+    /// The projects as shown: a pinned one with its updates, the rest as
+    /// rows alone. While searching, a project whose name matches keeps
+    /// them; otherwise it shows only the updates that match, and a project
+    /// with none is left out.
+    private func entries(_ list: [HomeProject], updates: Bool) -> [Entry] {
+        guard !query.isEmpty else { return list.map { Entry(project: $0, updates: updates ? $0.updates : []) } }
+        return list.compactMap { p in
+            if WorkspaceStory.title(p.n, model.board).localizedCaseInsensitiveContains(query) {
+                return Entry(project: p, updates: updates ? p.updates : [])
+            }
+            let hits = p.updates.filter(matches)
+            return hits.isEmpty ? nil : Entry(project: p, updates: hits)
+        }
     }
 
-    private var projects: some View {
-        let board = model.board
-        let all = board.workspaceGroups
-        let groups: [(group: WorkspaceGroup, mates: [Mate], name: String)] = all.compactMap { g in
-            let name = WorkspaceStory.title(g.workspace.n, board)
-            let list = g.mates.filter { shown($0, project: name) }
-            // While filtering, a project with nothing to show is left out.
-            return filtering && list.isEmpty ? nil : (g, list, name)
-        }
-        let manyWorkspaces = all.filter { !$0.mates.isEmpty }.count > 1
+    private func matches(_ m: Mate) -> Bool {
+        [m.label, m.role ?? "", MateLook(m, model.board).words].contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+
+    private func list(_ home: HomeProjects) -> some View {
+        let pinned = entries(home.pinned, updates: true)
+        let all = entries(home.all, updates: false)
         // The order the rows blur in when the launch splash opens, top down.
-        let header = 1 + (model.briefing == nil ? 0 : 1) + board.proposals.count
-        return ScrollView {
-            VStack(alignment: .leading, spacing: Theme.groupGap) {
-                TopBar(onHost: { showSettings = true })
-                    .launchArrival(0)
-                if let b = model.briefing {
-                    BriefingCard(briefing: b, onOpen: open, onDismiss: {
-                        withAnimation(Motion.settle) { model.dismissBriefing() }
-                    })
-                    .launchArrival(1)
+        let first = 2 + cardCount
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(t("Projects"))
+                        .type(.large)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.bottom, 12)
+                        .id(Self.top)
+                        .launchArrival(1)
+                    if cardCount > 0 {
+                        cards.padding(.bottom, 12)
+                    }
+                    if !pinned.isEmpty {
+                        label(t("Pinned"), top: 10)
+                        ForEach(Array(pinned.enumerated()), id: \.element.id) { i, e in
+                            block(e).launchArrival(first + i)
+                        }
+                    }
+                    if !all.isEmpty {
+                        label(t("All"), top: pinned.isEmpty ? 10 : 18)
+                        ForEach(Array(all.enumerated()), id: \.element.id) { i, e in
+                            block(e).launchArrival(first + pinned.count + i)
+                        }
+                    }
+                    if pinned.isEmpty && all.isEmpty {
+                        Text(t("No projects match"))
+                            .type(.body)
+                            .foregroundStyle(Theme.dim)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 40)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, HomeBar.clearance)
+                .animation(reduceMotion ? nil : Motion.settle, value: model.board.proposals.map(\.id))
+            }
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: toTop) {
+                withAnimation(reduceMotion ? Motion.fade : Motion.settle) { proxy.scrollTo(Self.top, anchor: .top) }
+            }
+        }
+    }
+
+    private func block(_ e: Entry) -> some View {
+        let n = e.id
+        let motion = reduceMotion ? Motion.fade : Motion.settle
+        return HomeProjectBlock(
+            project: e.project, updates: e.updates, showsAll: unfolded.contains(n),
+            onMore: { withAnimation(motion) { if unfolded.remove(n) == nil { unfolded.insert(n) } } },
+            onPin: { withAnimation(motion) { pins = Pins.toggle(n, in: pins) } },
+            onStart: { opening = .newMate(n) })
+    }
+
+    private func label(_ title: String, top: CGFloat) -> some View {
+        Text(title)
+            .type(.section)
+            .foregroundStyle(Theme.dim)
+            .padding(.top, top)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    // ---- what comes before the projects --------------------------------------------
+
+    private var cardCount: Int {
+        let notices = (offlineReason == nil ? 0 : 1) + (model.versionMismatch == nil ? 0 : 1)
+        return notices + (model.briefing == nil ? 0 : 1) + model.board.proposals.count
+    }
+
+    private var offlineReason: String? {
+        if case .offline(let why?) = model.connection { return why }
+        return nil
+    }
+
+    /// Why the Mac is out of reach, a version that doesn't fit, what
+    /// happened while you were away and new mates waiting for you.
+    private var cards: some View {
+        let manyProjects = model.board.workspaceGroups.filter { !$0.mates.isEmpty }.count > 1
+        return VStack(alignment: .leading, spacing: 12) {
+            notices
+            if let b = model.briefing {
+                BriefingCard(briefing: b, onOpen: { model.path.append(.mate($0.id)) }, onDismiss: {
+                    withAnimation(Motion.settle) { model.dismissBriefing() }
+                })
+                .transition(Motion.slide(.top, reduce: reduceMotion))
+            }
+            // A new mate proposed for your ask, or by a mate's handoff: it waits for you.
+            ForEach(model.board.proposals) { r in
+                ProposalCard(route: r, showProject: manyProjects)
                     .transition(Motion.slide(.top, reduce: reduceMotion))
-                }
-                // A new mate proposed for your ask, or by a mate's handoff: it waits for you.
-                ForEach(board.proposals) { r in
-                    ProposalCard(route: r, showProject: manyWorkspaces)
-                        .launchArrival(header - 1)
-                        .transition(Motion.slide(.top, reduce: reduceMotion))
-                }
-                if groups.isEmpty {
-                    Text(needsOnly && query.isEmpty ? t("Nothing needs you") : t("No mates match"))
-                        .font(.step(.body))
-                        .foregroundStyle(Theme.dim)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 40)
-                }
-                // Lazy, so a row scrolled away stops its orb's 30 fps canvas.
-                LazyVStack(alignment: .leading, spacing: 18) {
-                    ForEach(Array(groups.enumerated()), id: \.element.group.id) { i, g in
-                        section(g.group, mates: g.mates, name: g.name)
-                            .launchArrival(header + i)
-                    }
-                }
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, HomeBar.clearance)
-            .animation(reduceMotion ? nil : Motion.settle, value: mates.map(\.id))
-            .animation(reduceMotion ? nil : Motion.settle, value: board.proposals.map(\.id))
-            .animation(reduceMotion ? nil : Motion.settle, value: folded)
         }
-        .scrollIndicators(.hidden)
-        .scrollDismissesKeyboard(.interactively)
-        .overlay(alignment: .top) {
-            // Keeps the scrolled list out from under the status bar.
-            Color.clear.frame(height: 0).background(Theme.bg.opacity(0.96), ignoresSafeAreaEdges: .top)
+        .launchArrival(1)
+    }
+
+    /// Why the Mac is out of reach, and a version that doesn't fit.
+    @ViewBuilder private var notices: some View {
+        if let why = offlineReason {
+            notice(why, color: Theme.errorText, ground: Theme.error.opacity(0.1))
+        }
+        if let mismatch = model.versionMismatch {
+            notice(mismatch == .updateMac
+                   ? t("Update ttyl on your Mac to work with this version of the app.")
+                   : t("Update the ttyl app on this iPhone to work with your Mac."),
+                   color: Theme.ask, ground: Theme.ask.opacity(0.12))
         }
     }
 
-    /// One project: its heading, then its mates unless it is folded. A
-    /// filter shows what it matched whatever is folded.
-    private func section(_ g: WorkspaceGroup, mates list: [Mate], name: String) -> some View {
-        let n = g.workspace.n
-        let isFolded = foldedSet.contains(n) && !filtering
-        return VStack(alignment: .leading, spacing: 0) {
-            heading(n, name: name, mates: g.mates, isFolded: isFolded)
-            if !isFolded {
-                if list.isEmpty {
-                    Text("No mates yet")
-                        .font(.step(.sub))
-                        .foregroundStyle(Theme.faint)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 10)
-                }
-                ForEach(list) { m in
-                    QueueRow(mate: m, onOpen: { open(m) })
-                        .transition(Motion.leave(.trailing, reduce: reduceMotion))
-                }
-            }
-        }
+    private func notice(_ text: String, color: Color, ground: Color) -> some View {
+        Text(text)
+            .type(.sub)
+            .foregroundStyle(color)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(ground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
-    /// The project's name and what its mates are doing; `+` starts a mate
-    /// in it and the chevron folds it.
-    private func heading(_ n: Int, name: String, mates list: [Mate], isFolded: Bool) -> some View {
-        let board = model.board
-        let count = HomeCount(list.map { (board.bubble(of: $0), $0.status) })
-        return HStack(spacing: 0) {
-            Button { fold(n) } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: name)
-                        .font(.step(.nav))
-                        .lineLimit(1)
-                    CountSummary.text(count, empty: list.isEmpty)
-                        .font(.step(.sub))
-                        .lineLimit(1)
-                    if let folder = board.workspaces[n]?.folder {
-                        Text(verbatim: shortHomePath(folder))
-                            .font(.step(.code))
-                            .foregroundStyle(Theme.faint)
-                            .lineLimit(1)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 8)
-                .frame(minHeight: 48)
-                .contentShape(Rectangle())
+    // ---- empty, connecting and the fade -----------------------------------------------
+
+    private var emptyHome: some View {
+        VStack(spacing: 12) {
+            if offlineReason != nil || model.versionMismatch != nil {
+                notices.padding(.horizontal, 20)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(name)
-            .accessibilityValue(isFolded ? t("folded") : t("open"))
-            .accessibilityHint(isFolded ? t("Opens the list") : t("Folds the list"))
-            Button {
-                model.starting = n
-                model.story = nil
-            } label: {
-                Image(systemName: "plus").font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+            if model.connection == .connecting && model.board.host.isEmpty {
+                Connecting(name: model.pairing?.macName ?? "Mac")
+            } else {
+                EmptyHome(onStart: { opening = .compose })
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(t("Start a mate in {name}", ["name": name]))
-            Button { fold(n) } label: {
-                Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.dim)
-                    .rotationEffect(.degrees(isFolded ? -90 : 0))
-                    .frame(width: 40, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHidden(true)
         }
-        .foregroundStyle(Theme.text)
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isHeader)
+        .launchArrival(1)
     }
 
-    /// A mate opens in its project's pager. An ask waits there, at the end
-    /// or in its helper's tab.
-    private func open(_ m: Mate) {
-        model.path.append(.mate(m.id))
+    /// The list fades out under New project and the tabs.
+    private var fade: some View {
+        LinearGradient(stops: [.init(color: Theme.bg.opacity(0), location: 0), .init(color: Theme.bg, location: 0.4)],
+                       startPoint: .top, endPoint: .bottom)
+            .frame(height: HomeBar.dock + 36)
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
     }
 }
 
-// ---- top bar ----------------------------------------------------------------
-
-/// The Mac's name and connection (opens Settings), and the usage ring.
-struct TopBar: View {
-    @EnvironmentObject var model: AppModel
-    var onHost: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Button(action: onHost) {
-                    HStack(spacing: 7) {
-                        Circle().fill(dot).frame(width: 7, height: 7)
-                        Text(verbatim: model.board.host.isEmpty ? (model.pairing?.macName ?? "Mac") : model.board.host)
-                            .font(.step(.chip))
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(Theme.text)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 32)
-                    .background(Theme.surface, in: Capsule())
-                    .overlay(Capsule().stroke(Theme.edge))
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(t("Settings, {status}", ["status": status]))
-                Spacer()
-                UsageRing(usage: model.board.usage)
-            }
-            if case .offline(let why?) = model.connection {
-                Text(why)
-                    .font(.step(.sub))
-                    .foregroundStyle(Theme.errorText)
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.error.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-            if let mismatch = model.versionMismatch {
-                Text(mismatch == .updateMac
-                     ? t("Update ttyl on your Mac to work with this version of the app.")
-                     : t("Update the ttyl app on this iPhone to work with your Mac."))
-                    .font(.step(.sub))
-                    .foregroundStyle(Theme.ask)
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.ask.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-        }
-        .padding(.top, 4)
-    }
-
-    private var dot: Color {
-        switch model.connection {
-        case .live: return Theme.ok
-        case .connecting: return Theme.ask
-        case .offline: return Theme.error
-        }
-    }
-
-    private var status: String {
-        switch model.connection {
-        case .live: return t("connected")
-        case .connecting: return t("connecting")
-        case .offline: return t("offline")
-        }
-    }
-}
-
-struct UsageRing: View {
-    let usage: Usage
-
-    var body: some View {
-        if let w = usage.headline, let used = w.used {
-            let color: Color = w.status == .limited ? Theme.error : (used >= 70 ? Theme.ask : Theme.dim)
-            HStack(spacing: 6) {
-                ZStack {
-                    Circle().stroke(Theme.edge, lineWidth: 2.5)
-                    Circle().trim(from: 0, to: min(1, used / 100))
-                        .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                }
-                .frame(width: 16, height: 16)
-                Text(verbatim: "\(Int(used))%").font(.step(.code)).foregroundStyle(color)
-            }
-            .frame(minHeight: 44)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(t("Usage {n} percent", ["n": Int(used)]) + (w.resetsAt.map { t(", resets {time}", ["time": Theme.clock($0)]) } ?? ""))
-        }
-    }
-}
-
-// ---- the count and the queue ------------------------------------------------
-
-/// A project's mates by state in one line: asks in amber and crashes in
-/// red, then the quiet ones.
-enum CountSummary {
-    /// "2 asks · 1 crash · 2 working, 1 stalled, 2 idle". A mate stalled
-    /// long enough to need you is in the first part, in ink.
-    static func text(_ c: HomeCount, empty: Bool = false) -> Text {
-        let (asks, replies, errors) = (c.asks, c.replies, c.errors)
-        let (working, stalled, idle) = (c.working, c.stalled, c.idle)
-        var parts: [(String, Color)] = []
-        if asks > 0 { parts.append((asks == 1 ? t("1 ask") : t("{n} asks", ["n": asks]), Theme.ask)) }
-        if replies > 0 { parts.append((replies == 1 ? t("1 reply") : t("{n} replies", ["n": replies]), Theme.text)) }
-        if errors > 0 { parts.append((errors == 1 ? t("1 crash") : t("{n} crashes", ["n": errors]), Theme.errorText)) }
-        if c.stalledNeeds > 0 { parts.append((c.stalledNeeds == 1 ? t("1 stalled") : t("{n} stalled", ["n": c.stalledNeeds]), Theme.text)) }
-        var rest: [String] = []
-        if working > 0 { rest.append(working == 1 ? t("1 working") : t("{n} working", ["n": working])) }
-        if stalled > 0 { rest.append(stalled == 1 ? t("1 stalled") : t("{n} stalled", ["n": stalled])) }
-        if idle > 0 { rest.append(idle == 1 ? t("1 idle") : t("{n} idle", ["n": idle])) }
-        if !rest.isEmpty { parts.append((rest.joined(separator: ", "), Theme.dim)) }
-        if parts.isEmpty { return Text(verbatim: empty ? t("No mates yet") : t("Nothing needs you")).foregroundStyle(Theme.dim) }
-        return parts.enumerated().reduce(Text(verbatim: "")) { text, p in
-            text + Text(verbatim: p.offset > 0 ? " · " : "").foregroundStyle(Theme.dim)
-                + Text(verbatim: p.element.0).foregroundStyle(p.element.1)
-        }
-    }
-}
-
+/// A group's name and how many it holds.
 struct SectionLabel: View {
     let title: String
     let count: Int
@@ -396,125 +421,6 @@ struct SectionLabel: View {
         .padding(.horizontal, 4)
         .padding(.top, 8)
         .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// One mate in a project: its status ring, its name and what it does (what
-/// it wants or is doing, in the state's colour), the state in a word and a
-/// chevron. Tap opens the project's pager on the mate; hold for the rest.
-struct QueueRow: View {
-    @EnvironmentObject var model: AppModel
-    let mate: Mate
-    var onOpen: () -> Void
-
-    var body: some View {
-        let bubble = model.board.bubble(of: mate)
-        let cell = CellState(bubble, status: mate.status)
-        Button(action: onOpen) {
-            HStack(spacing: 12) {
-                StatusCell(mate: mate, state: cell, size: 40)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) {
-                        Text(verbatim: mate.label).fontWeight(.semibold).layoutPriority(1)
-                        if let role = mate.role, !role.isEmpty {
-                            Text(verbatim: role).foregroundStyle(Theme.dim)
-                        }
-                    }
-                    .font(.step(.body))
-                    .lineLimit(1)
-                    Text(verbatim: note(bubble, cell))
-                        .font(.step(.sub))
-                        .foregroundStyle(color(cell))
-                        .lineLimit(1)
-                    if cell == .error, let step = crashStep {
-                        Text(t("Stopped at {step}", ["step": step]))
-                            .font(.step(.code))
-                            .foregroundStyle(Theme.dim)
-                            .lineLimit(1)
-                    }
-                }
-                .opacity(cell == .idle ? 0.55 : 1)
-                Spacer(minLength: 8)
-                Text(verbatim: word(bubble, cell))
-                    .font(.step(.section))
-                    .foregroundStyle(color(cell))
-                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.faint)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            if mate.status == .running {
-                Button("Stop", systemImage: "stop.fill") { model.stop(mate.id) }
-            }
-            if bubble == .later {
-                Button("Bring back", systemImage: "sun.max") { model.bringBack(mate.id) }
-            } else {
-                Button("Later", systemImage: "moon") { model.later(mate.id) }
-            }
-            Button("Settle", systemImage: "checkmark") { model.settle(mate.id) }
-            Button("Restart", systemImage: "arrow.clockwise") { model.restart(mate.id) }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(MateBubble.describe(bubble))
-    }
-
-    /// The state in a word, at the row's end.
-    private func word(_ bubble: BubbleState, _ cell: CellState) -> String {
-        switch cell {
-        case .asks: return t("Asking")
-        case .error: return t("Crashed")
-        case .reply: return t("Replied")
-        case .stalled: return t("Stalled")
-        case .working: return t("Working")
-        case .idle:
-            switch bubble {
-            case .held: return t("Held")
-            case .offline: return t("Offline")
-            case .later: return t("Later")
-            default: return t("Idle")
-            }
-        }
-    }
-
-    private func note(_ bubble: BubbleState, _ cell: CellState) -> String {
-        switch cell {
-        case .asks:
-            if let a = model.board.approvalIncludingHelpers(for: mate.id) { return ReviewView.askLine(a) }
-            return mate.helperAsk ?? mate.statusNote ?? t("Waiting for you")
-        case .error: return mate.statusNote ?? t("Stopped unexpectedly")
-        case .reply: return mate.lastReply ?? mate.statusNote ?? t("Waiting for you")
-        case .stalled: return mate.statusNote ?? t("No output for {time}", ["time": Theme.ago(mate.statusSince)])
-        case .working: return mate.statusNote ?? t("Working…")
-        case .idle:
-            switch bubble {
-            case .held: return t("Waiting for the usage limit")
-            case .offline: return MateLook.offline(mate)
-            case .later: return mate.lastReply ?? mate.statusNote ?? t("Later")
-            default: return mate.lastReply ?? mate.statusNote ?? t("Nothing needs you")
-            }
-        }
-    }
-
-    private func color(_ cell: CellState) -> Color {
-        switch cell {
-        case .asks: return Theme.ask
-        case .error: return Theme.errorText
-        case .reply: return Theme.text
-        case .stalled: return Theme.text.opacity(0.8)
-        case .working, .idle: return Theme.dim
-        }
-    }
-
-    private static let crashWindow: Int64 = 30_000
-
-    private var crashStep: String? {
-        guard let turn = model.board.turns[mate.id] else { return nil }
-        if let end = turn.endedAt, abs(end - mate.statusSince) > Self.crashWindow { return nil }
-        return turn.entries.last { $0.kind == .tool }?.text
     }
 }
 

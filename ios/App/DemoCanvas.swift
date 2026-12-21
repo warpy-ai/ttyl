@@ -12,6 +12,16 @@ extension Demo {
     /// The projects pinned on home.
     static let canvasPins = "1,2,3"
 
+    /// `-demoUnfold 1`: home opens with project 1's updates all shown (I1's
+    /// second phone).
+    static var canvasUnfolded: Set<Int> { Set(Pins.parse(UserDefaults.standard.string(forKey: "demoUnfold") ?? "")) }
+
+    /// `-demoSearch crew`: home opens searching for "crew".
+    static var canvasSearch: String? { UserDefaults.standard.string(forKey: "demoSearch") }
+
+    /// `-demoNewProject`: home opens with New project tapped.
+    static var canvasNewProject: Bool { ProcessInfo.processInfo.arguments.contains("-demoNewProject") }
+
     private static let folders = [1: "ttyl", 2: "lerio_front", 3: "2u", 4: "vcai", 5: "datastudy"]
 
     static func canvasBoard() -> Board {
