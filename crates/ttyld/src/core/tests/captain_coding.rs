@@ -190,16 +190,16 @@ async fn captain_coding_isolates_shared_repo_turns_and_reloads_after_restart() {
         .unwrap();
     assert!(core.cancel_captain_turn(b, &turn_a).is_err());
     assert!(core.captain_changes(b, &turn_a).is_err());
-    assert!(core
+    let private = core
         .captain_code(
             b,
             RouterChatSay {
                 artifacts: vec![RouterArtifactIn::Latest(artifact)],
                 ..say("Read A's artifact")
-            }
+            },
         )
-        .await
-        .is_err());
+        .await;
+    assert!(matches!(private, Err(CoreError::BadRequest(e)) if e.contains("no matching version")));
     assert!(core.reassign_session(&session, &specialist.id).is_err());
     assert_eq!(last_turn(&core, b).state.as_deref(), Some("running"));
 
@@ -230,6 +230,14 @@ async fn captain_coding_isolates_shared_repo_turns_and_reloads_after_restart() {
     reply(&core, &mate_b, conn_b, &turn_b, "late B");
     activity(&core, &mate_b, conn_b, &turn_b, true);
     assert_eq!(last_turn(&core, b).state.as_deref(), Some("canceled"));
+    core.channel_closed(&mate_b, conn_b);
+    core.captain_code(b, say("Cancel before delivery"))
+        .await
+        .unwrap();
+    let queued = last_turn(&core, b).coding_turn.unwrap();
+    core.cancel_captain_turn(b, &queued).unwrap();
+    let untouched = core.captain_changes(b, &queued).unwrap();
+    assert!(!untouched.running && untouched.files.is_empty());
 
     core.captain_code(a, say("Follow up in A")).await.unwrap();
     assert_eq!(
@@ -244,8 +252,7 @@ async fn captain_coding_isolates_shared_repo_turns_and_reloads_after_restart() {
         std::fs::read_to_string(worktree_a.join("same.txt")).unwrap(),
         "from A\n"
     );
-    core.channel_closed(&mate_a, conn_a);
-    // Wait for the persisted Changes write before simulating a daemon restart.
+    // Wait for the persisted Changes write before simulating an abrupt daemon restart.
     for _ in 0..200 {
         if core.saved_captain_changes(&mate_a, &turn_a).is_some() {
             break;
