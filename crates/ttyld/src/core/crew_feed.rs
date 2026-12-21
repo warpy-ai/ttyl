@@ -210,6 +210,14 @@ pub(super) fn judge(ev: &Ev, ctx: &Ctx) -> Verdict {
                 0.93,
                 why("guard_failed", &[], "a guard check refused your handoff"),
             ),
+            "required_ci_failed" => (
+                0.91,
+                why(
+                    "required_ci_failed",
+                    &[],
+                    "a required check failed on your implementation PR",
+                ),
+            ),
             "claim_refused" => (0.9, why("claim_refused", &[], "your claim was refused")),
             "requeue" => (
                 0.7,

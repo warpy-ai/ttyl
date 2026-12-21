@@ -217,6 +217,15 @@ The pull-request checks ask `gh` in the sender's folder and in each git folder
 just below it. Any other text stays prose for the reader and is not enforced,
 so existing maps keep working. Guards only run in a workspace with Crew on.
 
+For handoffs to `review`, the `app`, `ttyld`, `ios`, `channel`, and `site`
+lanes require GitHub CI in addition to their map guards. Other review edges can
+opt in with `ci_green`. Put the GitHub PR links in the handoff so ttyld can check
+each PR's head and the required status checks on its base branch. The handoff
+stays attached to the implementation claim while checks run or GitHub cannot
+verify them. The destination task is queued once, with the verified heads in its
+context, after every required check passes. A repository with no configured
+required checks needs a branch rule before ttyld can release the handoff.
+
 ## Limits are not guards
 
 The handoff limits (12 handoffs a run, 30 an hour per mate, merges only by

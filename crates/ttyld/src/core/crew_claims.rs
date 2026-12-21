@@ -653,6 +653,9 @@ impl Core {
         for (id, ws, run, stage, role, mate, epoch, lease_until, renewed_at, session, claimed_at) in
             rows
         {
+            if super::crew_review_ci::waiting(&inner.db, &id) {
+                continue;
+            }
             let live = inner.live.get(&mate).filter(|l| !l.closing);
             let is_live = live.is_some();
             // In a turn, or waiting on the owner (an ask, a merge card). A
@@ -1049,6 +1052,9 @@ impl Core {
             .unwrap_or(0);
         let mut maps: std::collections::HashMap<u32, crew::CrewMap> = Default::default();
         for (id, ws, run, stage, mate, task, claimed_at, renewed_at) in rows {
+            if super::crew_review_ci::waiting(&inner.db, &id) {
+                continue;
+            }
             let map = maps
                 .entry(ws)
                 .or_insert_with(|| super::factory::crew_map(&inner.db, &inner.data_dir, ws).map);

@@ -41,6 +41,7 @@ pub(super) const NEEDS: i64 = 1;
 pub(super) const NEW: i64 = 0;
 
 /// A handoff aimed at a stage of the crew map.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub(super) struct StageTarget {
     pub stage: String,
     pub role: String,
@@ -58,7 +59,12 @@ pub(super) enum Routed {
     Blocked(String, String),
 }
 
-fn has_role(db: &rusqlite::Connection, live: Option<&Live>, mate_id: &str, role: &str) -> bool {
+pub(super) fn has_role(
+    db: &rusqlite::Connection,
+    live: Option<&Live>,
+    mate_id: &str,
+    role: &str,
+) -> bool {
     if let Some(l) = live {
         return serves(l.rec.name.as_deref(), &l.rec.profile, role);
     }
@@ -150,7 +156,7 @@ pub(super) fn role_mates<'a>(inner: &'a Inner, n: u32, role: &str) -> Vec<&'a Li
 
 /// Rework when `run` already went to a mate of `role`; then that mate is who
 /// the run prefers. Otherwise new work.
-fn classify(inner: &Inner, run: &str, role: &str) -> (i64, Option<String>) {
+pub(super) fn classify(inner: &Inner, run: &str, role: &str) -> (i64, Option<String>) {
     let Ok(mut stmt) = inner
         .db
         .prepare("SELECT to_id FROM handoffs WHERE run = ?1 ORDER BY created_at DESC")
@@ -828,6 +834,16 @@ impl Core {
         st: &StageTarget,
         cwd: Option<&str>,
     ) -> Result<(), String> {
+        self.check_edge_guards(from, st, cwd, false)
+    }
+
+    pub(super) fn check_edge_guards(
+        &self,
+        from: &str,
+        st: &StageTarget,
+        cwd: Option<&str>,
+        required_ci: bool,
+    ) -> Result<(), String> {
         let guards = {
             let inner = self.lock();
             let n = inner
@@ -837,8 +853,10 @@ impl Core {
             let map = factory::crew_map(&inner.db, &inner.data_dir, n).map;
             let held = crew_claims::held_on(&inner.db, from, None);
             let stages: Vec<&crew::Stage> = match &held {
-                Some((_, _, s)) => map.stage(s).into_iter().collect(),
-                None => map
+                Some((_, _, s)) if !required_ci || s != crew_claims::DIRECT => {
+                    map.stage(s).into_iter().collect()
+                }
+                _ => map
                     .stages
                     .iter()
                     .filter(|s| has_role(&inner.db, inner.live.get(from), from, &s.role))
@@ -860,6 +878,9 @@ impl Core {
                         guards.push(g);
                     }
                 }
+            }
+            if required_ci {
+                guards.retain(|guard| *guard != crew_guard::Guard::CiGreen);
             }
             if guards.is_empty() {
                 return Ok(());

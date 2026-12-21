@@ -412,3 +412,137 @@ fn a_command_printing_more_than_a_pipe_holds_still_finishes() {
     .unwrap();
     assert!(t.elapsed().as_secs() < 10);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn required_ci_keeps_the_source_claim_and_creates_one_review_task() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let f = fixture();
+    team_on(&f);
+    set_map(&f, "ci_green");
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let rev = named(&f.core, "review", None);
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (_rc, _rrx) = connect(&f.core, &rev.id);
+    hand(&f, &pm.id, pc, "implement", "Implement the change", None).unwrap();
+
+    let test_dir = tempfile::tempdir().unwrap();
+    let gh = test_dir.path().join("gh");
+    let state = test_dir.path().join("checks");
+    let head = "0000000000000000000000000000000000000042";
+    std::fs::write(
+        &gh,
+        format!(
+            r#"#!/bin/sh
+case "$1/$2" in
+  api/graphql) echo '{{"data":{{"repository":{{"pullRequest":{{"headRefOid":"{head}","baseRefName":"main","state":"OPEN","isDraft":false,"baseRef":{{"branchProtectionRule":null}}}}}}}}}}' ;;
+  api/*) echo '[{{"type":"required_status_checks","parameters":{{"required_status_checks":[{{"context":"Linux"}},{{"context":"Windows"}}]}}}}]' ;;
+  pr/checks)
+    test "$3" = 42 && test "$5" = example/app && test "$6" = --required || exit 99
+    cat '{}'
+    ;;
+  *) exit 99 ;;
+esac
+"#,
+            state.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let target = format!("#{}", rev.number);
+    hand(&f, &eng.id, ec, &target, "Review example/app#42", None).unwrap();
+    hand(&f, &eng.id, ec, "review", "Review example/app#42", None).unwrap();
+    let (claim, intent, at, source): (String, String, i64, String) = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT gate.claim_id, gate.intent, gate.next_check, src.task_id
+             FROM crew_review_ci gate JOIN crew_claims src ON src.id = gate.claim_id",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    let review_count = || -> i64 {
+        f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM crew_tasks WHERE stage = 'review'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let source_state = || -> (String, String, String) {
+        f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT src.stage, src.state, task.state FROM crew_claims src
+                 JOIN crew_tasks task ON task.id = src.task_id WHERE src.id = ?1 AND task.id = ?2",
+                params![claim, source],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap()
+    };
+    let poll = |offset, checks: &str| {
+        std::fs::write(&state, checks).unwrap();
+        f.core
+            .poll_review_ci(&claim, &intent, Some(&gh), at + offset)
+            .unwrap();
+    };
+    let pending = r#"[{"name":"Linux","state":"IN_PROGRESS","bucket":"pending"}]"#;
+    let partial = r#"[{"name":"Linux","state":"SUCCESS","bucket":"pass"}]"#;
+    let green = r#"[{"name":"Linux","state":"SUCCESS","bucket":"pass"},{"name":"Windows","state":"SUCCESS","bucket":"pass"}]"#;
+    for (offset, checks) in [(0, pending), (30_000, partial), (60_000, "rate limited")] {
+        poll(offset, checks);
+        assert_eq!(review_count(), 0);
+        assert_eq!(
+            source_state(),
+            ("implement".into(), "claimed".into(), "claimed".into())
+        );
+    }
+    assert!(events(&f, "guard_failed").is_empty());
+    assert!(events(&f, "required_ci_failed").is_empty());
+
+    assert!(f.core.crew_stage_hold(1, "review", true).unwrap());
+    std::fs::write(&state, green).unwrap();
+    std::thread::scope(|scope| {
+        for _ in 0..2 {
+            scope.spawn(|| {
+                f.core
+                    .poll_review_ci(&claim, &intent, Some(&gh), at + 90_000)
+                    .unwrap()
+            });
+        }
+    });
+    assert_eq!(review_count(), 1);
+    assert_eq!(
+        source_state(),
+        ("implement".into(), "completed".into(), "completed".into())
+    );
+    assert_eq!(queued(&f), ["Review example/app#42"]);
+    poll(120_000, green);
+    hand(&f, &eng.id, ec, "review", "Review example/app#42", None).unwrap();
+    assert_eq!(review_count(), 1);
+    let proof: (String, String) = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT c.report, t.context FROM crew_review_ci c JOIN crew_tasks t ON t.id = c.review_task",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert!(
+        proof.0.contains(head) && proof.0.contains("green"),
+        "{proof:?}"
+    );
+    assert!(proof.1.contains(head), "{proof:?}");
+}
