@@ -862,6 +862,18 @@ const MIGRATIONS: &[&str] = &[
         ended_at     INTEGER
     )",
     "CREATE INDEX IF NOT EXISTS crew_tasks_run ON crew_tasks(workspace, run, state)",
+    // A staged review handoff stays on its source claim until required CI passes.
+    // Keep the destination task ID as a receipt for replayed handoffs.
+    "CREATE TABLE IF NOT EXISTS crew_review_ci (
+        claim_id    TEXT PRIMARY KEY REFERENCES crew_claims(id) ON DELETE CASCADE,
+        intent      TEXT NOT NULL,
+        report      TEXT NOT NULL DEFAULT '',
+        next_check  INTEGER NOT NULL,
+        review_task TEXT
+    )",
+    "CREATE INDEX IF NOT EXISTS crew_review_ci_due ON crew_review_ci(next_check)
+       WHERE review_task IS NULL",
+
     "ALTER TABLE crew_queue ADD COLUMN task_id TEXT",
     "ALTER TABLE crew_claims ADD COLUMN task_id TEXT",
     // Slices of one run can work the same stage side by side: a live claim

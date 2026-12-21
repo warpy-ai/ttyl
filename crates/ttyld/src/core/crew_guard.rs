@@ -33,7 +33,7 @@ pub(super) const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 pub(super) const TOTAL_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// The time a command started now may take before `deadline`.
-fn budget(deadline: Instant) -> Duration {
+pub(super) fn budget(deadline: Instant) -> Duration {
     CHECK_TIMEOUT.min(deadline.saturating_duration_since(Instant::now()))
 }
 
@@ -150,7 +150,7 @@ fn repos_in(cwd: &Path) -> Vec<PathBuf> {
 
 /// Runs `cmd` to its end or `timeout`: its exit code (`None` when it was
 /// killed or never started) and what it printed.
-fn run(mut cmd: Command, timeout: Duration) -> (Option<i32>, String) {
+pub(super) fn run(mut cmd: Command, timeout: Duration) -> (Option<i32>, String) {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

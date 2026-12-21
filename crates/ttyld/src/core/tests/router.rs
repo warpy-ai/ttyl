@@ -2085,3 +2085,75 @@ async fn live() {
         times[times.len() - 1],
     );
 }
+
+#[tokio::test]
+#[cfg(unix)]
+async fn a_pick_names_a_model_bare_or_qualified_and_is_stored_qualified() {
+    let f = routed_fixture();
+    let set = |agent: &str, model: Option<&str>| {
+        f.core.set_router(PatchRouter {
+            pick: Some(Some(RouterPick {
+                agent: agent.into(),
+                model: model.map(Into::into),
+            })),
+            ..Default::default()
+        })
+    };
+    let stored = |agent: &str, model: Option<&str>| {
+        let p = set(agent, model).unwrap().pick.unwrap();
+        (p.agent, p.model)
+    };
+    let some = |a: &str, m: &str| (a.to_owned(), Some(m.to_owned()));
+    // The panel sends the agent's own id; Settings sends the qualified one.
+    assert_eq!(
+        stored("codex", Some("gpt-5.5")),
+        some("codex", "codex/gpt-5.5")
+    );
+    assert_eq!(
+        stored("codex", Some("codex/gpt-5.5")),
+        some("codex", "codex/gpt-5.5")
+    );
+    assert_eq!(
+        stored("gemini", Some("gemini-3.5-flash-lite")),
+        some("gemini", "gemini/gemini-3.5-flash-lite")
+    );
+    // The agent's default, and Claude's ids as they are.
+    assert_eq!(stored("codex", Some("codex")), some("codex", "codex"));
+    assert_eq!(stored("codex", None), ("codex".to_owned(), None));
+    assert_eq!(stored("claude", Some("haiku")), some("claude", "haiku"));
+    assert_eq!(
+        stored("claude", Some("claude-opus-5-5")),
+        some("claude", "claude-opus-5-5")
+    );
+    // OpenCode's nested ids keep their agent head, bare or not.
+    assert_eq!(
+        stored("opencode", Some("opencode/anthropic/claude-sonnet-4")),
+        some("opencode", "opencode/anthropic/claude-sonnet-4")
+    );
+    assert_eq!(
+        stored("opencode", Some("anthropic/claude-sonnet-4")),
+        some("opencode", "opencode/anthropic/claude-sonnet-4")
+    );
+    for (agent, model) in [("opencode", "opus"), ("cursor", "claude-opus-5-5")] {
+        let qualified = format!("{agent}/{model}");
+        assert_eq!(stored(agent, Some(model)), some(agent, &qualified));
+        assert_eq!(stored(agent, Some(&qualified)), some(agent, &qualified));
+    }
+    let previous = f.core.router().pick;
+    // A model of another agent is no pick, and changes nothing.
+    for (agent, model) in [
+        ("codex", "claude-opus-5-5"),
+        ("codex", "codex/claude-opus-5-5"),
+        ("codex", "opus"),
+        ("codex", "codex/opus"),
+        ("codex", "gemini/gemini-3"),
+        ("gemini", "codex/gpt-5.5"),
+        ("claude", "codex/gpt-5.5"),
+    ] {
+        assert!(
+            matches!(set(agent, Some(model)), Err(CoreError::BadRequest(_))),
+            "{agent} took {model}"
+        );
+    }
+    assert_eq!(f.core.router().pick, previous);
+}

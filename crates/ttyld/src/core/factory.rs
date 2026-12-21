@@ -630,6 +630,7 @@ enum Receiver {
 
 /// A handoff on its way to its receiver: who sent it, from which project,
 /// in which run, and what.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub(super) struct Handing {
     pub from: String,
     pub from_label: String,
@@ -846,6 +847,11 @@ impl Core {
                 )));
             }
         }
+        if let Some(result) =
+            self.submit_review_ci(from, conn, to, task, context, needs, epoch, cwd)
+        {
+            return Some(result.map(Some));
+        }
         // A stage of the crew map goes to its queue or a free mate of its
         // role; a role with no mate at all starts one as a name would.
         let (stage, to, fallback) = {
@@ -1006,6 +1012,15 @@ impl Core {
             crew_tasks::Outcome::Done,
             "handed off",
         );
+        self.note_handoff_from(inner, h, what)
+    }
+
+    pub(super) fn note_handoff_from(
+        &self,
+        inner: &mut Inner,
+        h: &Handing,
+        what: &str,
+    ) -> Result<()> {
         // Handing off answers what the sender was working on.
         mark_answered(inner, &h.from, None, h.at)?;
         let mut note = insert_message(
