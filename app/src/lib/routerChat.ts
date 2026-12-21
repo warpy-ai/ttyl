@@ -285,7 +285,11 @@ function createChatFeed(bridge: Shell, workspace: number) {
       })
       const messages = chat.messages ?? []
       const byId = new Map(messages.map((l) => [l.id, l]))
-      const lines = [...streamed.values()].reduce((lines, line) => {
+      // Keep previously displayed stream lines within the returned history window.
+      // A POST snapshot can omit a line already seen by the other surface.
+      const oldest = messages[0]?.created_at ?? Infinity
+      const prior = (before ?? []).filter((line) => line.created_at >= oldest && !byId.has(line.id) && !streamed.has(line.id))
+      const lines = [...prior, ...streamed.values()].reduce((lines, line) => {
         const saved = byId.get(line.id)
         return !saved || (line.since ?? 0) > (saved.since ?? 0) ? mergeLine(lines, line) : lines
       }, messages)
