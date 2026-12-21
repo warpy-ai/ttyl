@@ -79,6 +79,8 @@ export const SCOPES = {
   'sheet:keys': { parent: 'window', where: 'The keys sheet' },
   board: { parent: 'home', where: 'A thread on the Project home’s Board, with the keyboard on its row' },
   drawer: { parent: 'box', where: 'A Crew drawer, with the keyboard in it' },
+  wheel: { parent: 'window', where: 'The open steer wheel' },
+  'crew-wheel': { parent: 'wheel', where: 'The Captain’s steer wheel' },
 } as const satisfies Record<string, { parent: string | null; where: string }>
 
 export type Scope = keyof typeof SCOPES
@@ -165,6 +167,7 @@ export const KEYS = [
   { id: 'box-side-next', scope: 'box', keys: ['Mod+]'], label: 'Open the side panel, or move to the next subagent' },
   { id: 'box-side-close', scope: 'box', keys: ['Mod+['], label: 'Close the side panel' },
   { id: 'box-terminal', scope: 'box', keys: ['Mod+T'], label: 'A new terminal tab', palette: 'new-terminal' },
+  { id: 'steer-open', scope: 'box', keys: ['Mod+;'], label: 'In a panel’s line: open the steer wheel to set its mate’s permission, effort and model in one go (on the Captain’s line: its model, or tab for the crew’s bounds)' },
   { id: 'box-tab', scope: 'box', keys: ['Ctrl+Tab', 'Ctrl+Shift+Tab'], label: 'The next or the previous tab' },
   { id: 'terminal-close', scope: 'terminal', keys: ['Mod+Shift+W'], shadows: 'box-archive', label: 'Close the terminal' },
   { id: 'sessions-move', scope: 'sessions', keys: ['↑', '↓'], label: 'Move between rows' },
@@ -216,6 +219,13 @@ export const KEYS = [
   { id: 'project-new', scope: 'sheet:project', keys: ['Mod+N'], label: 'Start a new mate in the project' },
   { id: 'project-reassign', scope: 'sheet:project', keys: ['Mod+R'], label: 'Sessions: reassign the session to a mate you pick (1–9 or a name)' },
   { id: 'project-routes', scope: 'sheet:project', keys: ['Mod+Y'], label: 'Routing history: each message sent to the project and who got it, or back to the columns' },
+  { id: 'wheel-ring', scope: 'wheel', keys: ['↑', '↓'], label: 'The next or the previous ring: permission, effort, model. ↑ sets the ring you leave' },
+  { id: 'wheel-option', scope: 'wheel', keys: ['←', '→'], label: 'The previous or the next option on the ring, skipping what can’t be chosen. Typing on the model ring filters it. In crew mode: move the nearer end of the range' },
+  { id: 'wheel-far-end', scope: 'crew-wheel', keys: ['Shift+←', 'Shift+→'], label: 'In crew mode: move the other end of the range' },
+  { id: 'wheel-toggle', scope: 'crew-wheel', keys: ['Space', 'Shift+Space'], label: 'In crew mode, on the model ring: allow or drop the model; with Shift, its whole provider' },
+  { id: 'wheel-crew', scope: 'crew-wheel', keys: ['Tab'], label: 'On the Captain’s wheel: switch between this chat and the crew' },
+  { id: 'wheel-set', scope: 'wheel', keys: ['Enter'], label: 'Set all three and close; in crew mode, post the bounds to the Captain’s chat' },
+  { id: 'wheel-leave', scope: 'wheel', keys: ['Esc'], label: 'Close the wheel; nothing changes' },
   { id: 'project-close', scope: 'sheet:project', keys: ['Esc'], label: 'Close the project view' },
 ] as const satisfies readonly KeyDef[]
 
@@ -473,6 +483,16 @@ export function keySheet(): { note: string; groups: { title: string; rows: Sheet
           { id: 'home-open', text: t('Open it'), note: t('a thread in its panel, a run in its detail') },
           { id: 'home-back', text: t('Back from a run to its tab') },
           { id: 'board-action', text: t('A Board thread’s actions'), note: t('in place of the tabs, on its row') },
+        ],
+      },
+      {
+        title: t('Steering'),
+        rows: [
+          { id: 'steer-open', text: t('Steer the mate'), note: t('from its line; on the Captain’s, tab for the crew') },
+          { id: 'wheel-ring', caps: 2, text: t('Next or previous ring'), note: t('{key} sets the ring you leave', { key: hint('wheel-ring') ?? '' }) },
+          { id: 'wheel-option', caps: 2, text: t('Choose on the ring'), note: t('typing filters the models') },
+          { id: 'wheel-set', text: t('Set all three') },
+          { id: 'wheel-leave', text: t('Leave, nothing changes') },
         ],
       },
       {

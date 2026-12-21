@@ -5,6 +5,7 @@
 // clamps read the same numbers.
 
 import { agentOf, offeredAgents, say, type AgentView } from './agents.ts'
+import { t } from './i18n/index.ts'
 import type { PermissionMode } from './types.ts'
 
 /** Half the fan: each ring spans ±SWING from straight up. */
@@ -102,20 +103,20 @@ export function nameBox(x: number, y: number, text: string, at: ReturnType<typeo
 
 /** Ring 1, by what a mate may do. Not the order of MODES. */
 export const PERMISSIONS: readonly { id: PermissionMode; short: string }[] = [
-  { id: 'plan', short: 'plan only' },
-  { id: 'ask', short: 'ask first' },
-  { id: 'accept_edits', short: 'accept edits' },
-  { id: 'auto', short: 'auto' },
+  { id: 'plan', short: t('plan only') },
+  { id: 'ask', short: t('ask first') },
+  { id: 'accept_edits', short: t('accept edits') },
+  { id: 'auto', short: t('auto') },
 ]
 
 /** Ring 2; `null` is the model's own. */
 export const EFFORT_RING: readonly { id: string | null; short: string }[] = [
-  { id: null, short: 'auto' },
-  { id: 'low', short: 'low' },
-  { id: 'medium', short: 'medium' },
-  { id: 'high', short: 'high' },
-  { id: 'xhigh', short: 'xhigh' },
-  { id: 'max', short: 'max' },
+  { id: null, short: t('auto') },
+  { id: 'low', short: t('low') },
+  { id: 'medium', short: t('medium') },
+  { id: 'high', short: t('high') },
+  { id: 'xhigh', short: t('xhigh') },
+  { id: 'max', short: t('max') },
 ]
 
 export type Family = 'claude' | 'codex' | 'acp'

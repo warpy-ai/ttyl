@@ -10,8 +10,10 @@ import { label } from '../lib/store.ts'
 import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { step, type Recall } from '../lib/history.ts'
 import { TYPE_EVENT, type TypeDetail } from '../lib/typing.ts'
-import { agentOf, loadAgents, routerAgents, useAgents } from '../lib/agents.ts'
+import { agentOf, agentView, loadAgents, routerAgents, useAgents } from '../lib/agents.ts'
 import { ModelPick } from '../components/ModelPick.tsx'
+import { STEER_EVENT, SteerKnob, SteerWheel } from '../components/SteerWheel.tsx'
+import { patchOf, type Settings } from '../lib/steer.ts'
 import { useSlashMenu } from '../components/SlashMenu.tsx'
 import type { DaemonState } from '../lib/store.ts'
 import { useAttach } from '../lib/useAttach.tsx'
@@ -311,6 +313,8 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
               // @ on an empty line re-aims it: the workspace bar takes it with its @ menu (views/Bar.tsx, `ttyl:aim`).
               if (e.key === '@' && !text) return (e.preventDefault(), void window.dispatchEvent(new CustomEvent('ttyl:aim', { detail: '@' })))
               if (matches(e, 'attach-files')) return (e.preventDefault(), void attach.pick())
+              // Mod+; opens this panel's steer wheel, at its knob (components/SteerWheel.tsx).
+              if (matches(e, 'steer-open')) return (e.preventDefault(), void window.dispatchEvent(new CustomEvent(STEER_EVENT, { detail: aim })))
               if (matches(e, 'newline')) return
               if (matches(e, 'send')) return (e.preventDefault(), void send())
               // ↑ on the first line, ↓ on the last: the previous or the next prompt.
@@ -407,10 +411,21 @@ export function PanelMic({ bridge, id }: { bridge: Bridge; id: string }) {
 function MateModel({ bridge, mate, returnFocus }: { bridge: Bridge; mate: MateView; returnFocus(): void }) {
   const agents = useAgents()
   const [open, setOpen] = useState(false)
+  const [wheel, setWheel] = useState<{ at: { x: number; y: number }; drag: { x: number; y: number; pointerId: number } | null } | null>(null)
+  const [error, setError] = useState<string | null>(null)
   useEffect(() => {
-    if (open) void loadAgents(bridge)
-  }, [open, bridge])
+    if (open || wheel) void loadAgents(bridge)
+  }, [open, wheel, bridge])
   const patch = (body: object) => void bridge.api('PATCH', `/v1/mates/${mate.id}`, body).catch(() => {})
+  const current: Settings = { mode: mate.permission_mode ?? 'ask', effort: mate.effort ?? null, model: mate.model ?? null }
+  // One request with only what changed; a failure keeps the chip as it was and says why under it.
+  const steer = (next: Settings) => {
+    const body = patchOf(current, next, !!agentView(agentOf(next.model).id)?.effort)
+    if (!Object.keys(body).length) return
+    setError(null)
+    bridge.api('PATCH', `/v1/mates/${mate.id}`, body).catch((e) => setError(String((e as Error).message ?? e)))
+  }
+  const name = mate.name ?? label(mate)
   return (
     <span className="model-corner">
       <ModelPick
@@ -423,6 +438,23 @@ function MateModel({ bridge, mate, returnFocus }: { bridge: Bridge; mate: MateVi
         onSettings={patch}
         returnFocus={returnFocus}
       />
+      <SteerKnob id={mate.id} fill={0} open={!!wheel} label={t('Steer {name}', { name })} onOpen={(at, drag) => setWheel({ at, drag })} />
+      {wheel && (
+        <SteerWheel
+          at={wheel.at}
+          name={name}
+          agents={agents}
+          current={current}
+          drag={wheel.drag}
+          onCommit={steer}
+          onClose={() => (setWheel(null), returnFocus())}
+        />
+      )}
+      {error && (
+        <span className="steer-error" role="alert">
+          {error}
+        </span>
+      )}
     </span>
   )
 }
