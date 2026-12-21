@@ -11,6 +11,7 @@ import { MODES } from '../lib/commands-builtin.ts'
 import { loadDefaults, saveDefaults, useDefaults } from '../lib/defaults.ts'
 import { shortPath } from '../lib/import.ts'
 import { onOpen, setOnOpen, type OnOpen } from '../lib/stage.ts'
+import { setSoundOn, soundOn } from '../lib/sound.ts'
 import type { Defaults } from '../lib/types.ts'
 import { Card, Menu, Page, Row, Section, Seg, Switch } from '../components/SettingsKit.tsx'
 
@@ -49,6 +50,7 @@ export function General({ bridge }: { bridge: Bridge }) {
   const [choice, setChoice] = useState<LanguageChoice>(languageChoice())
   const [keys, setKeys] = useState(false)
   const [sending, setSending] = useState<SendKey>(sendKey)
+  const [sounds, setSounds] = useState(soundOn)
   const [auto, setAuto] = useState<{ on: boolean; signed: boolean } | null>(null)
   useEffect(() => {
     bridge.updateAuto().then(setAuto, () => {})
@@ -148,6 +150,9 @@ export function General({ bridge }: { bridge: Bridge }) {
               ]}
               onChange={(v) => (setSendKey(v), setSending(v))}
             />
+          </Row>
+          <Row title={t('Interface sounds')} hint={t('Steering plays soft clicks and tones.')}>
+            <Switch on={sounds} onChange={(on) => (setSoundOn(on), setSounds(on))} label={t('Interface sounds')} />
           </Row>
           <Row title={t('Keyboard shortcuts')} hint={t('Every action has a key.')}>
             <button type="button" className="btn" aria-expanded={keys} onClick={() => setKeys(!keys)}>

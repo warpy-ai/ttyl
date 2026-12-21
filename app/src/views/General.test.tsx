@@ -7,6 +7,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import type { Defaults } from '../lib/types.ts'
 import { KEYS, platform, sendKey, setPlatformForTests, type Platform } from '../lib/keys.ts'
 import type { UpdateCheck } from '../lib/updates.ts'
+import { soundOn } from '../lib/sound.ts'
 import { About } from './About.tsx'
 import { General } from './General.tsx'
 
@@ -122,6 +123,16 @@ describe('the General settings page', () => {
     await act(async () => box.click())
     expect(box.getAttribute('aria-checked')).toBe('false')
     expect(atLogin).toBe(false)
+  })
+
+  test('interface sounds start off and the switch keeps the choice', async () => {
+    await show('mac', false)
+    const box = host.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Interface sounds"]')!
+    expect(box.getAttribute('aria-checked')).toBe('false')
+    expect(soundOn()).toBe(false)
+    await act(async () => box.click())
+    expect(box.getAttribute('aria-checked')).toBe('true')
+    expect(soundOn()).toBe(true)
   })
 
   test('the menu bar switch hides the crescent through the shell', async () => {

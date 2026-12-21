@@ -3,12 +3,13 @@
 // proposes them on, and the line each set or undo leaves. All in the wheel's
 // one ink, mono for the bounds themselves.
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { useAgents, type AgentView } from '../lib/agents.ts'
 import { boundsCardPath, steerUndoPath } from '../lib/crewBounds.ts'
 import { t } from '../lib/i18n/index.ts'
 import { hint } from '../lib/keys.ts'
+import { steerSound } from '../lib/sound.ts'
 import type { RouterChatLine } from '../lib/routerChat.ts'
 import { EFFORT_RING, effortCells, modeCells, PERMISSIONS, providersOf, rimAllowed, rimOf, type Bounds, type BoundsRules } from '../lib/steer.ts'
 import { CAPTAIN } from '../views/InlineComposer.tsx'
@@ -128,11 +129,12 @@ export function BoundsCard({ bridge, workspace, line }: { bridge: Bridge; worksp
   const [given, setGiven] = useState<string | null>(null)
   const state = given ?? line.state ?? 'proposed'
   const b = line.bounds!
-  const answer = async (a: 'set' | 'not_now') => {
+  const answer = async (a: 'set' | 'not_now', x: number) => {
     setBusy(true)
     setError(null)
     try {
       await bridge.api('POST', boundsCardPath(workspace, line.id), { answer: a })
+      if (a === 'set') steerSound('pin', x)
       setGiven(a === 'set' ? 'set' : 'declined')
     } catch (e) {
       setError(String((e as Error).message ?? e))
@@ -152,13 +154,13 @@ export function BoundsCard({ bridge, workspace, line }: { bridge: Bridge; worksp
       <Rules b={b} />
       {state === 'proposed' && (
         <p className="router-actions">
-          <button type="button" className="router-pill primary" disabled={busy} onClick={() => void answer('set')}>
+          <button type="button" className="router-pill primary" disabled={busy} onClick={(e) => void answer('set', e.clientX)}>
             {t('Set bounds')}
           </button>
           <button type="button" className="router-pill" disabled={busy} onClick={() => openCrewWheel(b)}>
             {t('Adjust on the wheel · {key}', { key: hint('steer-open') ?? '' })}
           </button>
-          <button type="button" className="router-pill" disabled={busy} onClick={() => void answer('not_now')}>
+          <button type="button" className="router-pill" disabled={busy} onClick={(e) => void answer('not_now', e.clientX)}>
             {t('Not now')}
           </button>
         </p>
@@ -187,7 +189,13 @@ export function BoundsLine({ line, time, undo }: { line: RouterChatLine; time: s
       </span>
       <span className="bounds-line-time">{undone ? t('undone') : time}</span>
       {undo && (
-        <button type="button" className="router-pill" disabled={busy} onClick={() => (setBusy(true), void undo().finally(() => setBusy(false)))}>
+        <button type="button" className="router-pill" disabled={busy} onClick={(e) => {
+            const x = e.clientX
+            setBusy(true)
+            void undo()
+              .then((ok) => ok && steerSound('remove', x))
+              .finally(() => setBusy(false))
+          }}>
           {t('Undo')}
         </button>
       )}
@@ -228,12 +236,18 @@ export function SteerCard({ bridge, workspace, line, mate, card, time }: { bridg
       setBusy(false)
     }
   }
-  const undo = () => act(() => bridge.api('POST', steerUndoPath(workspace, line.id)))
+  const undo = (x: number) => act(() => bridge.api('POST', steerUndoPath(workspace, line.id)).then(() => steerSound('remove', x)))
   const pin = () => act(() => bridge.api('PATCH', `/v1/mates/${line.mate_id}`, { pinned: true }))
   const s = line.steer
-  if (!card || undone || !s)
+  const asCard = card && !undone && !!s
+  // A card that folds to its line while shown glides into it; one that was always a line just sits.
+  const wasCard = useRef(asCard)
+  const glide = useRef(false)
+  if (wasCard.current && !asCard) glide.current = true
+  wasCard.current = asCard
+  if (!asCard)
     return (
-      <li className={`steer-line${undone ? ' undone' : ''}`} title={line.text}>
+      <li className={`steer-line${undone ? ' undone' : ''}${glide.current ? ' collapsed' : ''}`} title={line.text}>
         <SteerGlyph />
         <span className="steer-line-text">
           <b>{name}</b> {line.from_label} → {line.to_label}
@@ -258,11 +272,11 @@ export function SteerCard({ bridge, workspace, line, mate, card, time }: { bridg
       </p>
       {line.text && <p className="steer-card-why">{line.text}</p>}
       <p className="router-actions">
-        <button type="button" className="router-pill" disabled={busy} onClick={() => void undo()}>
+        <button type="button" className="router-pill" disabled={busy} onClick={(e) => void undo(e.clientX)}>
           {t('Undo')}
         </button>
         {s.timer ? (
-          <button type="button" className="router-pill" disabled={busy} title={t('Back to it now; it waits for its budget to reset')} onClick={() => void undo()}>
+          <button type="button" className="router-pill" disabled={busy} title={t('Back to it now; it waits for its budget to reset')} onClick={(e) => void undo(e.clientX)}>
             {t('Keep {model}, wait', { model: backTo(agents, s.from) })}
           </button>
         ) : (

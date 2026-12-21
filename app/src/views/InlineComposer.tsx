@@ -12,7 +12,7 @@ import { step, type Recall } from '../lib/history.ts'
 import { TYPE_EVENT, type TypeDetail } from '../lib/typing.ts'
 import { agentOf, agentView, loadAgents, routerAgents, useAgents } from '../lib/agents.ts'
 import { ModelPick } from '../components/ModelPick.tsx'
-import { focusLine, knobFill, STEER_EVENT, SteerKnob, SteerWheel } from '../components/SteerWheel.tsx'
+import { focusLine, knobFill, STEER_EVENT, SteerKnob, SteerWheel, useKnobState } from '../components/SteerWheel.tsx'
 import { OPEN_BOUNDS, patchOf, type Bounds, type Settings } from '../lib/steer.ts'
 import { useSlashMenu } from '../components/SlashMenu.tsx'
 import type { DaemonState } from '../lib/store.ts'
@@ -413,6 +413,7 @@ function MateModel({ bridge, mate, returnFocus }: { bridge: Bridge; mate: MateVi
   const [open, setOpen] = useState(false)
   const [wheel, setWheel] = useState<{ at: { x: number; y: number }; drag: { x: number; y: number; pointerId: number } | null } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [knob, track] = useKnobState()
   useEffect(() => {
     if (open || wheel) void loadAgents(bridge)
   }, [open, wheel, bridge])
@@ -423,7 +424,7 @@ function MateModel({ bridge, mate, returnFocus }: { bridge: Bridge; mate: MateVi
     const body = patchOf(current, next, !!agentView(agentOf(next.model).id)?.effort)
     if (!Object.keys(body).length) return
     setError(null)
-    bridge.api('PATCH', `/v1/mates/${mate.id}`, body).catch((e) => setError(String((e as Error).message ?? e)))
+    track(bridge.api('PATCH', `/v1/mates/${mate.id}`, body).catch((e) => (setError(String((e as Error).message ?? e)), false)))
   }
   const name = mate.name ?? label(mate)
   return (
@@ -438,7 +439,7 @@ function MateModel({ bridge, mate, returnFocus }: { bridge: Bridge; mate: MateVi
         onSettings={patch}
         returnFocus={returnFocus}
       />
-      <SteerKnob id={mate.id} fill={knobFill(mate.steer)} captain={mate.steer?.by === 'captain' && !mate.steer.pinned} open={!!wheel} label={t('Steer {name}', { name })} onOpen={(at, drag) => setWheel({ at, drag })} />
+      <SteerKnob id={mate.id} fill={knobFill(mate.steer)} captain={mate.steer?.by === 'captain' && !mate.steer.pinned} state={knob} open={!!wheel} label={t('Steer {name}', { name })} onOpen={(at, drag) => setWheel({ at, drag })} />
       {wheel && (
         <SteerWheel
           at={wheel.at}
@@ -472,15 +473,19 @@ export function useCaptainModel(bridge: Bridge) {
   useEffect(() => {
     if (open) void loadAgents(bridge)
   }, [open, bridge])
+  /** Resolves whether the pick took. */
   const save = (pick: RouterPick | null) => {
     setError(null)
-    bridge.api<RouterView>('PATCH', '/v1/router', { pick }).then(setView, (e) => setError(String((e as Error).message ?? e)))
+    return bridge.api<RouterView>('PATCH', '/v1/router', { pick }).then(
+      (v) => (setView(v), true),
+      (e) => (setError(String((e as Error).message ?? e)), false),
+    )
   }
   return { agents: routerAgents(agents), view, error, setOpen, save }
 }
 
 /** The workspace's crew bounds, for the Captain's wheel: `set` is the PUT. */
-export type CrewSteer = { bounds: Bounds | null; set(b: Bounds): void }
+export type CrewSteer = { bounds: Bounds | null; set(b: Bounds): Promise<boolean> }
 
 /**
  * The Captain's model: what the owner picked, else Auto's. Its knob opens
@@ -489,12 +494,13 @@ export type CrewSteer = { bounds: Bounds | null; set(b: Bounds): void }
  */
 function CaptainModel({ bridge, returnFocus, crew }: { bridge: Bridge; returnFocus(): void; crew?: CrewSteer }) {
   const c = useCaptainModel(bridge)
+  const [knob, track] = useKnobState()
   const [wheel, setWheel] = useState<{ at: { x: number; y: number }; drag: { x: number; y: number; pointerId: number } | null; crew?: Bounds | true } | null>(null)
   const current: Settings = { mode: 'ask', effort: null, model: pickModel(c.view?.pick) }
   return (
     <span className="model-corner" title={c.error ?? undefined}>
-      <ModelPick defaultName={t('Fast model · Auto')} agents={c.agents} current={pickModel(c.view?.pick)} forNew={false} mate={null} onOpenChange={c.setOpen} onPick={(m) => c.save(modelPick(m))} onSettings={() => {}} returnFocus={returnFocus} />
-      {crew && <SteerKnob id={CAPTAIN} fill={crew.bounds ? 1 : 0} open={!!wheel} label={t('Steer the Captain')} onOpen={(at, drag, start) => setWheel({ at, drag, crew: start })} />}
+      <ModelPick defaultName={t('Fast model · Auto')} agents={c.agents} current={pickModel(c.view?.pick)} forNew={false} mate={null} onOpenChange={c.setOpen} onPick={(m) => void c.save(modelPick(m))} onSettings={() => {}} returnFocus={returnFocus} />
+      {crew && <SteerKnob id={CAPTAIN} fill={crew.bounds ? 1 : 0} state={knob} open={!!wheel} label={t('Steer the Captain')} onOpen={(at, drag, start) => setWheel({ at, drag, crew: start })} />}
       {wheel && crew && (
         <SteerWheel
           at={wheel.at}
@@ -503,8 +509,8 @@ function CaptainModel({ bridge, returnFocus, crew }: { bridge: Bridge; returnFoc
           current={current}
           drag={wheel.drag}
           fixed={{ mode: true, effort: true }}
-          crew={{ bounds: typeof wheel.crew === 'object' ? wheel.crew : (crew.bounds ?? OPEN_BOUNDS), start: wheel.crew ? 'crew' : 'chat', onSet: crew.set }}
-          onCommit={(next) => c.save(modelPick(next.model))}
+          crew={{ bounds: typeof wheel.crew === 'object' ? wheel.crew : (crew.bounds ?? OPEN_BOUNDS), start: wheel.crew ? 'crew' : 'chat', onSet: (b) => track(crew.set(b)) }}
+          onCommit={(next) => track(c.save(modelPick(next.model)))}
           onClose={() => (setWheel(null), focusLine(CAPTAIN) || returnFocus())}
         />
       )}
