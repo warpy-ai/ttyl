@@ -437,12 +437,7 @@ impl Core {
                     return Some(Ok(reply));
                 }
             }
-            if source_stages(&inner, &map, from, held.as_ref().map(|h| h.2.as_str()))
-                .next()
-                .is_none()
-            {
-                return None;
-            }
+            source_stages(&inner, &map, from, held.as_ref().map(|h| h.2.as_str())).next()?;
             let Some((source_epoch, run, _)) = held else {
                 return Some(Err(
                     "Take the implementation task before handing it to review.".into(),
