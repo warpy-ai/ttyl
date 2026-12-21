@@ -734,6 +734,8 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         StreamEvent::Talking { .. } => {}
         // A mate's Crew Feed changed: the Feed view reads it.
         StreamEvent::CrewFeed { .. } => {}
+        // A workspace's crew bounds changed: the Captain's panel reads them.
+        StreamEvent::CrewBounds { .. } => {}
         StreamEvent::Merge { merge } => {
             let fresh = merge.state == MergeState::Open
                 && daemon.merges_seen.lock().unwrap().insert(merge.id.clone());

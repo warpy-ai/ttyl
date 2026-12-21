@@ -26,6 +26,7 @@ fn an_answer_is_a_reply_and_up_to_three_tasks() {
             tasks: vec!["a".into(), "b".into(), "c".into()],
             dropped: 1,
             consults: Vec::new(),
+            bounds: None,
         }
     );
     // Prose around the object is fine; no object at all is the reply.

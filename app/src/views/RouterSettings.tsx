@@ -20,18 +20,21 @@ const SLOW_MS = WAIT_MS / 2
 export function pickLabel(p: RouterPick | null, agents: AgentView[]): string {
   if (!p) return t("each project's lead's agent, on its fastest model")
   const a = agents.find((x) => x.id === p.agent)
-  const model = p.model ? say(a?.models.find((m) => m.id === p.model)?.label ?? p.model) : t('its default model')
-  return `${a?.label ?? p.agent} · ${model}`
+  return `${a?.label ?? p.agent} · ${modelLabel(p, a)}`
 }
 
-/** How fast the pick's agent answers, and whether its calls stay in its own history. */
+/** The pick's model alone, "Haiku 5.5": what "Now:" says. */
+const modelLabel = (p: RouterPick, a?: AgentView) => (p.model ? say(a?.models.find((m) => m.id === p.model)?.label ?? p.model) : t('its default model'))
+
+/** How fast the pick's agent answers against the wait, and whether its calls stay in its own history. */
 function pickNotes(p: RouterPick | null, view: RouterView, agents: AgentView[]): string {
   if (!p) return ''
   const ms = view.answer_ms[p.agent]
-  const s = ms == null ? '' : (ms / 1000).toFixed(1)
+  const s = ms == null ? '' : String(Math.round(ms / 100) / 10)
   const a = agents.find((x) => x.id === p.agent)
   return [
     ms == null ? null : ms >= SLOW_MS ? t('Answers in about {s} s, close to the 10-second wait.', { s }) : t('Answers in about {s} s.', { s }),
+    t('The wait before a message goes to the mate you messaged last is 10 seconds.'),
     a?.keeps_history ? t("Each call stays in {agent}'s own history.", { agent: a.label }) : null,
   ]
     .filter(Boolean)
@@ -87,7 +90,7 @@ export function RouterSettings({ bridge }: { bridge: Bridge }) {
                   }}
                 />
               </Row>
-              <Row title={t('Now: {pick}', { pick: pickLabel(now, agents) })} hint={pickNotes(now, view, agents)}>
+              <Row title={t('Now: {pick}', { pick: now ? modelLabel(now, agents.find((a) => a.id === now.agent)) : pickLabel(null, agents) })} hint={pickNotes(now, view, agents)}>
                 {view.pick && (
                   <Menu
                     value={key(view.pick)}
@@ -107,7 +110,7 @@ export function RouterSettings({ bridge }: { bridge: Bridge }) {
           </Section>
           <Section title={t('When it is not sure')}>
             <Card>
-              <Row title={t('Ask me which mate')} hint={view.ask ? t('The message waits above the input bar until you pick.') : t('Otherwise the project’s lead gets the message.')}>
+              <Row title={t('Ask me which mate')} hint={t('Otherwise the message goes to the mate you messaged last.')}>
                 <Switch on={!!view.ask} onChange={(ask) => (setView({ ...view, ask }), patch({ ask }, view))} label={t('Ask me which mate')} />
               </Row>
             </Card>

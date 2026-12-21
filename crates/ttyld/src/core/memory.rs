@@ -345,6 +345,7 @@ mod tests {
             global: false,
             invited: Default::default(),
             role: None,
+            steer: Default::default(),
         }
     }
 

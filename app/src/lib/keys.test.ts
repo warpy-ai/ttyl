@@ -442,7 +442,17 @@ for (const platform of ['mac', 'linux'] as const)
           await box('c_demo6')
           if (!$('.switcher input')) await press(document.body, 'Mod+Shift+S')
           return $('.switcher input')!
+        case 'wheel': {
+          // ⌘; in scout's line opens its steer wheel, which takes the keyboard.
+          await box('c_demo6')
+          const line = $<HTMLTextAreaElement>('.box [data-composer] textarea')!
+          await act(async () => line.focus())
+          if (!$('.steer-dialog')) await press(line, 'Mod+;')
+          await until(() => $('.steer-dialog'))
+          return $('.steer-dialog')!
+        }
         case 'captain':
+        case 'crew-wheel':
         case 'drawer':
         case 'board':
           // Crew only: not pressed here (see CREW_ONLY below).
@@ -519,6 +529,11 @@ for (const platform of ['mac', 'linux'] as const)
           await act(async () => bridge.askReassign(session))
           await until(() => $('.palette-field'))
           return $('.palette-field')!
+        }
+        case 'steer-open': {
+          const line = $<HTMLTextAreaElement>('.box [data-composer] textarea')!
+          await act(async () => line.focus())
+          return line
         }
         case 'import-move':
         case 'import-tick':
@@ -707,9 +722,9 @@ for (const platform of ['mac', 'linux'] as const)
     }, 20_000)
     // The shell's own keys never reach the window (the test above checks lib.rs).
     const SHELL_ONLY = new Set(['summon', 'talk'])
-    // The Captain panel, the Crew drawer and the Board show only with Crew on, which this
-    // window's demo is not: RouterChat.test.tsx, Crew.test.tsx and BoardChannels.test.tsx press their keys there.
-    const CREW_ONLY = new Set<Scope>(['captain', 'drawer', 'board'])
+    // The Captain panel, its steer wheel, the Crew drawer and the Board show only with Crew on, which this
+    // window's demo is not: RouterChat.test.tsx, SteerWheel.test.tsx, Crew.test.tsx and BoardChannels.test.tsx press their keys there.
+    const CREW_ONLY = new Set<Scope>(['captain', 'crew-wheel', 'drawer', 'board'])
     // Alt+Mod+V leaves the demo's bar transcribing for a while, so global goes last.
     // A routed send's Mod+R comes before the card's for 30 seconds, so the
     // proposal goes before the bar sends anything.

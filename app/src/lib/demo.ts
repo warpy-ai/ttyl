@@ -6,6 +6,7 @@ import { createDemoTerms } from './demo-terms.ts'
 import { createDemoBrowser } from './demo-browser.ts'
 import { createDemoImport } from './demo-import.ts'
 import { createDemoCrewMap } from './demo-crewmap.ts'
+import { createDemoBounds } from './demo-bounds.ts'
 import { demoCrewFeed } from './demo-crewfeed.ts'
 import { createDemoCall } from './demo-call.ts'
 import type { Shell } from './bridge.ts'
@@ -1257,6 +1258,9 @@ export function createDemoBridge(): Shell {
     { mate: 'code', schedule: '0 17 * * 5', prompt: 'List my open PRs with failing CI or unanswered reviews.', next: [2, 17, 0], last: null, profile: 'code' },
     { mate: 'deps', schedule: '30 9 1 * *', prompt: 'Check the ttyl repo for outdated dependencies and draft a PR.', next: [6, 9, 30], last: 'skipped: 9 mates are open; close one first', profile: 'code', enabled: false, workspace: 2 },
     { mate: 'nightly', title: 'Nightly build', schedule: '30 7 * * *', prompt: 'Check the nightly build and tell me what broke.', next: [1, 7, 30], last: 'failed: could not start the mate', workspace: 2 },
+    // C12: a run into a crew stage's queue, and one the Captain places.
+    { mate: '', target: 'stage' as const, stage: 'implement', title: 'Dependabot sweep', schedule: '0 3 * * *', prompt: 'Bump the Dependabot PRs that pass CI into one branch and open a PR.', next: [1, 3, 0], last: null },
+    { mate: '', target: 'router' as const, title: 'Friday status', schedule: '0 16 * * 5', prompt: 'Write the Friday status from the week’s merged runs.', next: [5, 16, 0], last: 'sent' },
     // Its workspace is gone (no settings, no open mate): Settings → Routines asks where it belongs.
     { mate: 'payroll', schedule: '0 8 * * *', prompt: "Summarise yesterday's errors.", next: [1, 8, 0], last: null, enabled: false, workspace: 7 },
   ]) {
@@ -1274,6 +1278,7 @@ export function createDemoBridge(): Shell {
       last_run_at: r.last ? now() - 3_600_000 : null,
       last_result: r.last,
       ...('title' in r ? { title: r.title } : {}),
+      ...('target' in r ? { target: r.target, ...('stage' in r ? { stage: r.stage } : {}) } : {}),
     })
   }
   const modes = new Map<string, ProfileMode>([['code', 'api_key'], ['codex', 'codex']])
@@ -2481,6 +2486,37 @@ export function createDemoBridge(): Shell {
   // The import sheet (docs/PROJECTS-PHASE-5.md, 5.5).
   // Each workspace's crew map, its proposal and its editor's checks (H8, C9).
   const demoCrewMap = createDemoCrewMap()
+  // `?crew&captain=s3|s4|s6`: the Steering frames' Captain chat (docs/CREW-STEERING.md).
+  const steerStory = () => (typeof location !== 'undefined' && crewOn() && captainOn() ? new URLSearchParams(location.search).get('captain') : null)
+  const demoBounds = createDemoBounds((e) => events.emit(e), steerStory, {
+    who: (name) => mate(name)?.id,
+    undo(mateId, steer) {
+      const c = mates.get(mateId)
+      if (!c) return
+      if (steer.field === 'model') c.model = steer.from || null
+      else if (steer.field === 'effort') c.effort = steer.from || null
+      else c.permission_mode = steer.from as MateView['permission_mode']
+      c.steer = { by: 'owner', at: Date.now(), pinned: true }
+      emitMate(c)
+    },
+  })
+  /** S4's mates (`?crew&captain=s4`): eng (code) and review (inbox) as the Captain left them, pm (research) pinned by you. */
+  let s4Done = false
+  const steerS4 = () => {
+    if (s4Done || steerStory() !== 's4') return
+    const code = mate('code')
+    const inbox = mate('inbox')
+    const research = mate('research')
+    if (!code || !inbox || !research) return
+    s4Done = true
+    const t = now()
+    Object.assign(code, { effort: 'xhigh', steer: { by: 'captain', at: t - 3 * 60_000, pinned: false } })
+    Object.assign(inbox, { model: 'codex/gpt-5.5', effort: 'high', steer: { by: 'captain', at: t - 2 * 60_000, pinned: false } })
+    Object.assign(research, { steer: { by: 'owner', at: t - 50 * 60_000, pinned: true } })
+    const note = (c: MateView, ago: number, text: string): MessageView => ({ id: `s4n${c.id}`, mate_id: c.id, role: 'system', text, group: null, recipients: null, reply_to: null, file: null, created_at: t - ago * 60_000 })
+    messages.set(code.id, [...(messages.get(code.id) ?? []), note(code, 3, 'Captain raised effort High → XHigh · bounced twice')])
+    messages.set(inbox.id, [...(messages.get(inbox.id) ?? []), note(inbox, 2, 'Captain switched model Gemini 2.5 Pro → GPT-5.5 · Gemini at its cap')])
+  }
 
   const demoImport = createDemoImport({
     emit: (ev) => events.emit(ev),
@@ -2531,6 +2567,8 @@ export function createDemoBridge(): Shell {
       return { ok: true } as T
     }
     if (story && inStory && sub === 'crew' && parts[4] === 'map' && !parts[5] && method === 'GET') return story.map(Number(rid)) as T
+    if (res === 'workspaces' && sub === 'router' && (parts[4] === 'steer' || (parts[4] === 'asks' && steerStory() === 's4'))) return demoBounds.api(method, Number(rid), parts, body) as T
+    if (res === 'workspaces' && ((sub === 'crew' && parts[4] === 'bounds') || (sub === 'router' && parts[4] === 'bounds'))) return demoBounds.api(method, Number(rid), parts, body) as T
     if (res === 'workspaces' && sub === 'crew' && parts[4] === 'map') return demoCrewMap.api(method, Number(rid), parts[5] ?? '', body) as T
     if (res === 'workspaces' && sub === 'router' && parts[4] === 'map' && parts[5]) return demoCrewMap.api(method, Number(rid), 'answer', body) as T
     if (story && res === 'crew' && story.owns(Number(new URLSearchParams(path.split('?')[1] ?? '').get('workspace') ?? 1))) {
@@ -2612,6 +2650,8 @@ export function createDemoBridge(): Shell {
       }
       const seeded = (): RouterChatLine[] => {
         // `?crew` alone: C7's bounce card, LIN-57 back in implement with code, perf free to take it.
+        if (!team && n === 1 && (steerStory() === 's3' || steerStory() === 's6')) return demoBounds.story(now())
+        if (!team && n === 1 && steerStory() === 's4') return demoBounds.steers(now())
         if (!team && n === 1 && crewOn() && captainOn()) return new URLSearchParams(location.search).get('captain') === 'r3' ? captainR3((name) => mate(name)?.id) : captainR1((name) => mate(name)?.id)
         if (!team && n === 1 && crewOn()) return [{ ...crewBounce, mate_id: mate('code')?.id }]
         if (!team || n !== 1) return []
@@ -2634,7 +2674,7 @@ export function createDemoBridge(): Shell {
           { id: id('rcr'), role: 'router', text: attachments.length ? `Got it, with ${attachments.length === 1 ? 'the file' : `${attachments.length} files`}.` : 'Got it.', tasks: [], created_at: t + 1 },
         )
       }
-      if (method === 'GET' || method === 'POST') return { workspace: n, messages: [...seeded(), ...(n === 1 ? routerSaid : [])] } as T
+      if (method === 'GET' || method === 'POST') return { workspace: n, messages: [...seeded(), ...(n === 1 ? routerSaid : []), ...demoBounds.said(n)].sort((a, b) => a.created_at - b.created_at) } as T
     }
     // A project's sessions, `?state=backlog` for its backlog (docs/PROJECTS-PHASE-5.md, 5.4).
     if (res === 'workspaces' && sub === 'routes' && method === 'GET') {
@@ -2788,6 +2828,7 @@ export function createDemoBridge(): Shell {
       return reassignSession(run.active?.id ?? fail(`no run \`${rid}\``)!, body) as T
     }
     if (res === 'archived' && method === 'GET') return archivedMates.filter((c) => !mates.has(c.id)) as T
+    if (res === 'mates' && !rid && method === 'GET') steerS4()
     if (res === 'mates' && !rid && method === 'GET')
       return [...mates.values()].sort((a, b) => a.number - b.number) as T
     if (res === 'mates' && !rid && method === 'POST')
@@ -2917,6 +2958,7 @@ export function createDemoBridge(): Shell {
           later?: LaterReq
           global?: boolean
           role?: string
+          pinned?: boolean
         }
         if (p.global !== undefined && p.global !== !!c.global) {
           if (c.parent) fail("a helper can't be global")
@@ -2935,6 +2977,9 @@ export function createDemoBridge(): Shell {
         if (p.model !== undefined) c.model = p.model.trim() || null
         if (p.effort !== undefined) c.effort = p.effort.trim() || null
         if (p.permission_mode !== undefined) c.permission_mode = p.permission_mode
+        // As ttyld: the owner steering by hand pins the mate, so the Captain leaves it alone.
+        if (p.model !== undefined || p.effort !== undefined || p.permission_mode !== undefined) c.steer = { by: 'owner', at: Date.now(), pinned: true }
+        if (p.pinned !== undefined) c.steer = { ...(c.steer ?? { by: '', at: 0 }), pinned: p.pinned }
         if (p.name !== undefined) {
           c.name = p.name ? p.name.toLowerCase() : null
           c.suggested_name = null

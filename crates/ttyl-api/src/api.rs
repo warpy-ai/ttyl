@@ -69,6 +69,10 @@ pub struct MateView {
     /// ask). `None` while they agree or the worker has not said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode_applied: Option<PermissionMode>,
+    /// Who last set its model, effort or mode, and whether the Captain may
+    /// change them (docs/CREW-STEERING.md).
+    #[serde(default)]
+    pub steer: Steer,
     /// The model id its session reported running (`claude-opus-5-5`), when
     /// it has said. `None` before the first turn or for agents that don't.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -144,6 +148,21 @@ pub struct MateView {
     /// host as a prefix, `{host}:{id}`, which clients treat as opaque.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
+}
+
+/// Who last steered a mate ([`MateView::steer`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Steer {
+    /// `owner` or `captain`; empty while nobody has steered the mate.
+    #[serde(default)]
+    pub by: String,
+    /// Unix ms of that steer; 0 while none.
+    #[serde(default)]
+    pub at: i64,
+    /// Set by any owner `PATCH` of model, effort or permission_mode. The
+    /// Captain leaves a pinned mate alone.
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 /// The tool call a mate's session is running ([`MateView::busy`]).
@@ -445,6 +464,11 @@ pub struct PatchMate {
     /// Sets what the mate may do without asking, from the next tool call.
     #[serde(default)]
     pub permission_mode: Option<PermissionMode>,
+    /// Sending `model`, `effort` or `permission_mode` pins the mate, so the
+    /// Captain leaves it alone. `Some(false)` unpins it; `Some(true)` pins it
+    /// without changing anything else.
+    #[serde(default)]
+    pub pinned: Option<bool>,
     /// Puts the mate off (⌘L in the inbox), or brings it back.
     #[serde(default)]
     pub later: Option<Later>,
@@ -2582,6 +2606,11 @@ pub enum StreamEvent {
     /// answers it, without the held items (`held.items` is empty).
     CrewFeed {
         feed: CrewFeed,
+    },
+    /// A workspace's crew bounds changed: read them at
+    /// `GET /v1/workspaces/{n}/crew/bounds`.
+    CrewBounds {
+        workspace: u32,
     },
     /// A workspace's settings changed.
     Workspace {
@@ -5146,6 +5175,18 @@ pub enum RouterMessageKind {
     /// is the query in one short line, `to_label` the mate the best hit is
     /// from (absent for the project's memory), `state` the number of hits.
     Recall,
+    /// The crew's bounds (docs/CREW-STEERING.md) in the `bounds` payload.
+    /// A card the router proposes (`state` `proposed`, then `set` or
+    /// `declined` once answered at `POST .../router/bounds/{id}`; it carries
+    /// `options`), or the line a set posts (`set`, then `undone` when
+    /// undone). An undo posts its own line, `undone`, with the bounds it
+    /// put back (none when it cleared them).
+    Bounds,
+    /// One change the Captain made to a mate inside the bounds: `mate_id`,
+    /// `from_label` → `to_label` as a person reads them, `text` the why,
+    /// `state` `done` or `undone`, the raw values in `steer`, and `run` when
+    /// the mate holds one.
+    Steer,
 }
 
 /// One line of a workspace's router chat: what the owner said (`owner`) or
@@ -5209,6 +5250,112 @@ pub struct RouterChatMessage {
     /// mate that holds or last held the run in the stage it came back to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bounce: Option<RouterBounce>,
+    /// A `bounds` card's or line's bounds; absent on a line that cleared them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bounds: Option<Bounds>,
+    /// A `steer` line's change, or the one an `ask` for Auto asks to allow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steer: Option<RouterSteer>,
+}
+
+/// What a `steer` line changed, in raw values as [`MateView`] has them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouterSteer {
+    /// `model`, `effort` or `permission_mode`.
+    pub field: String,
+    /// `""` is the default (the profile's model, the model's effort).
+    pub from: String,
+    pub to: String,
+    /// A change the Captain undoes on its own, such as a model it moves back
+    /// to when the budget resets. Cleared once it has.
+    #[serde(default)]
+    pub timer: bool,
+    /// When the timer runs out (Unix ms), if it is a time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
+}
+
+/// `GET`/`PUT /v1/workspaces/{n}/crew/bounds` (docs/CREW-STEERING.md): the
+/// range of settings the Captain may move a workspace's mates within.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrewBounds {
+    pub workspace: u32,
+    /// `None`: no bounds, the Captain changes no mate's settings.
+    #[serde(default)]
+    pub bounds: Option<Bounds>,
+    /// Whether `POST .../crew/bounds/undo` has a change to put back.
+    #[serde(default)]
+    pub can_undo: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bounds {
+    /// The highest mode a mate may run in. Never `auto` while
+    /// `rules.ask_before_auto` is on.
+    pub max_mode: PermissionMode,
+    /// Inclusive, from [`EFFORT_LEVELS`]. An agent that takes no effort
+    /// ignores them.
+    pub effort_min: String,
+    pub effort_max: String,
+    /// Allowed models as a mate's `model` names them. An agent id alone
+    /// (`gemini`, `claude`) allows all of that agent's models.
+    pub models: Vec<String>,
+    #[serde(default)]
+    pub rules: BoundsRules,
+    /// When they were set (Unix ms); ttyld stamps it.
+    #[serde(default)]
+    pub set_at: i64,
+}
+
+/// When the Captain may change a mate on its own, inside the bounds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BoundsRules {
+    /// A run bounced back: one effort step up for the mate that takes it
+    /// again, up to `effort_max`.
+    pub raise_on_bounce: bool,
+    /// A mate held by its daily budget moves to the closest allowed model of
+    /// another agent, and back when the budget resets.
+    pub switch_on_cap: bool,
+    /// Triage and answer stages start at `effort_min`.
+    pub lower_on_easy: bool,
+    /// Auto is outside the bounds: a mate that needs it gets an `ask` card
+    /// for one run.
+    pub ask_before_auto: bool,
+}
+
+impl Default for BoundsRules {
+    fn default() -> Self {
+        BoundsRules {
+            raise_on_bounce: true,
+            switch_on_cap: true,
+            lower_on_easy: false,
+            ask_before_auto: true,
+        }
+    }
+}
+
+/// The body of `PUT /v1/workspaces/{n}/crew/bounds`; `None` clears them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PutCrewBounds {
+    #[serde(default)]
+    pub bounds: Option<Bounds>,
+}
+
+/// The owner's answer to a proposed bounds card
+/// (`POST /v1/workspaces/{n}/router/bounds/{id}`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BoundsAnswer {
+    /// Sets the card's bounds; the card turns `set`.
+    Set,
+    /// The card turns `declined`; nothing changes.
+    NotNow,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BoundsDecision {
+    pub answer: BoundsAnswer,
 }
 
 /// What a `bounce` line says about the run it sent back.

@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { act } from 'react'
-import { createRoot } from 'react-dom/client'
+import { createRoot, isolate } from '../lib/testing.ts'
 import type { Bridge } from '../lib/bridge.ts'
 import type { RouterView } from '../lib/types.ts'
 import { RouterSettings } from './RouterSettings.tsx'
@@ -11,6 +11,7 @@ beforeAll(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 })
 afterAll(() => GlobalRegistrator.unregister())
+isolate()
 
 test('"Ask me which mate" flips back and says why when ttyld refuses it', async () => {
   const view: RouterView = { pick: null, auto: null, answer_ms: {}, ask: false }
@@ -52,4 +53,17 @@ test('agents with router: false (Antigravity) are excluded from the router model
   expect(labels.some((l) => l?.includes('Antigravity'))).toBe(false)
   await act(async () => root.unmount())
   host.remove()
+})
+
+test('"Now:" names the model alone, and the hint gives the wait and who gets the message after it', async () => {
+  const view: RouterView = { pick: null, auto: { agent: 'claude', model: 'haiku' }, answer_ms: { claude: 2510 }, ask: true }
+  const agents = [{ id: 'claude', label: 'Claude Code', maker: 'Anthropic', installed: true, effort: true, models: [{ id: 'haiku', label: 'Haiku 5.5', hint: '' }], router: true }]
+  const bridge = { api: async (_method: string, path: string) => (path === '/v1/agents' ? agents : view) } as unknown as Bridge
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  await act(async () => root.render(<RouterSettings bridge={bridge} />))
+  const rows = [...host.querySelectorAll('.set-row')].map((r) => r.textContent)
+  expect(rows).toContain('Now: Haiku 5.5Answers in about 2.5 s. The wait before a message goes to the mate you messaged last is 10 seconds.')
+  expect(rows.some((r) => r?.startsWith('Ask me which mateOtherwise the message goes to the mate you messaged last.'))).toBe(true)
 })

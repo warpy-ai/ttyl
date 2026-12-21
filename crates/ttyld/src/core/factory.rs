@@ -1163,7 +1163,7 @@ impl Core {
             Some(&h.from),
             &format!("to {to} in {} ({} chars)", h.run, content.len()),
         );
-        let _ = flush(inner, to);
+        let _ = self.flush(inner, to);
         self.refresh(inner, to, false);
         let _ = self.publish_session(inner, to);
         self.handoff_talk(inner, h, &handoff);
@@ -1807,7 +1807,7 @@ impl Core {
             l.last_user_msg_at = Some(now);
             l.last_activity_at = now;
         }
-        let _ = flush(inner, mate_id);
+        let _ = self.flush(inner, mate_id);
         self.refresh(inner, mate_id, false);
     }
 

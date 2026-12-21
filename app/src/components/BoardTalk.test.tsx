@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
-import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, expect, setSystemTime, test } from 'bun:test'
 import { act, createElement } from 'react'
 import { createRoot, isolate } from '../lib/testing.ts'
 import type { Bridge } from '../lib/bridge.ts'
@@ -17,7 +17,10 @@ beforeAll(() => {
   GlobalRegistrator.register({ url: 'http://localhost:5173/' })
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 })
-afterAll(() => GlobalRegistrator.unregister())
+afterAll(() => {
+  setSystemTime()
+  GlobalRegistrator.unregister()
+})
 isolate()
 // Codex and ACP mates are named from the agent list, which other files also set.
 beforeEach(() => setAgents(DEMO_AGENTS))
@@ -31,6 +34,8 @@ const state = {
   helpers: [],
 } as unknown as DaemonState
 
+// Midday, so "today" holds every event whatever hour the suite runs (it failed at 00:06).
+setSystemTime(new Date(2026, 11, 9, 12, 0))
 const t0 = Date.now()
 const board: CrewBoard & Record<string, unknown> = {
   crew: true,

@@ -10,8 +10,10 @@ import { label } from '../lib/store.ts'
 import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { step, type Recall } from '../lib/history.ts'
 import { TYPE_EVENT, type TypeDetail } from '../lib/typing.ts'
-import { agentOf, loadAgents, routerAgents, useAgents } from '../lib/agents.ts'
+import { agentOf, agentView, loadAgents, routerAgents, useAgents } from '../lib/agents.ts'
 import { ModelPick } from '../components/ModelPick.tsx'
+import { focusLine, knobFill, STEER_EVENT, SteerKnob, SteerWheel } from '../components/SteerWheel.tsx'
+import { OPEN_BOUNDS, patchOf, type Bounds, type Settings } from '../lib/steer.ts'
 import { useSlashMenu } from '../components/SlashMenu.tsx'
 import type { DaemonState } from '../lib/store.ts'
 import { useAttach } from '../lib/useAttach.tsx'
@@ -311,6 +313,8 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
               // @ on an empty line re-aims it: the workspace bar takes it with its @ menu (views/Bar.tsx, `ttyl:aim`).
               if (e.key === '@' && !text) return (e.preventDefault(), void window.dispatchEvent(new CustomEvent('ttyl:aim', { detail: '@' })))
               if (matches(e, 'attach-files')) return (e.preventDefault(), void attach.pick())
+              // Mod+; opens this panel's steer wheel, at its knob (components/SteerWheel.tsx).
+              if (matches(e, 'steer-open')) return (e.preventDefault(), void window.dispatchEvent(new CustomEvent(STEER_EVENT, { detail: aim })))
               if (matches(e, 'newline')) return
               if (matches(e, 'send')) return (e.preventDefault(), void send())
               // ↑ on the first line, ↓ on the last: the previous or the next prompt.
@@ -352,11 +356,11 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
  * A panel's bottom-right corner: the mic, then its mate's model, effort and mode, or the Captain's
  * model. No mic while the panel has no line (an approval card answers instead).
  */
-export function PanelCorner({ bridge, mate, returnFocus, mic = true }: { bridge: Bridge; mate: MateView | null; returnFocus(): void; mic?: boolean }) {
+export function PanelCorner({ bridge, mate, returnFocus, mic = true, crew }: { bridge: Bridge; mate: MateView | null; returnFocus(): void; mic?: boolean; crew?: CrewSteer }) {
   return (
     <span className="panel-corner">
       {mic && <PanelMic bridge={bridge} id={mate ? mate.id : CAPTAIN} />}
-      {mate ? <MateModel bridge={bridge} mate={mate} returnFocus={returnFocus} /> : <CaptainModel bridge={bridge} returnFocus={returnFocus} />}
+      {mate ? <MateModel bridge={bridge} mate={mate} returnFocus={returnFocus} /> : <CaptainModel bridge={bridge} returnFocus={returnFocus} crew={crew} />}
     </span>
   )
 }
@@ -407,10 +411,21 @@ export function PanelMic({ bridge, id }: { bridge: Bridge; id: string }) {
 function MateModel({ bridge, mate, returnFocus }: { bridge: Bridge; mate: MateView; returnFocus(): void }) {
   const agents = useAgents()
   const [open, setOpen] = useState(false)
+  const [wheel, setWheel] = useState<{ at: { x: number; y: number }; drag: { x: number; y: number; pointerId: number } | null } | null>(null)
+  const [error, setError] = useState<string | null>(null)
   useEffect(() => {
-    if (open) void loadAgents(bridge)
-  }, [open, bridge])
+    if (open || wheel) void loadAgents(bridge)
+  }, [open, wheel, bridge])
   const patch = (body: object) => void bridge.api('PATCH', `/v1/mates/${mate.id}`, body).catch(() => {})
+  const current: Settings = { mode: mate.permission_mode ?? 'ask', effort: mate.effort ?? null, model: mate.model ?? null }
+  // One request with only what changed; a failure keeps the chip as it was and says why under it.
+  const steer = (next: Settings) => {
+    const body = patchOf(current, next, !!agentView(agentOf(next.model).id)?.effort)
+    if (!Object.keys(body).length) return
+    setError(null)
+    bridge.api('PATCH', `/v1/mates/${mate.id}`, body).catch((e) => setError(String((e as Error).message ?? e)))
+  }
+  const name = mate.name ?? label(mate)
   return (
     <span className="model-corner">
       <ModelPick
@@ -423,6 +438,23 @@ function MateModel({ bridge, mate, returnFocus }: { bridge: Bridge; mate: MateVi
         onSettings={patch}
         returnFocus={returnFocus}
       />
+      <SteerKnob id={mate.id} fill={knobFill(mate.steer)} captain={mate.steer?.by === 'captain' && !mate.steer.pinned} open={!!wheel} label={t('Steer {name}', { name })} onOpen={(at, drag) => setWheel({ at, drag })} />
+      {wheel && (
+        <SteerWheel
+          at={wheel.at}
+          name={name}
+          agents={agents}
+          current={current}
+          drag={wheel.drag}
+          onCommit={steer}
+          onClose={() => (setWheel(null), focusLine(mate.id) || returnFocus())}
+        />
+      )}
+      {error && (
+        <span className="steer-error" role="alert">
+          {error}
+        </span>
+      )}
     </span>
   )
 }
@@ -447,12 +479,35 @@ export function useCaptainModel(bridge: Bridge) {
   return { agents: routerAgents(agents), view, error, setOpen, save }
 }
 
-/** The Captain's model: what the owner picked, else Auto's. */
-function CaptainModel({ bridge, returnFocus }: { bridge: Bridge; returnFocus(): void }) {
+/** The workspace's crew bounds, for the Captain's wheel: `set` is the PUT. */
+export type CrewSteer = { bounds: Bounds | null; set(b: Bounds): void }
+
+/**
+ * The Captain's model: what the owner picked, else Auto's. Its knob opens
+ * the wheel on this chat (the model alone: the Captain takes no mode or
+ * effort) or, with tab, on the crew's bounds.
+ */
+function CaptainModel({ bridge, returnFocus, crew }: { bridge: Bridge; returnFocus(): void; crew?: CrewSteer }) {
   const c = useCaptainModel(bridge)
+  const [wheel, setWheel] = useState<{ at: { x: number; y: number }; drag: { x: number; y: number; pointerId: number } | null; crew?: Bounds | true } | null>(null)
+  const current: Settings = { mode: 'ask', effort: null, model: pickModel(c.view?.pick) }
   return (
     <span className="model-corner" title={c.error ?? undefined}>
       <ModelPick defaultName={t('Fast model · Auto')} agents={c.agents} current={pickModel(c.view?.pick)} forNew={false} mate={null} onOpenChange={c.setOpen} onPick={(m) => c.save(modelPick(m))} onSettings={() => {}} returnFocus={returnFocus} />
+      {crew && <SteerKnob id={CAPTAIN} fill={crew.bounds ? 1 : 0} open={!!wheel} label={t('Steer the Captain')} onOpen={(at, drag, start) => setWheel({ at, drag, crew: start })} />}
+      {wheel && crew && (
+        <SteerWheel
+          at={wheel.at}
+          name={t('Captain')}
+          agents={c.agents}
+          current={current}
+          drag={wheel.drag}
+          fixed={{ mode: true, effort: true }}
+          crew={{ bounds: typeof wheel.crew === 'object' ? wheel.crew : (crew.bounds ?? OPEN_BOUNDS), start: wheel.crew ? 'crew' : 'chat', onSet: crew.set }}
+          onCommit={(next) => c.save(modelPick(next.model))}
+          onClose={() => (setWheel(null), focusLine(CAPTAIN) || returnFocus())}
+        />
+      )}
     </span>
   )
 }

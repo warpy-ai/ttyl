@@ -1,7 +1,8 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { act } from 'react'
-import { createRoot, type Root } from 'react-dom/client'
+import type { Root } from 'react-dom/client'
+import { createRoot, isolate } from '../lib/testing.ts'
 import type { Bridge } from '../lib/bridge.ts'
 import type { MateView, WorkspaceView } from '../lib/types.ts'
 import { RoutinesOverview } from './Routines.tsx'
@@ -15,6 +16,7 @@ beforeAll(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 })
 afterAll(() => GlobalRegistrator.unregister())
+isolate()
 
 const mate = (number: number, name: string, workspace: number) => ({ id: `c_${number}`, number, slot: number, name, workspace, status: 'waiting' }) as unknown as MateView
 // pm and eng are workspace 2's; ops is workspace 1's.
@@ -90,6 +92,14 @@ describe('New routine…', () => {
     expect(sent).toEqual([['POST', '/v1/routines', { mate: 'pm', profile: 'default', schedule: '0 9 * * 1-5', prompt: 'Draft the roadmap.', target: 'mate', workspace: 2 }]])
     expect(card()).toBeNull()
     expect(host.querySelector('input[aria-label="Name"]')).not.toBeNull()
+  })
+
+  test('the card offers the four plain schedules; GitHub events and cron wait for the full form', async () => {
+    const { bridge } = fakeTtyld()
+    await act(async () => root.render(<WorkspaceSettings bridge={bridge} workspace={2} setWorkspace={() => {}} schedule={{ mate: 'pm', at: 1 }} />))
+    await settle()
+    const when = [...card()!.querySelectorAll('[role="radiogroup"][aria-label="When"] button')].map((b) => b.textContent)
+    expect(when).toEqual(['Weekdays', 'Every day', 'Once a week', 'Every hour'])
   })
 
   test("from a workspace's menu: the workspace is set, and the mate is one of its own", async () => {

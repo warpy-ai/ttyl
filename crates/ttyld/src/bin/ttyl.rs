@@ -2343,6 +2343,9 @@ async fn main() -> anyhow::Result<()> {
                         f.digest.used,
                         f.held.total
                     ),
+                    StreamEvent::CrewBounds { workspace } => {
+                        println!("workspace {workspace}: crew bounds changed")
+                    }
                     StreamEvent::WorkspaceRemoved { n } => println!("workspace {n} removed"),
                     StreamEvent::Workspace { workspace: w } => println!(
                         "workspace {}{}: {} mate(s)",

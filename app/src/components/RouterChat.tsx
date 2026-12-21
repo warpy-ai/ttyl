@@ -24,6 +24,9 @@ import { MergeCard } from './MergeCard.tsx'
 import { RouterMark, TalkChip, TalkIcon, type TalkState } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
 import { InlineComposer, PanelCorner } from '../views/InlineComposer.tsx'
+import { useCrewBounds } from '../lib/crewBounds.ts'
+import { MODES } from '../lib/commands-builtin.ts'
+import { BoundsBar, BoundsCard, BoundsLine, STEER_CARD_MS, SteerCard } from './CrewBounds.tsx'
 import { RouterSide, type SideTab } from './RouterSide.tsx'
 import { InlinePeek, ProposalCard, Roster } from './RouterCards.tsx'
 import { TurnRail, type RailTurn } from '../views/TurnRail.tsx'
@@ -423,10 +426,17 @@ function Ask({ bridge, workspace, line, mate }: { bridge: Bridge; workspace: num
       <div className="router-card-head">
         <TalkIcon kind="ask" state={answered ? 'done' : 'waiting'} size={14} />
         {mate && <Tile mate={mate} emoji={false} />}
-        <span title={new Date(line.created_at).toLocaleString()}>
-          <b>{from}</b> {t('asks')}
-          {line.run && ` · ${tagOf(line)}`} · {t('nobody in the crew knew')}
-        </span>
+        {line.steer ? (
+          // The Captain asks, as the mate, for what the crew's bounds keep from it (S4): Auto, for one run.
+          <span title={new Date(line.created_at).toLocaleString()}>
+            <b>{from}</b> {t('needs {mode} · outside the crew’s bounds', { mode: MODES.find((m) => m.id === line.steer!.to)?.label ?? line.steer.to })}
+          </span>
+        ) : (
+          <span title={new Date(line.created_at).toLocaleString()}>
+            <b>{from}</b> {t('asks')}
+            {line.run && ` · ${tagOf(line)}`} · {t('nobody in the crew knew')}
+          </span>
+        )}
       </div>
       <p className="router-text">{line.text}</p>
       {answered ? (
@@ -454,9 +464,11 @@ function Ask({ bridge, workspace, line, mate }: { bridge: Bridge; workspace: num
               {o}
             </button>
           ))}
-          <button type="button" className="router-pill" disabled={busy} onClick={() => setTyping(true)}>
-            {t('Answer…')}
-          </button>
+          {!line.steer && (
+            <button type="button" className="router-pill" disabled={busy} onClick={() => setTyping(true)}>
+              {t('Answer…')}
+            </button>
+          )}
         </div>
       )}
       {error && <span className="router-result err">{error}</span>}
@@ -753,6 +765,11 @@ export function RouterPanel({
   onChatWith?(): void
 }) {
   const { lines, error, busy, say } = useRouterChat(bridge, workspace)
+  const crewBounds = useCrewBounds(bridge, workspace)
+  // Undo sits on the newest set, while ttyld can still put the previous bounds back.
+  // Each mate's newest Captain change: it alone is a card, while it is new.
+  const newestSteer = new Map((lines ?? []).filter((l) => l.kind === 'steer' && l.mate_id).map((l) => [l.mate_id!, l.id]))
+  const lastSet = crewBounds.view?.can_undo ? [...(lines ?? [])].reverse().find((l) => l.kind === 'bounds' && l.state === 'set')?.id : undefined
   const end = useRef<HTMLLIElement>(null)
   const panel = useRef<HTMLElement>(null)
   const field = () => panel.current?.querySelector<HTMLElement>('.inline-composer textarea')
@@ -980,6 +997,7 @@ export function RouterPanel({
           {moreMenu}
         </span>
       </header>
+      {crewBounds.view?.bounds && <BoundsBar bounds={crewBounds.view.bounds} />}
       {lines === null ? (
         <p className="dim router-empty">{error ? t("Can't reach ttyld.") : ''}</p>
       ) : (
@@ -1009,6 +1027,12 @@ export function RouterPanel({
               <Recall key={r.line.id} line={r.line} mates={byId} />
             ) : r.kind === 'ask' ? (
               <Ask key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} mate={mateNamed(byId, r.line.from_label ?? '')} />
+            ) : r.kind === 'bounds' && r.line.bounds && r.line.options?.length ? (
+              <BoundsCard key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} />
+            ) : r.kind === 'bounds' ? (
+              <BoundsLine key={r.line.id} line={r.line} time={hm(r.line.created_at)} undo={r.line.id === lastSet ? crewBounds.undo : undefined} />
+            ) : r.kind === 'steer' ? (
+              <SteerCard key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} mate={r.line.mate_id ? byId.get(r.line.mate_id) : undefined} card={r.line.id === newestSteer.get(r.line.mate_id ?? '') && now - r.line.created_at < STEER_CARD_MS} time={hm(r.line.created_at)} />
             ) : r.kind === 'fanout' ? (
               <Fanout key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} mates={byId} />
             ) : (
@@ -1034,7 +1058,7 @@ export function RouterPanel({
       <InlineComposer bridge={bridge} captain={{ workspace, busy, say }} history={said} focused={keys} />
       {/* The bottom-right corner, as a box's: the Captain's model. */}
       <div className="box-meta">
-        <PanelCorner bridge={bridge} mate={null} returnFocus={() => field()?.focus()} />
+        <PanelCorner bridge={bridge} mate={null} returnFocus={() => field()?.focus()} crew={{ bounds: crewBounds.view?.bounds ?? null, set: (b) => void crewBounds.set(b) }} />
       </div>
       </div>
       {side && state && <RouterSide bridge={bridge} state={state} workspace={workspace} name={name} runs={runs} tab={sideTab} onTab={onSideTab} />}

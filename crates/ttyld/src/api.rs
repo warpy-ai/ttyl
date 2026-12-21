@@ -96,12 +96,28 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/workspaces/{n}/crew/map/rescan", post(rescan_crew_map))
         .route("/v1/workspaces/{n}/crew/map/drift", post(crew_drift))
         .route("/v1/workspaces/{n}/crew/map/undo", post(undo_crew_map))
+        .route(
+            "/v1/workspaces/{n}/crew/bounds",
+            get(crew_bounds).put(put_crew_bounds),
+        )
+        .route(
+            "/v1/workspaces/{n}/crew/bounds/undo",
+            post(undo_crew_bounds),
+        )
         .route("/v1/caps/memory", get(mem_caps).put(put_mem_cap))
         .route(
             "/v1/workspaces/{n}/router/map/{id}",
             post(answer_map_proposal),
         )
         .route("/v1/workspaces/{n}/router/asks/{id}", post(answer_ask))
+        .route(
+            "/v1/workspaces/{n}/router/bounds/{id}",
+            post(answer_bounds_card),
+        )
+        .route(
+            "/v1/workspaces/{n}/router/steer/{id}/undo",
+            post(undo_steer),
+        )
         .route(
             "/v1/workspaces/{n}/router/consults/{id}/cancel",
             post(cancel_consult),
@@ -1060,6 +1076,61 @@ async fn undo_crew_map(
     Path(n): Path<u32>,
 ) -> ApiResult<impl IntoResponse> {
     let out = tokio::task::spawn_blocking(move || core.undo_crew_map(n))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
+}
+
+/// The crew's bounds (docs/CREW-STEERING.md).
+async fn crew_bounds(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.crew_bounds(n))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
+}
+
+async fn put_crew_bounds(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+    Json(req): Json<ttyl_api::api::PutCrewBounds>,
+) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.put_crew_bounds(n, req))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
+}
+
+async fn undo_crew_bounds(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.undo_crew_bounds(n))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
+}
+
+/// The owner's answer to a bounds card the Captain proposed.
+async fn answer_bounds_card(
+    State(core): State<Arc<Core>>,
+    Path((n, id)): Path<(u32, String)>,
+    Json(req): Json<ttyl_api::api::BoundsDecision>,
+) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.answer_bounds_card(n, &id, req.answer))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
+}
+
+/// The owner takes back one change the Captain made to a mate.
+async fn undo_steer(
+    State(core): State<Arc<Core>>,
+    Path((n, id)): Path<(u32, String)>,
+) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.undo_steer(n, &id))
         .await
         .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
     Ok(Json(out))

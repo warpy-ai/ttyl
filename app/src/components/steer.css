@@ -1,0 +1,173 @@
+/* Crew steering (docs/CREW-STEERING.md, canvas page Steering): an
+   instrument in one ink. Hairlines, white only for what you touch, no accent.
+   `ink` is the theme's text colour, the ground its window background. */
+.steer-layer, .steer-knob, .steer-mark, .bounds-bar, .bounds-card, .bounds-line, .steer-line, .bounds-summary {
+  --ink: var(--text);
+  --ink2: color-mix(in srgb, var(--text) 64%, transparent);
+  --ink3: color-mix(in srgb, var(--text) 40%, transparent);
+  --ink4: color-mix(in srgb, var(--text) 22%, transparent);
+  --ink5: color-mix(in srgb, var(--text) 10%, transparent);
+  --ground: var(--window-bg);
+}
+:root.light :is(.steer-layer, .steer-knob, .steer-mark, .bounds-bar, .bounds-card, .bounds-line, .steer-line, .bounds-summary) {
+  --ink2: color-mix(in srgb, var(--text) 66%, transparent);
+  --ink3: color-mix(in srgb, var(--text) 44%, transparent);
+  --ink4: color-mix(in srgb, var(--text) 24%, transparent);
+}
+
+/* The knob, right of the model chip. */
+.model-corner:has(> .steer-knob) { display: inline-flex; align-items: center; position: relative; }
+.model-corner > .steer-error { position: absolute; right: 0; bottom: calc(100% + 6px); white-space: nowrap; }
+.steer-knob {
+  all: unset; box-sizing: border-box; cursor: pointer; flex: none; width: 34px; height: 34px; margin: -7px -4px -7px 0;
+  display: grid; place-items: center; border-radius: 999px; touch-action: none; position: relative;
+}
+.steer-knob:focus-visible { outline: 1px solid var(--edge-strong); }
+.steer-knob.open { visibility: hidden; }
+.steer-knob-mark { display: block; overflow: visible; }
+.steer-hub { fill: var(--ground); stroke: var(--ink); stroke-width: 1; }
+.steer-fill { fill: var(--ink); }
+.steer-ink-line { stroke: var(--ink); stroke-width: 1; fill: none; }
+.steer-captain-dot { fill: var(--working); stroke: var(--raised); stroke-width: 2; paint-order: stroke; }
+
+/* The open wheel: a layer over the whole window. */
+.steer-layer { position: fixed; inset: 0; z-index: 900; }
+.steer-scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--window-bg) 72%, transparent); animation: steer-fade 120ms ease-out both; }
+.steer-dialog { position: absolute; inset: 0; outline: none; }
+.steer-fan { position: absolute; inset: 0; overflow: visible; }
+.steer-backdrop { fill: color-mix(in srgb, var(--window-bg) 94%, transparent); }
+:root.light .steer-backdrop { fill: color-mix(in srgb, var(--window-bg) 95%, transparent); }
+.steer-fan > path.steer-backdrop, .steer-ring, .steer-link, .steer-crew {
+  transform-origin: var(--cx) var(--cy); animation: steer-grow 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.steer-layer.closing .steer-scrim { animation: steer-fade-out 140ms ease-in both; }
+.steer-layer.closing :is(.steer-fan > path.steer-backdrop, .steer-ring, .steer-link, .steer-crew) { animation: steer-shrink 140ms ease-in both; animation-delay: 0ms !important; }
+.steer-layer.closing .steer-readout, .steer-layer.closing .steer-hints { animation: steer-fade-out 140ms ease-in both; }
+@keyframes steer-grow { from { transform: scale(0); } to { transform: scale(1); } }
+@keyframes steer-shrink { from { transform: scale(1); } to { transform: scale(0); } }
+@keyframes steer-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes steer-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .steer-scrim, .steer-fan > path.steer-backdrop, .steer-ring, .steer-link, .steer-crew { animation: steer-fade 100ms linear both !important; }
+  .steer-layer.closing :is(.steer-scrim, .steer-fan > path.steer-backdrop, .steer-ring, .steer-link, .steer-crew, .steer-readout, .steer-hints) { animation: steer-fade-out 100ms linear both !important; }
+}
+
+/* A ring in each of its states. */
+.steer-arc { fill: none; stroke-width: 1; transition: stroke 90ms linear; }
+.steer-ring.pending .steer-arc { stroke: var(--ink5); stroke-dasharray: 3 3; }
+.steer-ring.active .steer-arc { stroke: var(--ink); stroke-dasharray: 3 3; }
+.steer-ring.set .steer-arc { stroke: var(--ink4); }
+.steer-ring.range .steer-arc { stroke: var(--ink); }
+.steer-sector { fill: none; stroke: var(--ink); stroke-width: 3; }
+.steer-dot { fill: var(--ink); }
+.steer-group-tick { stroke: var(--ink3); stroke-width: 1; fill: none; }
+.steer-handle { fill: var(--ground); stroke: var(--ink); stroke-width: 1.5; }
+.steer-tether { stroke: var(--ink4); stroke-width: 1; stroke-dasharray: 3 3; fill: none; }
+
+/* The wheel's words, JetBrains Mono. Ring numbers (9 px) and group names
+   (8 px) are marks of the instrument, drawn at the canvas's sizes. */
+.steer-name { font: 400 10px var(--mono); fill: var(--ink2); font-variant-numeric: tabular-nums; transition: fill 90ms linear; }
+.steer-name.faint { fill: var(--ink4); }
+.steer-name.inverted { fill: var(--ground); }
+.steer-name-box { fill: var(--ink); }
+.steer-set-word { font: 400 9px var(--mono); fill: var(--ink3); font-variant-numeric: tabular-nums; }
+.steer-num { font: 400 9px var(--mono); fill: var(--ink4); }
+.steer-ring.active .steer-num { fill: var(--ink); }
+.steer-group { font: 400 8px var(--mono); fill: var(--ink4); letter-spacing: 0.08em; }
+
+/* The link while choosing: solid through what is set, dashed to the candidate. */
+.steer-link-solid { stroke: var(--ink2); stroke-width: 1; fill: none; }
+.steer-link-dash { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 3 3; fill: none; }
+
+/* The readout, centred above the rim, and the key hints beside the knob. */
+.steer-readout {
+  position: absolute; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px;
+  text-align: center; pointer-events: none; white-space: nowrap; animation: steer-fade 120ms ease-out both;
+}
+.steer-readout.captain { gap: 6px; }
+.steer-readout p { margin: 0; }
+.steer-line1 { font: 400 11px / 16px var(--mono); color: var(--ink3); }
+.steer-line1 .steer-to { color: var(--ink); }
+.steer-line1 .steer-hint { color: var(--ink2); }
+.steer-line2 { font: 400 10px / 14px var(--mono); color: var(--ink3); }
+.steer-switch { display: flex; gap: 2px; font: 400 10px var(--mono); }
+.steer-switch span { padding: 1px 6px; color: var(--ink3); }
+.steer-switch span[role='radio']:not(.on) { box-shadow: inset 0 0 0 1px var(--ink5); }
+.steer-switch span.on { background: var(--ink); color: var(--ground); }
+.steer-switch .steer-switch-key { color: var(--ink4); }
+.steer-hints {
+  position: absolute; margin: 0; transform: translateY(-50%); display: flex; gap: 14px; pointer-events: none;
+  font: 400 10px var(--mono); color: var(--ink3); white-space: nowrap; animation: steer-fade 120ms ease-out both;
+}
+
+/* The chip's quieter marks: a lock on a pinned mate, a Captain tag on one it changed. */
+.mp-pinned-by { color: var(--text-dim); font-size: 11px; }
+.mp-captain-tag { display: inline-flex; align-items: center; gap: 4px; color: var(--working); font-size: 11px; }
+.steer-error { color: var(--error); font-size: 12px; }
+
+.steer-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.mp-lock { flex: none; color: var(--text-dim); }
+.mp-unpin { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; color: var(--text-dim); white-space: nowrap; }
+.mp-unpin:hover { color: var(--text); background: var(--fill-soft); }
+.mp-unpin:focus-visible { outline: 1px solid var(--edge-strong); }
+
+/* Crew bounds in the Captain chat (S3): the pinned bar, the card, the set line. */
+.bounds-bar {
+  flex: none; margin: 0 14px; padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, var(--text) 4%, var(--card));
+  display: flex; align-items: center; gap: 12px; font: 400 11px var(--mono); color: var(--ink3); white-space: nowrap; overflow: hidden;
+}
+.bounds-ink { color: var(--ink); }
+.bounds-ink2 { color: var(--ink2); }
+.bounds-ink3 { color: var(--ink3); }
+.bounds-off { color: var(--ink4); text-decoration: line-through; }
+.bounds-cells { display: inline-flex; gap: 2px; flex: none; }
+.bounds-cells i { width: 7px; height: 4px; border-radius: 1px; background: var(--ink5); }
+.bounds-cells.wide i { width: 9px; }
+.bounds-cells i.on { background: var(--ink); }
+.bounds-edit { all: unset; cursor: pointer; margin-left: auto; color: var(--ink2); }
+.bounds-edit:hover { color: var(--ink); }
+.bounds-edit:focus-visible { outline: 1px solid var(--edge-strong); }
+.bounds-card {
+  list-style: none; display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: 12px;
+  background: var(--window-bg); box-shadow: inset 0 0 0 1px var(--ink5);
+}
+.bounds-card-head { margin: 0; display: flex; align-items: center; gap: 10px; font: 400 10px var(--mono); color: var(--ink3); letter-spacing: 0.06em; text-transform: uppercase; }
+.bounds-rows { display: grid; grid-template-columns: 84px 116px 1fr; align-items: center; gap: 12px 10px; font: 400 11px / 18px var(--mono); }
+.bounds-rule-line { margin: 0; border: 0; height: 1px; background: var(--ink5); }
+.bounds-rules { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; font-size: 12px; line-height: 18px; }
+.bounds-rules li { display: grid; grid-template-columns: 14px 1fr; gap: 8px; color: var(--text-dim); }
+.bounds-rules li.on .bounds-rule-name { color: var(--text); }
+.bounds-rule-dot { font: 400 11px / 18px var(--mono); color: var(--ink4); }
+.bounds-rules li.on .bounds-rule-dot { color: var(--ink); }
+.bounds-card .router-actions { margin: 0; padding-top: 2px; }
+.bounds-line { list-style: none; display: flex; align-items: center; gap: 8px; font: 400 11px / 16px var(--mono); color: var(--ink3); }
+.bounds-line-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bounds-line-time { margin-left: auto; flex: none; }
+.bounds-line .router-pill { font-family: var(--font); }
+.bounds-line.undone .bounds-line-text { text-decoration: line-through; text-decoration-color: var(--ink4); }
+.steer-ring.range.focused .steer-num { fill: var(--ink); }
+
+/* The Captain's changes (S4): a card while it is new, then a line; the mate's own note. */
+.steer-card {
+  list-style: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--p-raised);
+}
+.steer-card p { margin: 0; }
+.steer-card-head { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px; }
+.steer-card-head .mate-tile { --size: 16px; }
+.steer-card-head b { font-weight: 600; }
+.steer-card-to { font-weight: 500; }
+.steer-card-time, .steer-line-time { margin-left: auto; flex: none; font: 400 11px var(--mono); color: var(--text-dim); }
+.steer-card-why { font-size: 12px; line-height: 18px; color: var(--text-dim); }
+.steer-card .router-actions { gap: 6px; }
+.steer-card .steer-glyph, .steer-note .steer-glyph { color: var(--working); flex: none; }
+.steer-line { list-style: none; display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px; color: var(--text-dim); }
+.steer-line .steer-glyph { color: var(--text-dim); flex: none; }
+.steer-line b { color: var(--text); font-weight: 500; }
+.steer-line-text { min-width: 0; }
+.steer-line.undone .steer-line-text { text-decoration: line-through; text-decoration-color: var(--ink4); }
+.steer-note { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px; color: var(--text-dim); }
+.steer-note b { color: var(--text); font-weight: 600; }
+
+/* Settings › Workspaces: the bounds read-only, with the way to the Captain chat. */
+.bounds-summary { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.bounds-summary-line { display: inline-flex; align-items: center; gap: 10px; font: 400 11px var(--mono); color: var(--ink3); white-space: nowrap; }

@@ -78,3 +78,25 @@ test('the Chat with drawing is 168 × 92 on the cards (R6) and 96 × 56 on the r
   const sizes = [...host.querySelectorAll('svg.chat-with-drawing')].map((s) => s.getAttribute('viewBox'))
   expect(sizes).toEqual(['0 0 168 92', '0 0 168 92', '0 0 96 56', '0 0 96 56'])
 })
+
+test('the crew’s bounds show read-only, with the way to the Captain chat where they are set', async () => {
+  const { S3_BOUNDS } = await import('../lib/demo-bounds.ts')
+  const opened: string[] = []
+  const withBounds = {
+    ...bridge,
+    api: (method: string, path: string) => (path === '/v1/workspaces/2/crew/bounds' ? Promise.resolve({ workspace: 2, bounds: S3_BOUNDS, can_undo: false }) : bridge.api(method, path)),
+    setWorkspace: async (n: number) => void opened.push(`workspace ${n}`),
+    showRouter: () => void opened.push('captain'),
+    hideManage: async () => void opened.push('closed settings'),
+  } as unknown as Bridge
+  const host = document.body.appendChild(document.createElement('div'))
+  await act(async () => createRoot(host).render(<WorkspaceSettings bridge={withBounds} workspace={2} setWorkspace={() => {}} />))
+  await settle()
+  const row = host.querySelector('.bounds-summary')!
+  expect(row.textContent).toContain('≤ accept edits')
+  expect(row.textContent).toContain('low → xhigh')
+  expect(row.querySelectorAll('input, [role="slider"], select')).toHaveLength(0)
+  await act(async () => [...row.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'In the Captain chat')!.click())
+  await settle()
+  expect(opened).toEqual(['workspace 2', 'captain', 'closed settings'])
+})

@@ -9,6 +9,7 @@ import { agentOf, agentView, modelLabel, runningLabel, offeredAgents, say, type 
 import { EFFORTS, MODES } from '../lib/commands-builtin.ts'
 import { t } from '../lib/i18n/index.ts'
 import type { MateView, PermissionMode } from '../lib/types.ts'
+import { SteerGlyph } from './SteerWheel.tsx'
 
 /** A model's row id: Claude on the profile's model is `null` to ttyld. */
 const DEFAULT_ROW = '__ttyl_default__'
@@ -70,6 +71,16 @@ export function modeLabel(mode: PermissionMode, applied?: PermissionMode | null)
   return applied && applied !== mode ? t('{running} (not {chosen})', { running: label(applied) ?? applied, chosen: label(mode) ?? mode }) : label(mode)
 }
 
+/** A pinned mate's lock (S4): the owner steered it, so the Captain leaves it alone. */
+function LockGlyph() {
+  return (
+    <svg className="mp-lock" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </svg>
+  )
+}
+
 const SHORT: Record<string, string> = { medium: t('Med'), xhigh: 'XHigh' }
 
 /** Always drawn, rated or not, so the card keeps one height while the pointer moves down the list. */
@@ -112,7 +123,7 @@ export function ModelPick({
   forNew: boolean
   onOpenChange(open: boolean): void
   onPick(model: string | null): void
-  onSettings(patch: { effort?: string; permission_mode?: PermissionMode }): void
+  onSettings(patch: { effort?: string; permission_mode?: PermissionMode; pinned?: boolean }): void
   returnFocus(): void
 }) {
   const [open, setOpen] = useState(false)
@@ -191,6 +202,8 @@ export function ModelPick({
     else if (e.key === 'End') go(found.length - 1)
     else if (e.key === 'Enter' && shown) (e.preventDefault(), pick(shown.id))
   }
+  const pinned = !!mate?.steer?.pinned
+  const byCaptain = !pinned && mate?.steer?.by === 'captain'
   const detail = mate ? settingsDetail(effortReaches ? effort : null, mode, mate.mode_applied) : ''
   // With no pick, the footer names the model the session says it runs.
   const shownName = !current && defaultName ? defaultName : !current && mate?.model_running ? runningLabel(mate.model_running) : modelLabel(current)
@@ -208,9 +221,16 @@ export function ModelPick({
       >
         {chip ?? (
           <>
-            <span className="mp-dot" data-family={familyOf(on)} aria-hidden />
+            {pinned ? <LockGlyph /> : <span className="mp-dot" data-family={familyOf(on)} aria-hidden />}
             <span className="mp-name">{shownName}</span>
             {detail && <span className="mp-detail">{detail}</span>}
+            {pinned && <span className="mp-pinned-by">{t('pinned by you')}</span>}
+            {byCaptain && (
+              <span className="mp-captain-tag" title={t('The Captain last changed this mate. Steer it to take it back.')}>
+                <SteerGlyph size={11} />
+                {t('Captain')}
+              </span>
+            )}
           </>
         )}
       </button>
@@ -320,6 +340,12 @@ export function ModelPick({
                 >
                   {modeLabel(mode, mate?.mode_applied)}
                 </button>
+                {pinned && (
+                  <button type="button" className="mp-unpin" title={t('The Captain may steer it again, inside the crew’s bounds')} onClick={() => onSettings({ pinned: false })}>
+                    <LockGlyph />
+                    {t('Unpin')}
+                  </button>
+                )}
               </span>
             )}
           </div>
