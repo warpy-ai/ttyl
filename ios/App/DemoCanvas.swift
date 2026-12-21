@@ -5,8 +5,9 @@ import TtylKit
 /// `-demo -demoCanvas`: the made-up Mac as the iPhone canvas draws it
 /// (I1 to I3). Three pinned projects with their mates' updates, two more
 /// under All, ttyl's Captain chat with an ask, its mates in every state
-/// (Claude, Codex and Gemini) and twelve artifacts. `-demoCaptain 1`
-/// starts in project 1's Captain chat (I2, frame 1).
+/// (Claude, Codex and Gemini), eng's chat mid-turn on its PR and twelve
+/// artifacts. `-demoCaptain 1` starts in project 1's Captain chat (I2,
+/// frame 1); `-demoOpen eng` in eng's chat (frame 3).
 extension Demo {
     static var canvas: Bool { ProcessInfo.processInfo.arguments.contains("-demoCanvas") }
 
@@ -84,6 +85,20 @@ extension Demo {
         })
         b.usage = Usage(windows: [UsageWindow(kind: "five_hour", status: .allowed, used: 62, resetsAt: now + 140 * min)])
         b.load(captain: CaptainChat(workspace: 1, messages: captainLines(now: now)))
+        // eng's chat (I2, frame 3): its reply with the suite's run, then the PR body under way.
+        b.messages["eng"] = [
+            Message(id: "ce1", mateId: "eng", role: .mate, text: """
+            Holding a stage now waits for the board to answer, so Hold can't fire twice.
+
+            ```
+            $ bun test src/Crew
+            ✓ 48 passed 1.9s
+            ```
+            """, createdAt: now - 3 * min),
+        ]
+        b.turns["eng"] = Turn(id: "ct1", startedAt: now - 2 * min, entries: [
+            TurnEntry(kind: .text, text: "Writing the PR body", at: now - min),
+        ])
         return b
     }
 
@@ -92,8 +107,9 @@ extension Demo {
         return [
             CaptainLine(id: "cl1", role: "owner", text: "What is everyone on?", createdAt: at),
             CaptainLine(id: "cl2", role: "router", text: "Two mates are working, one is waiting on you.", createdAt: at + 2_000),
+            // eng's lane of #912, the run its PR #962 is for.
             CaptainLine(id: "cl3", role: "router", text: "PR #962, lanes hold", createdAt: at + 3_000, kind: .task,
-                        run: "r_962", runTag: "#962", state: "running", mateId: "eng"),
+                        run: "r_912", runTag: "#912", state: "running", mateId: "eng"),
             CaptainLine(id: "cl4", role: "router", text: "Crew suite, 214 of 260", createdAt: at + 3_000, kind: .task,
                         run: "r_960", runTag: "#960", state: "running", mateId: "qa"),
             CaptainLine(id: "cl5", role: "router", text: "Review #958", createdAt: at + 3_000, kind: .task,
@@ -101,6 +117,15 @@ extension Demo {
             CaptainLine(id: "cl6", role: "router", text: "Merge #958 now, or wait for the CI rerun?", createdAt: at + 4_000,
                         kind: .ask, fromLabel: "review", mateId: "review", options: ["Merge", "Wait for CI"]),
         ]
+    }
+
+    /// eng's PR #962 as GitHub has it: three files, +84 −21.
+    static func canvasPull(repo: String, number: Int) -> PullDetail? {
+        guard canvas, number == 962 else { return nil }
+        let files = [("app/src/lib/board.ts", 52, 14), ("app/src/components/Lanes.tsx", 27, 7), ("app/src/lib/board.test.ts", 5, 0)]
+        return PullDetail(repo: repo, number: number, url: "https://github.com/\(repo)/pull/\(number)",
+                          title: "Lanes hold on stale board", state: .open, additions: 84, deletions: 21, changedFiles: 3,
+                          files: files.map { PullFile(path: $0.0, status: "modified", additions: $0.1, deletions: $0.2) })
     }
 
     /// What the Captain says back in the demo.

@@ -7,7 +7,9 @@ import TtylKit
 // between them is one quiet row ("Ran 3 commands ›") that opens the steps in
 // a sheet. While the turn runs, its last row is worded as still going with
 // the latest step under it, and the words it's writing now stream at the
-// end. A finished turn folds to "Worked for" above its reply.
+// end; when it last said what it is doing, that line is its live line, a
+// caret before it (canvas I2). A finished turn folds to "Worked for" above
+// its reply.
 //
 // Everything here comes from the session and is untrusted: steps, commands
 // and output are plain text; the mate's own words go through MarkdownView
@@ -24,9 +26,15 @@ struct TurnSteps: View {
     var body: some View {
         if turn.isRunning || open {
             let live = turn.liveGroup?.id
+            let segments = turn.segments
+            // The words it said last, while it runs and writes nothing yet: its live line.
+            let liveText = turn.isRunning && (turn.draft?.text.isEmpty ?? true) ? segments.count - 1 : nil
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(turn.segments.enumerated()), id: \.offset) { _, segment in
+                ForEach(Array(segments.enumerated()), id: \.offset) { i, segment in
                     switch segment {
+                    case .text(let e) where i == liveText:
+                        LiveLine(text: e.text)
+                            .transition(Motion.slide(.bottom, reduce: reduceMotion))
                     case .text(let e):
                         MarkdownView(e.text, size: Theme.Step.sub.size).foregroundStyle(Theme.dim)
                             .transition(Motion.slide(.bottom, reduce: reduceMotion))
@@ -34,6 +42,9 @@ struct TurnSteps: View {
                         StepGroupRow(group: g, live: g.id == live) { onOpen(g) }
                             .transition(Motion.slide(.bottom, reduce: reduceMotion))
                     }
+                }
+                if turn.isRunning, segments.isEmpty, turn.draft?.text.isEmpty ?? true {
+                    LiveLine(text: t("Working…"))
                 }
                 if let d = turn.draft, !d.text.isEmpty {
                     if d.kind == .thinking {
@@ -70,6 +81,20 @@ struct TurnSteps: View {
             }
             .buttonStyle(.plain)
         }
+    }
+}
+
+/// What a working mate is doing now: a caret, then its words, dim.
+private struct LiveLine: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 2).fill(Theme.text).frame(width: 10, height: 18)
+                .accessibilityHidden(true)
+            Text(verbatim: text).type(.sub).foregroundStyle(Theme.dim)
+        }
+        .padding(.top, 8)
     }
 }
 

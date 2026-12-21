@@ -21,6 +21,16 @@
         }
       }
     },
+    "1 file · +{add} −{del}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 arquivo · +{add} −{del}"
+          }
+        }
+      }
+    },
     "1 image": {
       "localizations": {
         "pt-BR": {
@@ -227,16 +237,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Adicionar uma nota…"
-          }
-        }
-      }
-    },
-    "Add to {name}'s turn": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Acrescente ao turno de {name}"
           }
         }
       }
@@ -1591,6 +1591,16 @@
         }
       }
     },
+    "Message {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mensagem pro {name}"
+          }
+        }
+      }
+    },
     "Message {project}…": {
       "localizations": {
         "pt-BR": {
@@ -1637,16 +1647,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Modelos em {mac} · para o novo parça"
-          }
-        }
-      }
-    },
-    "More": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mais"
           }
         }
       }
@@ -2007,16 +2007,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abre a imagem"
-          }
-        }
-      }
-    },
-    "Opens the project": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abre o projeto"
           }
         }
       }
@@ -3107,6 +3097,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mostra o passo inteiro"
+          }
+        }
+      }
+    },
+    "Shows what you can do with it": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra o que dá pra fazer com ele"
           }
         }
       }
@@ -4251,16 +4251,6 @@
         }
       }
     },
-    "error": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "erro"
-          }
-        }
-      }
-    },
     "fast and capable": {
       "localizations": {
         "pt-BR": {
@@ -4567,16 +4557,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "encaminhando…"
-          }
-        }
-      }
-    },
-    "running · {ago}": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "rodando · {ago}"
           }
         }
       }
@@ -5057,6 +5037,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "{n} falharam"
+          }
+        }
+      }
+    },
+    "{n} files · +{add} −{del}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} arquivos · +{add} −{del}"
           }
         }
       }
