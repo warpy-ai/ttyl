@@ -166,8 +166,13 @@
 :is(.box.pane.glass, .router-panel) .box-meta {
   /* The pinned line sits under the conversation, so the corner needs no fade of its own (it dimmed the line and left a seam, #686). */
   position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; height: 64px; box-sizing: border-box;
-  justify-content: flex-end; align-items: flex-end; padding: 0 12px 10px 16px; border-top: 0;
+  justify-content: flex-end; align-items: flex-end; border-top: 0;
   font-size: 12px; color: var(--text-dim); pointer-events: none;
+  /* The foot spans only the input's column, so the mic and the model stay on the input's right
+     edge as the panel widens instead of drifting out to the pane's. The padding is the line's
+     own: its gutter, or half the slack either side of the capped column, whichever is wider.
+     Keep --inline-gutter and --inline-col in step with views/inline.css (panel-foot.test.ts). */
+  padding: 0 max(var(--inline-gutter, 56px), calc(50% - var(--inline-col, 580px) / 2)) 10px;
 }
 :is(.box.pane.glass, .router-panel) .box-meta > * { pointer-events: auto; }
 /* Its place, branch and pull requests live in the header's menu now. */
