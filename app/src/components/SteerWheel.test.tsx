@@ -6,7 +6,7 @@ import { setAgents } from '../lib/agents.ts'
 import { DEMO_AGENTS } from '../lib/demo-agents.ts'
 import { pressOf } from '../lib/keys.ts'
 import { S3_BOUNDS } from '../lib/demo-bounds.ts'
-import type { Bounds, Settings } from '../lib/steer.ts'
+import { LINE, MAX_LABELS, RADII, labelsOf, overlaps, plateOf, tiersOf, type Bounds, type Settings } from '../lib/steer.ts'
 import { isolate } from '../lib/testing.ts'
 import { SteerWheel, type WheelProps } from './SteerWheel.tsx'
 
@@ -27,6 +27,7 @@ afterEach(async () => {
 })
 
 const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)))
+const KNOB = { x: 700, y: 800 }
 
 /** Opens a mate's wheel at a knob mid-window; what it commits and whether it closed. */
 async function open(current: Settings, extra: Partial<WheelProps> = {}) {
@@ -35,7 +36,7 @@ async function open(current: Settings, extra: Partial<WheelProps> = {}) {
   const host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
-  await act(async () => root!.render(<SteerWheel at={{ x: 700, y: 800 }} name="eng" agents={DEMO_AGENTS} current={current} drag={null} onCommit={(s) => void sent.push(s)} onClose={() => void closed++} {...extra} />))
+  await act(async () => root!.render(<SteerWheel at={KNOB} name="eng" agents={DEMO_AGENTS} current={current} drag={null} onCommit={(s) => void sent.push(s)} onClose={() => void closed++} {...extra} />))
   const dialog = document.querySelector<HTMLElement>('.steer-dialog')!
   const press = async (k: string) => {
     const p = pressOf(k)
@@ -45,7 +46,21 @@ async function open(current: Settings, extra: Partial<WheelProps> = {}) {
   return { sent, closed: () => closed, dialog, press, typeKey }
 }
 
-const checked = (ring: number) => [...document.querySelectorAll('.steer-sr [role=radiogroup]')][ring]!.querySelector('[aria-checked=true]')?.textContent
+/** A point at angle θ (degrees from straight up) and radius r from the knob. */
+const at = (deg: number, r: number) => ({ clientX: KNOB.x + Math.sin((deg * Math.PI) / 180) * r, clientY: KNOB.y - Math.cos((deg * Math.PI) / 180) * r })
+const pointer = (type: string, p: { clientX: number; clientY: number }) => new PointerEvent(type, { ...p, pointerId: 1, bubbles: true, cancelable: true })
+async function drag(path: { clientX: number; clientY: number }[]) {
+  const layer = document.querySelector('.steer-layer')!
+  await act(async () => void layer.dispatchEvent(pointer('pointerdown', path[0]!)))
+  for (const p of path.slice(1)) await act(async () => void window.dispatchEvent(pointer('pointermove', p)))
+  await act(async () => void window.dispatchEvent(pointer('pointerup', path.at(-1)!)))
+}
+
+const group = (label: string) => [...document.querySelectorAll('.steer-sr [role=radiogroup]')].find((g) => g.getAttribute('aria-label') === label)
+const checked = (label: string) => group(label)?.querySelector('[aria-checked=true]')?.textContent
+const readout = () => document.querySelector('.steer-readout')!.textContent
+const active = () => document.querySelector('.steer-ring.active')
+const shown = () => [...document.querySelectorAll('.steer-ring.active .steer-name')].map((n) => n.textContent)
 
 describe('the wheel for one mate', () => {
   const eng: Settings = { mode: 'accept_edits', effort: 'high', model: 'codex/gpt-5.5' }
@@ -54,10 +69,9 @@ describe('the wheel for one mate', () => {
     const w = await open(eng)
     expect(w.dialog.getAttribute('role')).toBe('dialog')
     expect(w.dialog.getAttribute('aria-label')).toBe('Steer eng')
-    expect([checked(0), checked(1), checked(2)]).toEqual(['Accept edits', 'High', 'GPT-5.5'])
-    expect(document.querySelector('.steer-ring.active')?.getAttribute('data-ring')).toBe('0')
-    expect(document.querySelector('.steer-line1')!.textContent).toContain('permission → accept edits')
-    expect(document.querySelector('.steer-line2')!.textContent).toBe('accept edits · high · gpt-5.5')
+    expect([checked('permission'), checked('effort'), checked('provider'), checked('model')]).toEqual(['Accept edits', 'High', 'Codex', 'GPT-5.5'])
+    expect(active()?.getAttribute('data-ring')).toBe('0')
+    expect(readout()).toBe('permission accept edits')
   })
 
   test('↵ with no change and esc send nothing', async () => {
@@ -72,39 +86,125 @@ describe('the wheel for one mate', () => {
     expect([w.sent, w.closed()]).toEqual([[], 1])
   })
 
-  test('↑ sets the ring it leaves; ← → choose; ↵ commits all three', async () => {
+  test('the rim offers providers, dashed; ↑ opens one, solid, and ↵ sets all three', async () => {
     const w = await open(eng)
     await w.press('←')
     await w.press('↑')
     expect(document.querySelector('.steer-ring.set')?.getAttribute('data-ring')).toBe('0')
     await w.press('→')
     await w.press('↑')
+    expect(active()?.getAttribute('data-tier')).toBe('providers')
+    expect(active()?.querySelector('.steer-arc')!.classList.contains('dashed')).toBe(true)
+    expect(shown()).toEqual(['claude', 'codex', 'gemini', 'opencode', 'cursor', 'copilot'])
+    expect(readout()).toBe('ask first · xhigh › provider codex')
+    await w.press('↑')
+    expect(active()?.getAttribute('data-tier')).toBe('models')
+    expect(active()?.querySelector('.steer-arc')!.classList.contains('dashed')).toBe(false)
+    expect(readout()).toBe('ask first · xhigh › codex › gpt-5.5')
     await w.press('←')
     await w.press('Enter')
     await wait(200)
     expect(w.sent).toEqual([{ mode: 'ask', effort: 'xhigh', model: 'codex/gpt-5.5-codex-mini' }])
   })
 
-  test('effort is skipped for an agent it does not reach', async () => {
-    const w = await open({ mode: 'ask', effort: null, model: 'gemini/gemini-2.5-pro' })
+  test('esc on a provider’s models goes back to the providers; esc again leaves', async () => {
+    const w = await open(eng)
     await w.press('↑')
-    expect(document.querySelector('.steer-ring.active')?.getAttribute('data-ring')).toBe('2')
-    expect(document.querySelector('[data-ring="1"]')!.classList.contains('pending')).toBe(true)
-    await w.press('↓')
-    expect(document.querySelector('.steer-ring.active')?.getAttribute('data-ring')).toBe('0')
+    await w.press('↑')
+    await w.press('Enter')
+    expect(active()?.getAttribute('data-tier')).toBe('models')
+    await w.press('Esc')
+    expect(active()?.getAttribute('data-tier')).toBe('providers')
+    expect(w.closed()).toBe(0)
+    await w.press('Esc')
+    await wait(200)
+    expect([w.sent, w.closed()]).toEqual([[], 1])
   })
 
-  test('typing on the rim filters it: gem leaves only Gemini lit', async () => {
+  test('← past the first model goes back to the providers; ↵ there opens the next one', async () => {
+    const w = await open(eng)
+    await w.press('↑')
+    await w.press('↑')
+    await w.press('↑')
+    // gpt-5.5 is the fifth of five: four ← reach the default, the fifth goes back.
+    for (let i = 0; i < 5; i++) await w.press('←')
+    expect(active()?.getAttribute('data-tier')).toBe('providers')
+    await w.press('→')
+    expect(readout()).toContain('provider gemini')
+    await w.press('Enter')
+    expect(readout()).toContain('gemini ›')
+    expect(checked('model')).toBe(DEMO_AGENTS.find((a) => a.id === 'gemini')!.models[0]!.label)
+  })
+
+  test('typing on the rim filters the tier it shows', async () => {
     const w = await open(eng)
     await w.press('↑')
     await w.press('↑')
     for (const c of 'gem') await w.typeKey(c)
-    const names = [...document.querySelectorAll('.steer-ring.active .steer-name')]
-    const lit = names.filter((n) => !n.classList.contains('faint')).map((n) => n.textContent)
-    expect(lit).toEqual(['auto', '2.5 pro', '3 flash'])
-    expect(checked(2)).toBe('Auto')
-    await w.press('→')
-    expect(checked(2)).toBe('gemini-2.5-pro')
+    const lit = [...document.querySelectorAll('.steer-ring.active .steer-name')].filter((n) => !n.classList.contains('faint')).map((n) => n.textContent)
+    expect(lit).toEqual(['gemini'])
+    expect(checked('provider')).toBe('Gemini CLI')
+  })
+
+  test('effort is skipped for an agent it does not reach', async () => {
+    const w = await open({ mode: 'ask', effort: null, model: 'gemini/gemini-2.5-pro' })
+    await w.press('↑')
+    expect(active()?.getAttribute('data-ring')).toBe('2')
+    expect(document.querySelector('[data-ring="1"]')!.classList.contains('pending')).toBe(true)
+    await w.press('↓')
+    expect(active()?.getAttribute('data-ring')).toBe('0')
+  })
+
+  test('a drag carried through the rim opens the provider, and lets go on a model', async () => {
+    const w = await open(eng)
+    // Down on ring 1's accept edits, out past the rim on codex (the second of six), back onto gpt-5.5 mini (the fourth of five).
+    await drag([at(15, 70), at(-30, RADII[2] + 20), at(24, RADII[2] - 10)])
+    await wait(200)
+    expect(w.sent).toEqual([{ mode: 'accept_edits', effort: 'high', model: 'codex/gpt-5.5-codex-mini' }])
+  })
+
+  test('a drag let go outside the wheel leaves without a change', async () => {
+    const w = await open(eng)
+    await drag([at(15, 70), at(-30, RADII[2] + 20), at(0, RADII[2] + 120)])
+    await wait(200)
+    expect([w.sent, w.closed()]).toEqual([[], 1])
+  })
+})
+
+describe('a real Mac’s list: 33 models across six providers', () => {
+  const tiers = tiersOf(DEMO_AGENTS, 'claude/opus-5-5')
+
+  test('the demo is real-sized', () => {
+    expect(tiers.length).toBeGreaterThanOrEqual(6)
+    expect(tiers.reduce((n, x) => n + x.models.length, 0)).toBeGreaterThanOrEqual(30)
+  })
+
+  test('on every provider and every candidate, the rim shows at most ten distinct names whose boxes never touch', () => {
+    for (const x of tiers) {
+      const names = x.models.map((m) => m.short)
+      expect(new Set(names).size).toBe(names.length)
+      for (let k = 0; k < names.length; k++) {
+        const placed = labelsOf(names, k, 700, 800, RADII[2])
+        expect(placed.length).toBeLessThanOrEqual(MAX_LABELS)
+        expect(placed.some((l) => l.k === k)).toBe(true)
+        const boxes = placed.map((l) => plateOf(l.x, l.y, names[l.k]!, l.at, true))
+        for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(overlaps(boxes[i]!, boxes[j]!)).toBe(false)
+        expect(boxes.every((b) => b.height === LINE)).toBe(true)
+      }
+    }
+  })
+
+  test('the wheel draws Claude’s nine models with no repeated name', async () => {
+    const w = await open({ mode: 'ask', effort: 'high', model: 'claude/opus-5-5' })
+    await w.press('↑')
+    await w.press('↑')
+    await w.press('↑')
+    expect(readout()).toContain('claude ›')
+    const names = shown()
+    expect(names.length).toBeLessThanOrEqual(MAX_LABELS)
+    expect(new Set(names).size).toBe(names.length)
+    expect(names).toContain('opus 5.5')
+    expect(names).toContain('opus 4.7')
   })
 })
 
@@ -114,34 +214,34 @@ describe('the Captain’s wheel', () => {
   test('this chat steers the model alone: permission and effort are drawn, disabled and skipped', async () => {
     const set: Bounds[] = []
     const w = await open(captain, { fixed: { mode: true, effort: true }, crew: { bounds: S3_BOUNDS, start: 'chat', onSet: (b) => void set.push(b) } })
-    expect(document.querySelector('.steer-ring.active')?.getAttribute('data-ring')).toBe('2')
+    expect(active()?.getAttribute('data-ring')).toBe('2')
     expect(['0', '1'].map((r) => document.querySelector(`[data-ring="${r}"]`)!.classList.contains('pending'))).toEqual([true, true])
-    expect([...document.querySelectorAll('.steer-sr [role=radiogroup]')].slice(0, 2).map((g) => g.getAttribute('aria-disabled'))).toEqual(['true', 'true'])
+    expect([group('permission'), group('effort')].map((g) => g!.getAttribute('aria-disabled'))).toEqual(['true', 'true'])
     await w.press('↓')
-    expect(document.querySelector('.steer-ring.active')?.getAttribute('data-ring')).toBe('2')
+    expect(active()?.getAttribute('data-ring')).toBe('2')
     expect(document.querySelector('.steer-switch .on')?.textContent).toBe('this chat')
   })
 
-  test('tab flips to the crew; the ranges and the rim set make the bounds ↵ posts', async () => {
+  test('tab flips to the crew; the ranges and the provider set make the bounds ↵ posts', async () => {
     const set: Bounds[] = []
     const w = await open(captain, { fixed: { mode: true, effort: true }, crew: { bounds: S3_BOUNDS, start: 'chat', onSet: (b) => void set.push(b) } })
     await w.press('Tab')
     expect(document.querySelector('.steer-switch .on')?.textContent).toBe('the crew')
     expect(document.querySelector('.steer-ring.focused')?.getAttribute('data-ring')).toBe('0')
     expect(w.dialog.getAttribute('aria-label')).toBe('Crew bounds')
-    expect(document.querySelector('.steer-line1')!.textContent).toBe('crew → up to accept edits · low–xhigh claude codex gemini')
+    expect(readout()).toBe('crew up to accept edits · low–xhigh claude codex gemini')
     expect(document.querySelectorAll('.steer-handle').length).toBe(4)
     await w.press('←')
-    expect(document.querySelector('.steer-line1')!.textContent).toContain('up to ask first')
+    expect(readout()).toContain('up to ask first')
     await w.press('↑')
     await w.press('Shift+→')
     await w.press('→')
-    expect(document.querySelector('.steer-line1')!.textContent).toContain('medium–max')
+    expect(readout()).toContain('medium–max')
     await w.press('↑')
-    // Shift+space drops the focused model's whole provider: the rim starts on Claude.
-    await w.press('Shift+Space')
-    expect(document.querySelector('.steer-line1')!.textContent).toContain('codex gemini')
-    expect(document.querySelector('.steer-line1')!.textContent).not.toContain('claude')
+    // Space on the provider tier drops the whole provider: the rim starts on Claude.
+    await w.press('Space')
+    expect(readout()).toContain('codex gemini')
+    expect(readout()).not.toContain('claude')
     await w.press('Enter')
     await wait(200)
     expect(w.sent).toEqual([])
@@ -150,12 +250,32 @@ describe('the Captain’s wheel', () => {
     expect(set[0]!.models.some((m) => m === 'claude' || m.startsWith('claude'))).toBe(false)
   })
 
-  test('the set is never empty: the last allowed model stays', async () => {
+  test('↑ opens a provider’s models in crew mode: space drops one model, esc goes back', async () => {
+    const set: Bounds[] = []
+    const w = await open(captain, { fixed: { mode: true, effort: true }, crew: { bounds: { ...S3_BOUNDS, models: [] }, start: 'crew', onSet: (b) => void set.push(b) } })
+    await w.press('↑')
+    await w.press('↑')
+    await w.press('→')
+    await w.press('↑')
+    expect(document.querySelector('.steer-ring.focused')?.getAttribute('data-tier')).toBe('models')
+    expect(readout()).toContain('codex ›')
+    await w.press('Space')
+    await w.press('Esc')
+    expect(document.querySelector('.steer-ring.focused')?.getAttribute('data-tier')).toBe('providers')
+    expect(w.closed()).toBe(0)
+    await w.press('Enter')
+    await wait(200)
+    const codex = DEMO_AGENTS.find((a) => a.id === 'codex')!.models
+    expect(set[0]!.models).not.toContain(codex[0]!.id ?? 'codex')
+    expect(set[0]!.models).toContain(codex.at(-1)!.id!)
+  })
+
+  test('the set is never empty: the last allowed provider stays', async () => {
     const set: Bounds[] = []
     const w = await open(captain, { fixed: { mode: true, effort: true }, crew: { bounds: { ...S3_BOUNDS, models: ['gemini'] }, start: 'crew', onSet: (b) => void set.push(b) } })
     await w.press('↑')
     await w.press('↑')
-    for (let i = 0; i < 12; i++) await w.press('Shift+Space')
+    for (let i = 0; i < 6; i++) (await w.press('Space'), await w.press('→'))
     await w.press('Enter')
     await wait(200)
     expect(set[0]!.models.length).toBeGreaterThan(0)
@@ -167,7 +287,7 @@ test('with “ask me before auto” on, crew mode can’t reach auto: it is draw
   const w = await open({ mode: 'ask', effort: null, model: null }, { fixed: { mode: true, effort: true }, crew: { bounds: S3_BOUNDS, start: 'crew', onSet: (b) => void set.push(b) } })
   await w.press('→')
   await w.press('→')
-  expect(document.querySelector('.steer-line1')!.textContent).toContain('up to accept edits')
+  expect(readout()).toContain('up to accept edits')
   const auto = [...document.querySelectorAll('.steer-sr [role=radiogroup]')][0]!.querySelectorAll('button')[3]!
   expect(auto.disabled).toBe(true)
   await w.press('Enter')
