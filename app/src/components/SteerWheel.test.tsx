@@ -1,12 +1,13 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test, type Mock } from 'bun:test'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { setAgents } from '../lib/agents.ts'
 import { DEMO_AGENTS } from '../lib/demo-agents.ts'
 import { pressOf } from '../lib/keys.ts'
 import { S3_BOUNDS } from '../lib/demo-bounds.ts'
-import { LINE, MAX_LABELS, RADII, labelsOf, overlaps, plateOf, tiersOf, type Bounds, type Settings } from '../lib/steer.ts'
+import { setSoundOn, steerSounds, type SteerSound } from '../lib/sound.ts'
+import { LINE, MAX_LABELS, PERMISSIONS, RADII, labelsOf, mid, overlaps, plateOf, tiersOf, type Bounds, type Settings } from '../lib/steer.ts'
 import { isolate } from '../lib/testing.ts'
 import { SteerWheel, type WheelProps } from './SteerWheel.tsx'
 
@@ -293,4 +294,88 @@ test('with “ask me before auto” on, crew mode can’t reach auto: it is draw
   await w.press('Enter')
   await wait(200)
   expect(set[0]!.max_mode).toBe('accept_edits')
+})
+
+describe('the wheel’s sounds', () => {
+  const eng: Settings = { mode: 'accept_edits', effort: 'high', model: 'codex/gpt-5.5' }
+  let heard: string[] = []
+  let spies: Mock<() => []>[] = []
+  beforeEach(() => {
+    setSoundOn(true)
+    heard = []
+    spies = (Object.keys(steerSounds) as SteerSound[]).map((name) => spyOn(steerSounds, name).mockImplementation(() => (heard.push(name), [])) as unknown as Mock<() => []>)
+  })
+  afterEach(() => {
+    for (const s of spies) s.mockRestore()
+    setSoundOn(false)
+  })
+  const crossed = () => spies[Object.keys(steerSounds).indexOf('cross')]!.mock.calls.map((c) => (c as unknown[])[0])
+
+  test('opening is silent; an option crossed, a ring changed and ↵ each sound', async () => {
+    const w = await open(eng)
+    expect(heard).toEqual([])
+    await w.press('←')
+    await w.press('↑')
+    await w.press('Enter')
+    expect(heard).toEqual(['cross', 'ring', 'take'])
+    // The option's own pitch: the cross carried its index on the ring.
+    expect(crossed()).toEqual([PERMISSIONS.findIndex((x) => x.id === 'ask')] as never)
+  })
+
+  test('the rim: a provider crossed, into its models and back each sound; esc then leaves', async () => {
+    const w = await open(eng)
+    await w.press('↑')
+    await w.press('↑')
+    await w.press('→')
+    await w.press('↑')
+    await w.press('→')
+    await w.press('Esc')
+    await w.press('Esc')
+    expect(heard).toEqual(['ring', 'ring', 'cross', 'ring', 'cross', 'ring', 'remove'])
+    // gemini is the third provider; its second model is the one crossed to.
+    expect(crossed()).toEqual([2, 1] as never)
+  })
+
+  test('esc leaves with the remove sound', async () => {
+    const w = await open(eng)
+    await w.press('Esc')
+    expect(heard).toEqual(['remove'])
+  })
+
+  test('the pointer landing on an option that can’t be chosen blips once', async () => {
+    const w = await open(eng)
+    await w.press('↑')
+    await w.press('↑')
+    for (const c of 'gem') await w.typeKey(c)
+    heard = []
+    const names = [...document.querySelectorAll('.steer-ring.active .steer-name')]
+    const k = names.findIndex((n) => n.classList.contains('faint'))
+    const q = at(mid(names.length, k), RADII[2] - 8)
+    await act(async () => void document.querySelector('.steer-layer')!.dispatchEvent(pointer('pointerdown', q)))
+    await act(async () => void window.dispatchEvent(pointer('pointermove', q)))
+    await act(async () => void window.dispatchEvent(pointer('pointermove', q)))
+    expect(heard).toEqual(['grab', 'disabled'])
+  })
+
+  test('crew mode: a range end steps the ruler, space toggles a provider, ↵ pins the bounds', async () => {
+    const w = await open({ mode: 'ask', effort: null, model: null }, { fixed: { mode: true, effort: true }, crew: { bounds: S3_BOUNDS, start: 'crew', onSet: () => {} } })
+    await w.press('←')
+    await w.press('↑')
+    await w.press('↑')
+    await w.press('Space')
+    await w.press('Enter')
+    expect(heard).toEqual(['ruler', 'ring', 'ring', 'toggle', 'pin'])
+  })
+
+  test('crew mode: into a provider’s models and back is a ring, a model crossed a cross', async () => {
+    const w = await open({ mode: 'ask', effort: null, model: null }, { fixed: { mode: true, effort: true }, crew: { bounds: S3_BOUNDS, start: 'crew', onSet: () => {} } })
+    await w.press('↑')
+    await w.press('↑')
+    heard = []
+    await w.press('↑')
+    await w.press('→')
+    await w.press('Space')
+    await w.press('Esc')
+    expect(heard).toEqual(['ring', 'cross', 'toggle', 'ring'])
+  })
 })

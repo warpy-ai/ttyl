@@ -566,9 +566,15 @@ async fn upload(
 
 async fn preview(
     State(core): State<Arc<Core>>,
+    device: Option<axum::Extension<crate::remote::DeviceAuth>>,
     Json(req): Json<ttyl_api::api::PreviewIn>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.preview(&req.path)?))
+    let phone = device.is_some_and(|d| d.0.kind == ttyl_api::api::DeviceKind::Phone);
+    Ok(Json(if phone {
+        core.preview_upload(&req.path)?
+    } else {
+        core.preview(&req.path)?
+    }))
 }
 
 /// A hub's workspace, on this machine (docs/HOSTS.md, core/placed.rs).

@@ -8,16 +8,15 @@ enum StartMode: Equatable {
     case ask, newMate, mate(String), backlog
 }
 
-/// The bottom of Home: New project over the tab bar, and the composer
-/// they give way to. The composer is one card: typing opens the field's
+/// The bottom of Home: New project, and the composer it gives way to. The composer is one card: typing opens the field's
 /// tools and the Send to row above it: each workspace, where ttyld routes
 /// the message to a mate, its mates, its backlog, or a new mate, with a
 /// line that says where it will go. The agents and their models are the
 /// ones the Mac has (`GET /v1/agents`). After an ask, a strip above New
 /// project says where it went, with Undo and Reassign.
 struct HomeBar: View {
-    /// New project, the gap and the tab bar, over the home indicator.
-    static let dock: CGFloat = Theme.Metric.composer + 16 + HomeTabs.height
+    /// New project and its gap, over the tab bar.
+    static let dock: CGFloat = Theme.Metric.composer + 8
     /// What a page keeps clear at its bottom for the docked bar.
     static let clearance: CGFloat = dock + 20
 
@@ -36,7 +35,6 @@ struct HomeBar: View {
     /// The card is open. Focus alone can't say so: the field only exists once it's open.
     @Binding var expanded: Bool
     @Binding var opening: Opening?
-    let tabs: HomeTabs
     @State private var task = ""
     @State private var workspace: Int?
     /// The new mate's model; `nil` is Claude on the profile's model.
@@ -119,7 +117,7 @@ struct HomeBar: View {
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: open)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: asked?.id)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: voice.isIdle)
-        // Only the composer floats; New project and the tabs lie flat.
+        // Only the composer floats; New project lies flat.
         .shadow(color: .black.opacity(open || !voice.isIdle ? 0.18 : 0), radius: 18, y: 8)
         .sensoryFeedback(.selection, trigger: picked)
         .sensoryFeedback(.selection, trigger: workspace)
@@ -181,24 +179,23 @@ struct HomeBar: View {
         }
     }
 
-    /// New project over the tab bar. New project opens the composer on a
-    /// new mate in a new project, as the route line's New workspace does.
+    /// New project opens the composer on a new mate in a new project, as
+    /// the route line's New workspace does. With the tab bar's own top, it
+    /// sits 16 pt over the tabs.
     private var dock: some View {
-        VStack(spacing: 16) {
-            Button { opening = .newProject } label: {
-                HStack(spacing: 10) {
-                    PathIcon(d: PathIcon.plus).stroke(Theme.onAccent, size: 20, width: 2)
-                    Text(t("New project")).type(.row)
-                }
-                .foregroundStyle(Theme.onAccent)
-                .frame(maxWidth: .infinity)
-                .frame(height: Theme.Metric.composer)
-                .background(Theme.accent, in: Capsule())
-                .contentShape(Capsule())
+        Button { opening = .newProject } label: {
+            HStack(spacing: 10) {
+                PathIcon(d: PathIcon.plus).stroke(Theme.onAccent, size: 20, width: 2)
+                Text(t("New project")).type(.row)
             }
-            .buttonStyle(.plain)
-            tabs
+            .foregroundStyle(Theme.onAccent)
+            .frame(maxWidth: .infinity)
+            .frame(height: Theme.Metric.composer)
+            .background(Theme.accent, in: Capsule())
+            .contentShape(Capsule())
         }
+        .buttonStyle(.plain)
+        .padding(.bottom, 8)
     }
 
     /// The composer's text, over its tools.

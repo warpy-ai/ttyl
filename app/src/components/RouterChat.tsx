@@ -20,6 +20,7 @@ import type { DaemonState } from '../lib/store.ts'
 import { label } from '../lib/store.ts'
 import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { t, tn } from '../lib/i18n/index.ts'
+import { steerSound } from '../lib/sound.ts'
 import { MergeCard } from './MergeCard.tsx'
 import { RouterMark, TalkChip, TalkIcon, type TalkState } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
@@ -772,6 +773,18 @@ export function RouterPanel({
   const lastSet = crewBounds.view?.can_undo ? [...(lines ?? [])].reverse().find((l) => l.kind === 'bounds' && l.state === 'set')?.id : undefined
   const end = useRef<HTMLLIElement>(null)
   const panel = useRef<HTMLElement>(null)
+  // A Captain change arriving while the chat is open hands off with a sound; the history a load brings stays silent.
+  const steersSeen = useRef<Set<string> | null>(null)
+  useEffect(() => {
+    if (!lines) return void (steersSeen.current = null)
+    const ids = lines.filter((l) => l.kind === 'steer').map((l) => l.id)
+    const seen = steersSeen.current
+    steersSeen.current = new Set(ids)
+    if (seen && ids.some((id) => !seen.has(id))) {
+      const r = panel.current?.getBoundingClientRect()
+      steerSound('handOff', r ? r.left + r.width / 2 : window.innerWidth / 2)
+    }
+  }, [lines])
   const field = () => panel.current?.querySelector<HTMLElement>('.inline-composer textarea')
   // The panel has the keyboard: it wears the focus ring, as a focused box does, and a drop with no known place lands here.
   const [keys, setKeys] = useState(false)
@@ -1058,7 +1071,7 @@ export function RouterPanel({
       <InlineComposer bridge={bridge} captain={{ workspace, busy, say }} history={said} focused={keys} />
       {/* The bottom-right corner, as a box's: the Captain's model. */}
       <div className="box-meta">
-        <PanelCorner bridge={bridge} mate={null} returnFocus={() => field()?.focus()} crew={{ bounds: crewBounds.view?.bounds ?? null, set: (b) => void crewBounds.set(b) }} />
+        <PanelCorner bridge={bridge} mate={null} returnFocus={() => field()?.focus()} crew={{ bounds: crewBounds.view?.bounds ?? null, set: crewBounds.set }} />
       </div>
       </div>
       {side && state && <RouterSide bridge={bridge} state={state} workspace={workspace} name={name} runs={runs} tab={sideTab} onTab={onSideTab} />}

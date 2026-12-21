@@ -1,5 +1,6 @@
 /* Crew steering (docs/CREW-STEERING.md, canvas page Steering): an
-   instrument in one ink. Hairlines, white only for what you touch, no accent.
+   instrument in one ink. Hairlines, white only for what you touch; the
+   accent only on the knob, while a hand drags it or its change lands.
    `ink` is the theme's text colour, the ground its window background. */
 .steer-layer, .steer-knob, .steer-mark, .bounds-bar, .bounds-card, .bounds-line, .steer-line, .bounds-summary {
   --ink: var(--text);
@@ -8,6 +9,8 @@
   --ink4: color-mix(in srgb, var(--text) 22%, transparent);
   --ink5: color-mix(in srgb, var(--text) 10%, transparent);
   --ground: var(--window-bg);
+  /* A settling glide: a card folding to its line. */
+  --pin: 600ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 :root.light :is(.steer-layer, .steer-knob, .steer-mark, .bounds-bar, .bounds-card, .bounds-line, .steer-line, .bounds-summary) {
   --ink2: color-mix(in srgb, var(--text) 66%, transparent);
@@ -27,6 +30,30 @@
 .steer-knob:focus-visible { outline: 1px solid var(--edge-strong); }
 .steer-knob.open { visibility: hidden; }
 .steer-glyph { display: block; overflow: visible; flex: none; }
+
+/* The knob's motion. A halo grows in as the pointer nears (--near, set by
+   SteerWheel.tsx), full on hover or focus; a spinner arc while its change is
+   on the way; a sweep of the accent round the gauge once the change lands. */
+@property --steer-fill { syntax: '<number>'; inherits: false; initial-value: 0; }
+.steer-knob::after {
+  content: ''; position: absolute; inset: 0; box-sizing: border-box; border: 1px solid var(--ink4); border-radius: 50%; pointer-events: none;
+  opacity: var(--near, 0); scale: calc(0.7 + 0.3 * var(--near, 0)); transition: opacity 120ms ease-out, scale 120ms ease-out;
+}
+.steer-knob:is(:hover, :focus-visible)::after { opacity: 1; scale: 1; }
+.steer-knob[data-state='busy']::after { opacity: 1; scale: 1; border-color: transparent; border-top-color: var(--accent); animation: steer-spin 900ms linear infinite; }
+.steer-knob::before {
+  content: ''; position: absolute; inset: 2px; z-index: 1; border-radius: 50%; pointer-events: none; opacity: 0;
+  background: conic-gradient(var(--accent) calc(var(--steer-fill) * 1turn), transparent 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1px));
+}
+.steer-knob[data-state='set']::before { animation: steer-sweep 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes steer-spin { to { rotate: 1turn; } }
+@keyframes steer-sweep {
+  0% { opacity: 1; --steer-fill: 0; }
+  60% { opacity: 1; --steer-fill: 1; }
+  100% { opacity: 0; --steer-fill: 1; }
+}
+@keyframes steer-blink { from { opacity: 1; } to { opacity: 0.3; } }
 .steer-captain-dot { fill: var(--ink); }
 
 /* The open wheel: a layer over the whole window, the window itself left in view. */
@@ -43,8 +70,18 @@
 @keyframes steer-shrink { from { transform: scale(1); } to { transform: scale(0); } }
 @keyframes steer-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes steer-fade-out { from { opacity: 1; } to { opacity: 0; } }
+/* While a press drags: the hub takes the accent, with its reticle of 5 px ticks. */
+.steer-reticle { stroke: var(--accent); stroke-width: 1; fill: none; opacity: 0; scale: 0.7; transform-origin: var(--cx) var(--cy); transition: opacity 120ms ease-out, scale 120ms ease-out; }
+.steer-hub-group.held .steer-reticle { opacity: 1; scale: 1; }
+.steer-hub-group.held .steer-hub { stroke: var(--accent); }
+.steer-hub-group.held .steer-pip { fill: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   .steer-fan > path.steer-backdrop, .steer-ring, .steer-link { animation: steer-fade 100ms linear both !important; }
+  /* Nothing moves: the halo, the reticle and the collapse fade; the spinner blinks; the sweep is a flash of the whole ring. */
+  .steer-knob::after, .steer-reticle { scale: 1 !important; }
+  .steer-knob[data-state='busy']::after { border-color: var(--accent); animation: steer-blink 600ms ease-in-out infinite alternate; }
+  .steer-knob[data-state='set']::before { --steer-fill: 1; animation: steer-fade-out 400ms ease-out both; }
+  .steer-line.collapsed { animation: steer-fade 200ms linear both !important; }
   .steer-layer.closing :is(.steer-fan > path.steer-backdrop, .steer-ring, .steer-link, .steer-readout, .steer-hints, .steer-switch) { animation: steer-fade-out 100ms linear both !important; }
 }
 
@@ -158,6 +195,12 @@
 .steer-line .steer-glyph { color: var(--text-dim); flex: none; }
 .steer-line b { color: var(--text); font-weight: 500; }
 .steer-line-text { min-width: 0; }
+/* A card folding to its line glides into place. */
+.steer-line.collapsed { border-radius: 10px; animation: steer-collapse var(--pin) both; }
+@keyframes steer-collapse {
+  from { padding: 10px 12px; background: var(--p-raised); translate: 0 -2px; }
+  to { padding: 0; background: transparent; translate: 0; }
+}
 .steer-line.undone .steer-line-text { text-decoration: line-through; text-decoration-color: var(--ink4); }
 .steer-note { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px; color: var(--text-dim); }
 .steer-note b { color: var(--text); font-weight: 600; }

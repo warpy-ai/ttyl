@@ -3,7 +3,6 @@ import TtylKit
 
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
     @AppStorage(Prefs.notifyAsks) private var asks = true
     @AppStorage(Prefs.notifyReplies) private var replies = true
     @AppStorage(Prefs.notifyErrors) private var errors = true
@@ -80,24 +79,18 @@ struct SettingsView: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.bg)
+            .tabBarRoom()
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: Page.self) { _ in AppearanceView() }
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-            }
+            .navigationDestination(for: Page.self) { _ in AppearanceView().tabBarRoom() }
             .confirmationDialog("Unpair this phone?", isPresented: $confirmUnpair, titleVisibility: .visible) {
                 Button("Unpair", role: .destructive) {
-                    Task {
-                        await model.unpair()
-                        dismiss()
-                    }
+                    Task { await model.unpair() }
                 }
             } message: {
                 Text("The Mac forgets this phone. Pair again from Settings › Phone on the Mac.")
             }
         }
-        .presentationBackground(Theme.bg)
     }
 
     /// `-demoSettings appearance` opens on Appearance.

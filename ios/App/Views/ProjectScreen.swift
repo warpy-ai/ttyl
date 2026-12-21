@@ -28,6 +28,8 @@ struct ProjectScreen: View {
         if open != nil {
             // A sheet has no stack of its own to push an artifact on.
             NavigationStack { screen }
+                // Over the tab bar, so no room for it.
+                .environment(\.tabBarRoom, 0)
         } else {
             screen
         }
@@ -77,7 +79,7 @@ struct ProjectScreen: View {
         .coordinateSpace(.named(Self.space))
         .background(Theme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(item: $opened) { id in artifactScreen(id, crew: crew) }
+        .navigationDestination(item: $opened) { id in artifactScreen(id, crew: crew).tabBarRoom() }
         .sheet(isPresented: $showBacklog) {
             ProjectBacklog(n: n, open: go)
                 .presentationDragIndicator(.visible)
