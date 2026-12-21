@@ -580,6 +580,21 @@ describe('the window: inline lines and the Mod+K bar', () => {
     await until(() => $('.window-bar .bar-wrap.away'))
   })
 
+  test("the native Mod+K menu item with a composer button focused (not its textarea) opens the palette on the first press", async () => {
+    await act(async () => shell.setTarget([]))
+    for (let i = 1; !$('[data-composer] textarea') && i <= 12; i++) await act(async () => void (await bridge.openBox(`c_demo${i}`, { focus: true })))
+    const button = $<HTMLButtonElement>('[data-composer] button')!
+    expect(button).not.toBeNull()
+    expect($('.window-bar .bar-wrap.away')).not.toBeNull()
+    act(() => button.focus())
+    expect(document.activeElement).toBe(button)
+    await act(async () => void runMenuKey('CmdOrCtrl+K'))
+    await until(() => $('.palette-field'))
+    await esc($('.palette-field')!)
+    await esc($('.window-bar .bar-wrap textarea')!)
+    await until(() => $('.window-bar .bar-wrap.away'))
+  })
+
   test("Mod+K off any line is still the workspace bar and then the palette", async () => {
     await act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', metaKey: platform === 'mac', ctrlKey: platform !== 'mac', bubbles: true, cancelable: true })))
     await until(() => $('.window-bar .bar-wrap.floating:not(.away)'))
