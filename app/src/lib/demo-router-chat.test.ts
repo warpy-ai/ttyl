@@ -26,3 +26,16 @@ test('POST router/chat emits the owner and router lines', async () => {
   const ids = new Set(res.messages.map((l) => l.id))
   for (const l of seen) expect(ids.has(l.id)).toBe(true)
 })
+
+test('router chat history stays in the workspace it was sent from, after a refetch', async () => {
+  const sent = `ws2 only ${Math.random()}`
+  await shell.api('POST', '/v1/workspaces/2/router/chat', { text: sent })
+  const ws2 = await shell.api<{ messages: RouterChatLine[] }>('GET', '/v1/workspaces/2/router/chat')
+  const ws1 = await shell.api<{ messages: RouterChatLine[] }>('GET', '/v1/workspaces/1/router/chat')
+  expect(ws2.messages.some((l) => l.text === sent)).toBe(true)
+  expect(ws1.messages.some((l) => l.text === sent)).toBe(false)
+  const own = `ws1 only ${Math.random()}`
+  await shell.api('POST', '/v1/workspaces/1/router/chat', { text: own })
+  const again = await shell.api<{ messages: RouterChatLine[] }>('GET', '/v1/workspaces/2/router/chat')
+  expect(again.messages.some((l) => l.text === own)).toBe(false)
+})
