@@ -146,3 +146,40 @@ final class CaptainAttachTests: XCTestCase {
         XCTAssertTrue(chat.messages[1].attachments.isEmpty)
     }
 }
+
+// Pinching the Captain chat into its crew (canvas I4).
+final class CrewTests: XCTestCase {
+    func testTheCrewIsWorkingThenAskingThenTheRestWithoutTheRetiredLead() {
+        var b = Board()
+        b.workspaces = [1: Workspace(n: 1, name: "ttyl", crew: true, retiredLead: "lead")]
+        let list: [(String, MateStatus, Attention)] = [
+            ("lead", .waiting, .settled), ("pm", .waiting, .settled), ("eng", .running, .working),
+            ("eng2", .waiting, .settled), ("review", .ask, .needsYou), ("qa", .running, .working)]
+        for (i, m) in list.enumerated() {
+            var mate = Mate(id: m.0, number: i + 1, status: m.1, statusSince: 0, attention: m.2)
+            mate.workspace = 1
+            b.mates[mate.id] = mate
+        }
+        XCTAssertEqual(b.crew(of: 1).map(\.id), ["eng", "qa", "review", "pm", "eng2"])
+    }
+
+    func testAPinchPastEightyFivePercentClosesTheChatAndAShortOneSpringsBack() {
+        XCTAssertTrue(Pinch.closes(0.7))
+        XCTAssertFalse(Pinch.closes(0.9))
+        XCTAssertEqual(Pinch.zoom(0.3), Pinch.floor)
+        XCTAssertEqual(Pinch.zoom(1.4), 1)
+        XCTAssertEqual(Pinch.zoom(0.8), 0.8)
+    }
+
+    func testTheCombRisesAsTheChatShrinksToTheCanvasCard() {
+        XCTAssertEqual(Pinch.risen(1), 0)
+        XCTAssertEqual(Pinch.risen(Pinch.card), 1)
+        XCTAssertEqual(Pinch.risen(0.6), 1)
+        XCTAssertEqual(Pinch.risen(0.872), 0.5, accuracy: 0.001)
+    }
+
+    func testSpreadingTwoFingersOpensTheCombBackIntoAChat() {
+        XCTAssertTrue(Pinch.spreads(1.3))
+        XCTAssertFalse(Pinch.spreads(1.1))
+    }
+}

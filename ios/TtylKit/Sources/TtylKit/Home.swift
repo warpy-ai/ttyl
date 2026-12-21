@@ -41,6 +41,21 @@ extension Board {
         return roster(of: n).filter { $0.id != retired }
     }
 
+    /// Project `n`'s crew round its Captain (canvas I4): its mates working
+    /// first, then those that ask, then the rest, each in the roster's order.
+    public func crew(of n: Int) -> [Mate] {
+        func rank(_ m: Mate) -> Int {
+            switch bubble(of: m) {
+            case .working: return 0
+            case .ask: return 1
+            default: return 2
+            }
+        }
+        return mates(of: n).enumerated()
+            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+            .map(\.element)
+    }
+
     /// Home's projects: those in `pins` first, then the rest, each list
     /// with the latest update first and a project with none last.
     public func home(pins: [Int]) -> HomeProjects {

@@ -107,6 +107,18 @@ extension Demo {
     /// question typed, or that question sent with them.
     static var canvasAttach: String? { UserDefaults.standard.string(forKey: "demoAttach") }
 
+    /// `-demoCrew` opens project 1's Captain on its crew's comb (I4, frame
+    /// 2); `-demoCrew eng` with eng's card open (frame 3).
+    static var canvasCrew: String? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-demoCrew") else { return nil }
+        let next = args.indices.contains(i + 1) ? args[i + 1] : ""
+        return next.hasPrefix("-") ? "" : next
+    }
+
+    /// `-demoPinch`: the Captain chat held mid-pinch (I4, frame 1).
+    static var canvasPinch: Bool { ProcessInfo.processInfo.arguments.contains("-demoPinch") }
+
     /// What `-demoAttach compose` has typed.
     static var canvasDraft: String? {
         canvasAttach == "compose" ? "Why does the app crash on wake? Log and screen attached" : nil

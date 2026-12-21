@@ -89,3 +89,23 @@ public enum Honeycomb {
         return (radius * cos(angle), radius * sin(angle))
     }
 }
+
+/// Two fingers on a chat or a comb: pinching in closes a chat into its
+/// comb, spreading on the comb opens it again. The page follows the
+/// fingers down to `floor`; let go under `closes` and the comb takes
+/// over, short of it and the page springs back.
+public enum Pinch {
+    /// The smallest the page shrinks while the fingers are down.
+    public static let floor = 0.6
+    /// The Captain chat's card at the canvas's mid-pinch (I4, frame 1).
+    public static let card = 0.744
+
+    /// The page's scale for the fingers' `magnification`.
+    public static func zoom(_ magnification: Double) -> Double { min(1, max(floor, magnification)) }
+    /// Let go here, the chat closes into the comb.
+    public static func closes(_ magnification: Double) -> Bool { magnification < 0.85 }
+    /// Let go here, the comb opens back into a chat.
+    public static func spreads(_ magnification: Double) -> Bool { magnification > 1.2 }
+    /// How far the comb has risen behind a page at `zoom`: 0 at rest, 1 at the card.
+    public static func risen(_ zoom: Double) -> Double { min(1, max(0, (1 - zoom) / (1 - card))) }
+}

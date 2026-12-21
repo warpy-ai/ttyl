@@ -11,6 +11,16 @@
         }
       }
     },
+    "1 asks you": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 pergunta pra você"
+          }
+        }
+      }
+    },
     "1 failed": {
       "localizations": {
         "pt-BR": {
@@ -557,6 +567,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Voltar"
+          }
+        }
+      }
+    },
+    "Back to the Captain": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De volta ao Capitão"
           }
         }
       }
@@ -2031,6 +2051,16 @@
         }
       }
     },
+    "Open chat": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir conversa"
+          }
+        }
+      }
+    },
     "Open diff": {
       "localizations": {
         "pt-BR": {
@@ -2177,6 +2207,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pareando…"
+          }
+        }
+      }
+    },
+    "Peek": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espiar"
           }
         }
       }
@@ -3251,6 +3291,16 @@
         }
       }
     },
+    "Shows its chat over the comb": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra a conversa sobre a colmeia"
+          }
+        }
+      }
+    },
     "Shows only screenshots": {
       "localizations": {
         "pt-BR": {
@@ -3377,6 +3427,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Separar a migração em seu próprio pull request"
+          }
+        }
+      }
+    },
+    "Spread two fingers to go back to the Captain": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afaste dois dedos para voltar ao Capitão"
           }
         }
       }
@@ -5191,6 +5251,16 @@
         }
       }
     },
+    "{name} crew": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crew do {name}"
+          }
+        }
+      }
+    },
     "{name} goes back to “{title}”.": {
       "localizations": {
         "pt-BR": {
@@ -5257,6 +5327,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "{name} · líder"
+          }
+        }
+      }
+    },
+    "{n} ask you": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} perguntam pra você"
           }
         }
       }

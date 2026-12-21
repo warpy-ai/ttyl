@@ -124,11 +124,11 @@ struct MatePager: View {
             .updating($pinching) { _, on, _ in on = true }
             .onChanged { v in
                 guard !reduceMotion, !overview else { return }
-                zoom = min(1, max(0.6, v.magnification))
+                zoom = Pinch.zoom(v.magnification)
             }
             .onEnded { v in
                 guard !overview else { return }
-                if v.magnification < 0.85 {
+                if Pinch.closes(v.magnification) {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                     centered = current
                     overview = true
