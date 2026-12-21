@@ -3741,7 +3741,7 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 
 /* The router panel, pinned leftmost while Crew is on (components/RouterChat.tsx,
    brief #644 R1/R3/R7, #663). Signals only for status, never a mate hue. */
-.router-panel { --under: var(--p-card); container: box / inline-size; height: 100%; box-sizing: border-box; display: flex; flex-direction: row; overflow: hidden; border-radius: inherit; background: var(--p-card); font-size: 14px; line-height: 1.55; color: var(--body); outline: none; }
+.router-panel { --router-gutter: 56px; --under: var(--p-card); container: box / inline-size; height: 100%; box-sizing: border-box; display: flex; flex-direction: row; overflow: hidden; border-radius: inherit; background: var(--p-card); font-size: 14px; line-height: 1.55; color: var(--body); outline: none; }
 /* It wears the focus ring as a focused box does (.box.pane.focused), when it has the keyboard. */
 .router-panel.focused { box-shadow: inset 0 0 0 1px var(--p-ring); }
 /* Its line and corner are a box's (views/inline.css, views/reading.css): the corner sits over the main column's foot. */
@@ -3778,7 +3778,7 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-scroll > :first-child { margin-top: auto; padding-top: 32px; }
 /* R1: what scrolls up under the header fades out instead of being cut. */
 .router-scroll::before { content: ''; position: sticky; top: 0; display: block; height: 56px; margin-bottom: -56px; flex: none; background: linear-gradient(var(--p-card), transparent); z-index: 1; pointer-events: none; }
-.router-lines { flex: none; list-style: none; margin: 0; padding: 0 22px 20px; display: flex; flex-direction: column; gap: 12px; line-height: 22px; }
+.router-lines { flex: none; list-style: none; margin: 0; padding: 0 var(--router-gutter) 20px; display: flex; flex-direction: column; gap: 12px; line-height: 22px; }
 .router-line { display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .router-line.owner .router-text { color: var(--text); font-size: 17px; font-weight: 600; line-height: 1.4; }
 .router-line.pending { opacity: 0.7; }
@@ -3827,13 +3827,18 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-per { margin: 0; }
 .router-end { height: 0; }
 /* Router only (R2): the chat is the whole panel, so its column stays a readable width, centred. */
-.router-panel.only .router-lines, .router-panel.only .router-error, .router-panel.expanded .router-lines, .router-panel.expanded .router-error, .router-panel:is(.only, .expanded) .router-roster { box-sizing: border-box; width: 100%; max-width: 742px; margin-inline: auto; }
+.router-panel.only .router-lines, .router-panel.only .router-error, .router-panel.expanded .router-lines, .router-panel.expanded .router-error, .router-panel:is(.only, .expanded) .router-roster { box-sizing: border-box; width: 100%; max-width: 810px; margin-inline: auto; }
 /* R1, R2: the line starts where the chat's lines do, in their column. */
-.router-panel .inline-composer { padding-inline: 22px; }
+.router-panel .inline-composer { padding-inline: var(--router-gutter); }
 .router-panel:is(.only, .expanded) .inline-col { width: min(100%, 698px); }
-.router-panel.only .turn-rail { left: max(18px, calc(50% - 415px)); }
-.router-panel.expanded .turn-rail { left: max(18px, calc((100% - 380px) / 2 - 415px)); }
-.router-panel.expanded:not(.with-side) .turn-rail { left: max(18px, calc(50% - 415px)); }
+/* The rail lives in the lines' own gutter (#1016): it starts 18px inside the lines box and the 56px padding keeps the text clear of it at every width.
+   Narrow (the rail hides, like a mate box's) the gutter shrinks back to 22px. Keep --router-gutter and the rail's left in step (router-rail.test.ts). */
+.router-panel .turn-rail { left: 18px; }
+.router-panel.only .turn-rail, .router-panel.expanded:not(.with-side) .turn-rail { left: max(18px, calc(50% - 387px)); }
+.router-panel.expanded.with-side .turn-rail { left: max(18px, calc((100% - 380px) / 2 - 387px)); }
+@container box (max-width: 480px) { .router-panel :is(.router-lines, .inline-composer) { --router-gutter: 22px; } .router-panel .turn-rail { display: none; } }
+/* Expanded with the side panel the lines get 380px less than the box: no room for a gutter under 860px, so the rail steps aside. */
+@container box (max-width: 860px) { .router-panel.expanded.with-side :is(.router-lines, .inline-composer) { --router-gutter: 22px; } .router-panel.expanded.with-side .turn-rail { display: none; } }
 .router-talking { color: var(--working); font-size: 12px; }
 .router-recall { list-style: none; padding: 0 14px; }
 .router-recall .router-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
