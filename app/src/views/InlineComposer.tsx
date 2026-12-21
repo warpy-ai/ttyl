@@ -342,7 +342,7 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
         </div>
         {text && !foot && (
           <p className="inline-keys">
-            <span className="key-chip">{hint('send')}</span> {t('send')} <span className="key-chip">{hint('newline')}</span> {t('new line')} <span className="key-chip">@</span> <span className="key-chip">{keyLabel('Mod+K')}</span> {t('re-aim')}
+            <span className="key-chip">{hint('send')}</span> {t('send')} <span className="key-chip">{hint('newline')}</span> {t('new line')} <span className="key-chip">{keyLabel('Mod+K')}</span> {t('re-aim')}
           </p>
         )}
         {(error ?? micError) && <span className="inline-error" role="alert">{error ?? micError}</span>}

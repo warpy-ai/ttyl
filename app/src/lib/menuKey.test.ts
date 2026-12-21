@@ -123,6 +123,8 @@ describe('menu bar items act on the current box', () => {
   test('with the Project home showing, View › Command Palette is replayed so the home pulls the Captain (H3)', () => {
     const { seen, target } = calls('c1')
     expect(runMenuAction('CmdOrCtrl+K', { ...target, inHome: true })).toBe(false)
+    // In a panel's line the line's own re-aim answers.
+    expect(runMenuAction('CmdOrCtrl+K', { ...target, inLine: true })).toBe(false)
     expect(seen).toEqual([])
   })
 

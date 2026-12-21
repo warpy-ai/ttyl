@@ -211,7 +211,7 @@ export function Window({ shell, sheet }: Props) {
   routerKeyRef.current = routerKey
   useEffect(() => {
     const onMenu = (e: Event) => {
-      if (runMenuAction((e as CustomEvent<string>).detail, { bridge, box: currentBox.current, inBox: keyboardIn(currentBox.current), toggleRouter: () => routerKeyRef.current(), inRouter: !!routerRef.current.routerOn && !!(document.activeElement as HTMLElement | null)?.closest?.('.router-panel'), toggleRouterExpand: () => bridge.toggleRouterExpand(), inHome: !!document.querySelector('.project-home') })) e.preventDefault()
+      if (runMenuAction((e as CustomEvent<string>).detail, { bridge, box: currentBox.current, inBox: keyboardIn(currentBox.current), toggleRouter: () => routerKeyRef.current(), inRouter: !!routerRef.current.routerOn && !!(document.activeElement as HTMLElement | null)?.closest?.('.router-panel'), toggleRouterExpand: () => bridge.toggleRouterExpand(), inHome: !!document.querySelector('.project-home'), inLine: !!(document.activeElement as HTMLElement | null)?.closest?.('[data-composer]') })) e.preventDefault()
     }
     window.addEventListener(MENU_KEY_EVENT, onMenu)
     return () => window.removeEventListener(MENU_KEY_EVENT, onMenu)

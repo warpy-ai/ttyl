@@ -7,6 +7,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { Bridge, Shell } from '../lib/bridge.ts'
 import { platform } from '../lib/keys.ts'
+import { runMenuKey } from '../lib/menuKey.ts'
 import * as stageModule from '../lib/stage.ts'
 import { DEFAULT_APPEARANCE, type Appearance } from '../lib/theme.ts'
 import type { MateView } from '../lib/types.ts'
@@ -551,6 +552,31 @@ describe('the window: inline lines and the Mod+K bar', () => {
     }
     await esc($('.window-bar .bar-wrap textarea')!)
     await esc($('.window-bar .bar-wrap textarea')!)
+    await until(() => $('.window-bar .bar-wrap.away'))
+  })
+
+  test("the native Mod+K menu item with the keyboard in a box's line re-aims there and leaves the palette shut", async () => {
+    await act(async () => shell.setTarget([]))
+    await act(async () => bridge.palette())
+    await until(() => $('.window-bar .bar-wrap.floating:not(.away)'))
+    const bar = $<HTMLTextAreaElement>('.window-bar .bar-wrap textarea')!
+    const barProps = Object.entries(bar).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+    await act(async () => barProps.onChange({ target: { value: '' }, currentTarget: bar }))
+    await esc(bar)
+    await until(() => $('.window-bar .bar-wrap.away'))
+    for (let i = 1; !$('[data-composer] textarea') && i <= 12; i++) await act(async () => void (await bridge.openBox(`c_demo${i}`, { focus: true })))
+    const line = $<HTMLTextAreaElement>('[data-composer] textarea')!
+    act(() => line.focus())
+    await act(async () => void runMenuKey('CmdOrCtrl+K'))
+    await until(() => $<HTMLTextAreaElement>('.window-bar .bar-wrap textarea')?.value === '@')
+    await settle(300)
+    expect($('.palette-field')).toBeNull()
+    expect($<HTMLTextAreaElement>('.window-bar .bar-wrap textarea')!.value).toBe('@')
+    const f = $<HTMLTextAreaElement>('.window-bar .bar-wrap textarea')!
+    const fp = Object.entries(f).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+    await act(async () => fp.onChange({ target: { value: '' }, currentTarget: f }))
+    await esc(f)
+    await esc(f)
     await until(() => $('.window-bar .bar-wrap.away'))
   })
 
