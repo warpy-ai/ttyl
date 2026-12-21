@@ -227,7 +227,6 @@ export function ModelPick({
             {pinned ? <LockGlyph /> : <span className="mp-dot" data-family={familyOf(on)} aria-hidden />}
             <span className="mp-name">{shownName}</span>
             {detail && <span className="mp-detail">{detail}</span>}
-            {pinned && <span className="mp-pinned-by">{t('pinned by you')}</span>}
             {byCaptain && (
               <span className="mp-captain-tag" title={t('The Captain last changed this mate. Steer it to take it back.')}>
                 <SteerGlyph size={11} />
