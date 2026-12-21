@@ -540,7 +540,12 @@ pub(super) fn settled_task(
     // recorded the PR body. Require the title to identify the PR itself
     // before using those annotations.
     let mut issues = closes.to_vec();
-    let annotated = closing_issues(title);
+    let annotated: Vec<_> = title
+        .split('(')
+        .skip(1)
+        .filter_map(|part| part.split_once(')'))
+        .flat_map(|(annotation, _)| closing_issues(annotation))
+        .collect();
     if pr_refs(title).iter().any(|(r, n)| {
         *n == number
             && !annotated.contains(n)
