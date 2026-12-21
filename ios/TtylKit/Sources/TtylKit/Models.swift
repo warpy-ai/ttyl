@@ -667,13 +667,21 @@ public struct Workspace: Codable, Equatable, Sendable, Identifiable {
     public var lead: String?
     /// The project's folder, absolute; the first of the server's `dirs`.
     public var folder: String?
+    /// Crew is on: the project has a Captain, its chat at
+    /// `/v1/workspaces/{n}/router/chat`.
+    public var crew: Bool
+    /// The lead the Captain stands in for while Crew is on: the phone
+    /// leaves it out of the mates, as the Mac does.
+    public var retiredLead: String?
     public var id: Int { n }
 
-    public init(n: Int, name: String? = nil, mates: [String] = [], lead: String? = nil, folder: String? = nil) {
+    public init(n: Int, name: String? = nil, mates: [String] = [], lead: String? = nil, folder: String? = nil,
+                crew: Bool = false, retiredLead: String? = nil) {
         self.n = n; self.name = name; self.mates = mates; self.lead = lead; self.folder = folder
+        self.crew = crew; self.retiredLead = retiredLead
     }
 
-    enum CodingKeys: String, CodingKey { case n, name, mates, lead, folder = "dir" }
+    enum CodingKeys: String, CodingKey { case n, name, mates, lead, folder = "dir", crew, retiredLead }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -682,6 +690,8 @@ public struct Workspace: Codable, Equatable, Sendable, Identifiable {
         mates = try c.decodeIfPresent([String].self, forKey: .mates) ?? []
         lead = try c.decodeIfPresent(String.self, forKey: .lead)
         folder = try c.decodeIfPresent(String.self, forKey: .folder)
+        crew = try c.decodeIfPresent(Bool.self, forKey: .crew) ?? false
+        retiredLead = try c.decodeIfPresent(String.self, forKey: .retiredLead)
     }
 }
 

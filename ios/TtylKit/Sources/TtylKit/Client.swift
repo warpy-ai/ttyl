@@ -131,6 +131,11 @@ public final class Client: @unchecked Sendable {
         try await get("/v1/artifacts", query: [URLQueryItem(name: "mate", value: mateId)])
     }
 
+    /// Project `n`'s artifacts (`GET /v1/artifacts?workspace=n`).
+    public func artifacts(inProject n: Int) async throws -> [ArtifactView] {
+        try await get("/v1/artifacts", query: [URLQueryItem(name: "workspace", value: String(n))])
+    }
+
     public func artifact(_ id: String) async throws -> ArtifactView {
         try await get("/v1/artifacts/\(id)")
     }
@@ -203,6 +208,22 @@ public final class Client: @unchecked Sendable {
     public func proposals() async throws -> [RouteView] { try await get("/v1/routes/proposed") }
     /// The routes the router couldn't place, waiting for you to pick a mate.
     public func asking() async throws -> [RouteView] { try await get("/v1/routes/asking") }
+    /// Project `n`'s Captain chat, its latest lines.
+    public func captain(_ n: Int) async throws -> CaptainChat { try await get("/v1/workspaces/\(n)/router/chat") }
+
+    /// Says `text` to project `n`'s Captain. ttyld answers once the Captain
+    /// has (up to 45 s), with the chat as it then stands.
+    public func say(_ text: String, toCaptain n: Int) async throws -> CaptainChat {
+        let body = try JSONSerialization.data(withJSONObject: ["text": text])
+        return try Wire.decoder().decode(CaptainChat.self, from: try await raw("POST", "/v1/workspaces/\(n)/router/chat", body: body, timeout: 60))
+    }
+
+    /// Answers an ask the Captain relayed: an option or your own words go
+    /// to the asking mate.
+    public func answer(captainAsk id: String, in n: Int, _ text: String) async throws {
+        _ = try await raw("POST", "/v1/workspaces/\(n)/router/asks/\(id)", body: try JSONSerialization.data(withJSONObject: ["text": text]))
+    }
+
     /// The Mac's router setting: whether an undecided message waits for you.
     public func router() async throws -> RouterSettings { try await get("/v1/router") }
 

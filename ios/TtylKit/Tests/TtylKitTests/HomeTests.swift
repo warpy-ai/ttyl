@@ -1,0 +1,111 @@
+import XCTest
+@testable import TtylKit
+
+// Home's projects (canvas I1) and the Captain chat (I2).
+final class HomeTests: XCTestCase {
+    private func mate(_ id: String, _ n: Int, _ status: MateStatus, _ att: Attention, since: Int64, ws: Int) -> Mate {
+        var m = Mate(id: id, number: n, status: status, statusSince: since, attention: att)
+        m.workspace = ws
+        return m
+    }
+
+    private var board: Board {
+        var b = Board()
+        b.workspaces = [1: Workspace(n: 1, name: "ttyl", crew: true, retiredLead: "lead"),
+                        2: Workspace(n: 2, name: "2u"), 3: Workspace(n: 3, name: "vcai"), 4: Workspace(n: 4, name: "empty")]
+        for m in [mate("lead", 1, .waiting, .settled, since: 90, ws: 1),
+                  mate("eng", 2, .running, .working, since: 50, ws: 1),
+                  mate("review", 3, .ask, .needsYou, since: 70, ws: 1),
+                  mate("qa", 4, .waiting, .settled, since: 10, ws: 1),
+                  mate("ops", 5, .error, .needsYou, since: 30, ws: 2),
+                  mate("old", 6, .waiting, .settled, since: 5, ws: 3)] { b.mates[m.id] = m }
+        return b
+    }
+
+    func testPinnedProjectsComeFirstAndEachListIsNewestFirst() {
+        let home = board.home(pins: [3, 1])
+        XCTAssertEqual(home.pinned.map(\.n), [1, 3])
+        XCTAssertEqual(home.all.map(\.n), [2, 4])
+    }
+
+    func testAProjectsUpdatesAreItsMatesNewestFirstWithoutTheRetiredLead() {
+        let ttyl = board.home(pins: []).all.first { $0.n == 1 }!
+        XCTAssertEqual(ttyl.updates.map(\.id), ["review", "eng", "qa"])
+        XCTAssertEqual(ttyl.latest, 70)
+    }
+
+    func testWorkingWinsTheSignalThenWaiting() {
+        let all = board.home(pins: []).all
+        XCTAssertEqual(all.first { $0.n == 1 }?.signal, .working)
+        XCTAssertEqual(all.first { $0.n == 2 }?.signal, .waiting)
+        XCTAssertNil(all.first { $0.n == 3 }?.signal)
+        XCTAssertNil(all.first { $0.n == 4 }?.latest)
+    }
+
+    func testPinsToggle() {
+        XCTAssertEqual(Pins.toggle(2, in: ""), "2")
+        XCTAssertEqual(Pins.toggle(5, in: "2"), "2,5")
+        XCTAssertEqual(Pins.toggle(2, in: "2,5"), "5")
+        XCTAssertEqual(Pins.parse("1,x,3"), [1, 3])
+    }
+
+    func testDecodesTheWorkspacesCrewAndRetiredLead() throws {
+        let w = try Wire.decoder().decode(Workspace.self, from: Data(#"{"n":1,"crew":true,"retired_lead":"m1"}"#.utf8))
+        XCTAssertTrue(w.crew)
+        XCTAssertEqual(w.retiredLead, "m1")
+    }
+
+    // ---- the Captain ----------------------------------------------------------
+
+    func testReadsARouterChatFrameAndMergesItsLines() throws {
+        let frame = try XCTUnwrap(StreamFrame.parse(#"""
+        {"type":"router_chat","seq":9,"workspace":1,"message":{"id":"c2","role":"router","text":"eng has it.",
+         "tasks":[],"created_at":20,"kind":"task","run":"r_912","run_tag":"#912","state":"running","mate_id":"eng"}}
+        """#))
+        var b = Board()
+        b.load(captain: CaptainChat(workspace: 1, messages: [CaptainLine(id: "c1", role: "owner", text: "Fix it", createdAt: 10),
+                                                           CaptainLine(id: "c3", role: "router", text: "Later", createdAt: 30)]))
+        b.apply(frame)
+        XCTAssertEqual(b.captain[1]?.map(\.id), ["c1", "c2", "c3"])
+        XCTAssertEqual(b.captain[1]?[1].tag, "#912")
+        var done = b.captain[1]![1]
+        done.state = "done"
+        b.apply(StreamFrame(seq: 10, event: .captain(workspace: 1, line: done)))
+        XCTAssertEqual(b.captain[1]?.map(\.id), ["c1", "c2", "c3"])
+        XCTAssertEqual(b.captain[1]?[1].state, "done")
+    }
+
+    func testAnUnknownKindReadsAsWords() throws {
+        let l = try Wire.decoder().decode(CaptainLine.self, from: Data(#"{"id":"x","role":"router","text":"hi","created_at":1,"kind":"fanout"}"#.utf8))
+        XCTAssertEqual(captainRows([l]), [.words(l)])
+    }
+
+    func testTasksOfOneAnswerShareACardAndLeaveOnceTheirRunEnds() {
+        let a = CaptainLine(id: "a", role: "router", text: "eng: PR", createdAt: 5, kind: .task, run: "r1", mateId: "eng")
+        let b = CaptainLine(id: "b", role: "router", text: "qa: suite", createdAt: 5, kind: .task, run: "r2", mateId: "qa")
+        let ask = CaptainLine(id: "k", role: "router", text: "Merge?", createdAt: 6, kind: .ask, options: ["Merge", "Wait"])
+        let end = CaptainLine(id: "e", role: "router", text: "qa finished", createdAt: 7, kind: .status, run: "r2", state: "done")
+        XCTAssertEqual(captainRows([a, b, ask]), [.delegation(id: "a", lines: [a, b]), .ask(ask)])
+        XCTAssertEqual(captainRows([a, b, ask, end]), [.delegation(id: "a", lines: [a]), .ask(ask), .note(end)])
+    }
+
+    func testTheCaptainsRequests() async throws {
+        let client = Client(
+            pairing: Pairing(address: "mac.tail1.ts.net", port: 37130, token: "tok", deviceId: "d", macName: "Mac"),
+            session: Recorder.session())
+        let base = "http://mac.tail1.ts.net:37130"
+        _ = try? await client.captain(2)
+        XCTAssertEqual(Recorder.last().url, "\(base)/v1/workspaces/2/router/chat")
+        _ = try? await client.say("What is everyone on?", toCaptain: 2)
+        var r = Recorder.last()
+        XCTAssertEqual(r.method, "POST")
+        XCTAssertEqual(r.url, "\(base)/v1/workspaces/2/router/chat")
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: r.body) as? [String: String], ["text": "What is everyone on?"])
+        try? await client.answer(captainAsk: "k1", in: 2, "Merge")
+        r = Recorder.last()
+        XCTAssertEqual(r.url, "\(base)/v1/workspaces/2/router/asks/k1")
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: r.body) as? [String: String], ["text": "Merge"])
+        _ = try? await client.artifacts(inProject: 2)
+        XCTAssertEqual(Recorder.last().url, "\(base)/v1/artifacts?workspace=2")
+    }
+}

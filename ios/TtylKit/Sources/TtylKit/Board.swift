@@ -28,6 +28,8 @@ public struct Board: Equatable, Sendable {
     /// The sessions of the projects whose screen the phone opened, the
     /// backlog included, by project.
     public var projectSessions: [Int: [SessionView]] = [:]
+    /// Each project's Captain chat the phone opened, oldest line first.
+    public var captain: [Int: [CaptainLine]] = [:]
     /// The newest runs, as `GET /v1/runs` listed them.
     public var runs: [RunView] = []
     /// Where to resume after a reconnect.
@@ -148,6 +150,8 @@ public struct Board: Equatable, Sendable {
             merge(proposal: r)
         case .session(let s):
             merge(session: s)
+        case .captain(let n, let line):
+            merge(captain: n, line)
         case .appearance, .other:
             break
         }
