@@ -1,25 +1,29 @@
-import PhotosUI
+import Photos
 import SwiftUI
 import TtylKit
 
 /// The Captain's `+` sheet (canvas I5, frame 1): Camera, Photos, Files and
 /// Artifacts across the top; under them your recent photos, or the
 /// project's artifacts, to pick from; one button says how many you picked.
-/// Camera and Files leave the sheet for the system's own; what you pick
-/// lands in the Captain's tray above the input.
+/// Camera, Files and Photos (from Recent) leave the sheet for the system's
+/// own; what you pick lands in the Captain's tray above the input.
 struct AttachSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     let n: Int
     let files: Attachments
     /// What the sheet hands to the composer once it has gone.
     @Binding var then: AttachSheet.Then?
 
-    enum Then { case camera, files }
+    enum Then { case camera, files, photos }
     private enum Pane { case photos, artifacts }
 
     @State private var pane: Pane = .photos
-    @State private var photos: [PhotosPickerItem] = []
+    /// Picked photos by `localIdentifier`, in the order picked.
+    @State private var photos: [String] = []
+    @State private var assets: [String: PHAsset] = [:]
+    @State private var recentPhotos = RecentPhotos()
     @State private var artifacts: [String] = []
     @State private var screenshots = false
 
@@ -41,8 +45,12 @@ struct AttachSheet: View {
         .overlay(alignment: .bottom) { attach }
         .background(Theme.surface.ignoresSafeArea())
         #if DEBUG
+        // `-demoAttach sheet`: the canvas's tiles, the second picked.
         // `-demoAttach artifacts`: the sheet on its Artifacts pane, the launch plan picked.
-        .onAppear { if Demo.isOn, Demo.canvasAttach == "artifacts" { pane = .artifacts; artifacts = ["ca3"] } }
+        .onAppear {
+            if Demo.isOn, Demo.canvasAttach == "sheet" { photos = [RecentPhotos.demo[1]] }
+            if Demo.isOn, Demo.canvasAttach == "artifacts" { pane = .artifacts; artifacts = ["ca3"] }
+        }
         #endif
     }
 
@@ -53,7 +61,11 @@ struct AttachSheet: View {
             source(t("Camera"), AttachIcon.camera, on: false) { leave(.camera) }
                 .disabled(!Camera.available || files.full)
             Spacer(minLength: 0)
-            source(t("Photos"), AttachIcon.photo, on: pane == .photos) { pane = .photos }
+            // From Recent, the whole library, which needs no access to it.
+            source(t("Photos"), AttachIcon.photo, on: pane == .photos) {
+                if pane == .photos { leave(.photos) } else { pane = .photos }
+            }
+            .disabled(pane == .photos && files.full)
             Spacer(minLength: 0)
             source(t("Files"), AttachIcon.file, on: false) { leave(.files) }
                 .disabled(files.full)
@@ -89,7 +101,7 @@ struct AttachSheet: View {
         HStack {
             Text(pane == .photos ? t("Recent") : t("Artifacts")).type(.section).foregroundStyle(Theme.dim)
             Spacer(minLength: 0)
-            if pane == .photos {
+            if pane == .photos, recentPhotos.access == .on {
                 Button { screenshots.toggle() } label: {
                     Text(t("Screenshot")).type(.section)
                         .foregroundStyle(screenshots ? Theme.text : Theme.text.opacity(0.85))
@@ -102,21 +114,72 @@ struct AttachSheet: View {
         }
     }
 
-    /// The library in place, newest first, numbered in the order picked.
-    /// The system draws it, so no access to the library is asked for.
+    /// Your newest photos, three to a row, numbered in the order picked.
+    @ViewBuilder
     private var recent: some View {
-        PhotosPicker(selection: $photos, maxSelectionCount: max(1, files.room - artifacts.count),
-                     selectionBehavior: .ordered, matching: screenshots ? .screenshots : .images,
-                     photoLibrary: .shared()) {
-            EmptyView()
+        switch recentPhotos.access {
+        case .unknown:
+            Color.clear.task {
+                await recentPhotos.load(screenshots: screenshots)
+                #if DEBUG
+                // `-demoAttach photos`: your own library, the newest picked.
+                if Demo.isOn, Demo.canvasAttach == "photos", let a = recentPhotos.assets.first {
+                    photos = [a.localIdentifier]
+                    assets[a.localIdentifier] = a
+                }
+                #endif
+            }
+        case .off:
+            HStack(spacing: 8) {
+                Text(t("Photos access is off."))
+                    .type(.sub).foregroundStyle(Theme.dim)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let settings = URL(string: UIApplication.openSettingsURLString) {
+                    Button(t("Settings")) { openURL(settings) }
+                        .buttonStyle(ChipStyle())
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+        case .on:
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                    ForEach(recentPhotos.assets, id: \.localIdentifier) { a in
+                        tile(a.localIdentifier) { PhotoThumb(asset: a, images: recentPhotos.images) }
+                    }
+                    ForEach(recentPhotos.placeholders, id: \.self) { id in
+                        tile(id) { RecentPhotos.fill(id) }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 108)
+            }
+            .onChange(of: screenshots) { _, on in Task { await recentPhotos.load(screenshots: on) } }
         }
-        .photosPickerStyle(.inline)
-        .photosPickerDisabledCapabilities([.search, .collectionNavigation, .stagingArea, .selectionActions])
-        .photosPickerAccessoryVisibility(.hidden, edges: .all)
-        .frame(height: 360)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .padding(.horizontal, 20)
-        .id(screenshots)
+    }
+
+    private func tile(_ id: String, @ViewBuilder _ thumb: () -> some View) -> some View {
+        let at = photos.firstIndex(of: id)
+        return Button {
+            if let at {
+                photos.remove(at: at)
+            } else if picked < files.room {
+                photos.append(id)
+                assets[id] = recentPhotos.assets.first { $0.localIdentifier == id }
+            }
+        } label: {
+            Color.clear
+                .aspectRatio(1, contentMode: .fit)
+                .overlay { thumb() }
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(alignment: .topTrailing) {
+                    PickMark(order: at.map { $0 + 1 }).shadow(color: .black.opacity(0.4), radius: 2).padding(6)
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(t("Photo")))
+        .accessibilityAddTraits(at != nil ? .isSelected : [])
     }
 
     private var artifactList: some View {
@@ -169,7 +232,7 @@ struct AttachSheet: View {
 
     private var attach: some View {
         Button {
-            for item in photos { files.add(item, via: model) }
+            for id in photos { if let a = assets[id] { files.add(a, via: model) } }
             for id in artifacts {
                 if let a = model.projectArtifacts[n]?.first(where: { $0.id == id }) { files.add(artifact: a) }
             }
@@ -207,6 +270,76 @@ private struct PickMark: View {
             Circle().strokeBorder(Theme.text.opacity(0.8), lineWidth: 1.5).frame(width: 22, height: 22)
                 .frame(width: 24, height: 24)
         }
+    }
+}
+
+/// The newest photos in your library, or only its screenshots, from
+/// PhotoKit. Access is asked for the first time the sheet opens; limited
+/// access shows what you allowed.
+@MainActor @Observable
+final class RecentPhotos {
+    enum Access { case unknown, on, off }
+    private(set) var access = Access.unknown
+    private(set) var assets: [PHAsset] = []
+    /// The canvas's made-up tiles, for `-demoAttach sheet`.
+    private(set) var placeholders: [String] = []
+    @ObservationIgnored let images = PHCachingImageManager()
+    static let thumb = CGSize(width: 360, height: 360)
+
+    func load(screenshots: Bool) async {
+        #if DEBUG
+        if Demo.isOn, Demo.canvasAttach == "sheet" { placeholders = Self.demo; access = .on; return }
+        #endif
+        var status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if status == .notDetermined { status = await PHPhotoLibrary.requestAuthorization(for: .readWrite) }
+        guard status == .authorized || status == .limited else { access = .off; return }
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        options.fetchLimit = 90
+        if screenshots {
+            options.predicate = NSPredicate(format: "(mediaSubtypes & %d) != 0", Int(PHAssetMediaSubtype.photoScreenshot.rawValue))
+        }
+        let found = PHAsset.fetchAssets(with: .image, options: options)
+        var list: [PHAsset] = []
+        found.enumerateObjects { a, _, _ in list.append(a) }
+        images.stopCachingImagesForAllAssets()
+        images.startCachingImages(for: list, targetSize: Self.thumb, contentMode: .aspectFill, options: nil)
+        assets = list
+        access = .on
+    }
+
+    static let demo = (0..<9).map { "demo-\($0)" }
+
+    /// The canvas's tiles: dark gradients, warm, green, blue and violet.
+    static func fill(_ id: String) -> some View {
+        let pairs: [(Int, Int)] = [(0x3A2F2A, 0x201916), (0x26322A, 0x151B17), (0x2B3A4A, 0x1A222C),
+                                   (0x2E2A3A, 0x19171F), (0x2E2A3A, 0x19171F), (0x3A2F2A, 0x201916),
+                                   (0x2B3A4A, 0x1A222C), (0x2B3A4A, 0x1A222C), (0x2B3A4A, 0x1A222C)]
+        let (a, b) = pairs[(demo.firstIndex(of: id) ?? 0) % pairs.count]
+        func color(_ v: Int) -> Color {
+            Color(red: Double(v >> 16 & 0xFF) / 255, green: Double(v >> 8 & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+        }
+        return LinearGradient(colors: [color(a), color(b)], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+/// A recent photo's thumbnail, from the sheet's caching manager.
+private struct PhotoThumb: View {
+    let asset: PHAsset
+    let images: PHCachingImageManager
+    @State private var image: UIImage?
+    @State private var request: PHImageRequestID?
+
+    var body: some View {
+        Theme.raised
+            .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
+            .onAppear {
+                request = images.requestImage(for: asset, targetSize: RecentPhotos.thumb,
+                                              contentMode: .aspectFill, options: nil) { got, _ in
+                    if let got { image = got }
+                }
+            }
+            .onDisappear { if let request { images.cancelImageRequest(request) } }
     }
 }
 

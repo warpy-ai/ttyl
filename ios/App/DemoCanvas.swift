@@ -104,7 +104,8 @@ extension Demo {
 
     /// `-demoAttach sheet|compose|sent`: the Captain chat as I5's frames
     /// have it: the `+` sheet open, three attachments in the tray with a
-    /// question typed, or that question sent with them.
+    /// question typed, or that question sent with them. `photos` opens the
+    /// sheet on the simulator's own library.
     static var canvasAttach: String? { UserDefaults.standard.string(forKey: "demoAttach") }
 
     /// `-demoCrew` opens project 1's Captain on its crew's comb (I4, frame

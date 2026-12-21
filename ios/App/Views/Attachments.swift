@@ -1,3 +1,4 @@
+import Photos
 import PhotosUI
 import SwiftUI
 import TtylKit
@@ -45,13 +46,34 @@ final class Attachments {
     }
 
     func add(_ item: PhotosPickerItem, via model: AppModel) {
+        addPhoto(via: model) {
+            guard let data = try await item.loadTransferable(type: Data.self) else { throw ComposerError.unreadable }
+            return (data, item.supportedContentTypes.first)
+        }
+    }
+
+    /// One of your recent photos, from the library in the `+` sheet.
+    func add(_ asset: PHAsset, via model: AppModel) {
+        addPhoto(via: model) {
+            try await withCheckedThrowingContinuation { done in
+                let options = PHImageRequestOptions()
+                options.isNetworkAccessAllowed = true
+                options.version = .current
+                PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, uti, _, _ in
+                    if let data { done.resume(returning: (data, uti.flatMap { UTType($0) })) } else { done.resume(throwing: ComposerError.unreadable) }
+                }
+            }
+        }
+    }
+
+    private func addPhoto(via model: AppModel, load: @escaping () async throws -> (Data, UTType?)) {
         let id = UUID()
         files.append(PendingFile(id: id, name: t("Photo")))
         Task {
             do {
-                guard let data = try await item.loadTransferable(type: Data.self) else { throw ComposerError.unreadable }
+                let (data, type) = try await load()
                 // HEIC and the rest go as JPEG, which every agent can look at.
-                let ext = item.supportedContentTypes.first?.preferredFilenameExtension?.lowercased() ?? ""
+                let ext = type?.preferredFilenameExtension?.lowercased() ?? ""
                 let keep = ["png", "jpg", "jpeg", "gif", "webp"].contains(ext)
                 let image = UIImage(data: data)
                 guard let bytes = keep ? data : image?.jpegData(compressionQuality: 0.85) else { throw ComposerError.unreadable }

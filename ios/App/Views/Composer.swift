@@ -245,8 +245,7 @@ struct CaptainComposer: View {
         .attachPickers(files)
         .sheet(isPresented: $sheet, onDismiss: picked) {
             AttachSheet(n: n, files: files, then: $then)
-                // One height: the library in place would otherwise lift it to large.
-                .presentationDetents([.height(560)], selection: .constant(.height(560)))
+                .presentationDetents([.height(560)])
                 .presentationCornerRadius(34)
                 .presentationBackground(Theme.surface)
         }
@@ -255,16 +254,17 @@ struct CaptainComposer: View {
         #if DEBUG
         .onAppear {
             if Demo.isOn, let d = Demo.canvasDraft { draft = d }
-            if Demo.isOn, Demo.canvasAttach == "sheet" || Demo.canvasAttach == "artifacts" { sheet = true }
+            if Demo.isOn, ["sheet", "artifacts", "photos"].contains(Demo.canvasAttach) { sheet = true }
         }
         #endif
     }
 
-    /// Camera or Files, once the sheet has gone.
+    /// Camera, Files or Photos, once the sheet has gone.
     private func picked() {
         switch then {
         case .camera: files.takingPhoto = true
         case .files: files.pickingFiles = true
+        case .photos: files.pickingPhotos = true
         case nil: break
         }
         then = nil

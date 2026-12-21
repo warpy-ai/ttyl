@@ -2261,6 +2261,16 @@
         }
       }
     },
+    "Photos access is off.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O acesso às Fotos está desligado."
+          }
+        }
+      }
+    },
     "Pick it up with a mate": {
       "localizations": {
         "pt-BR": {
