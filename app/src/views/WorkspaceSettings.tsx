@@ -4,9 +4,11 @@
 // routines (docs/DESIGN.md, "Workspace settings"). Variable values are
 // write-only: ttyld keeps them in a private file and only ever reports their
 // names. "New routine…" from a mate's or a workspace's menu lands here with
-// `schedule`, on the routine form. A saved workspace has two tabs (C8):
-// General, the form, and Crew map, with the Crew on switch, the map and
-// each stage's live counts; the Crew tab's "Crew map" link opens the second.
+// `schedule`, on the routine form. A saved workspace has three tabs (C8),
+// heading the card they switch (R6): General, the form; Crew map, with the
+// Crew on switch, the way to the map, the coding team, the project's memory
+// and the cleanup; and Routines. The Crew tab's
+// "Crew map" link opens the second.
 
 import { useEffect, useState } from 'react'
 import { FolderOpen } from 'lucide-react'
@@ -259,6 +261,24 @@ export function WorkspaceSettings({
     }
   }
   const hinted = (text: string, hint: string) => <span title={hint}>{text}</span>
+  // The tabs head the card they switch (R6): the form's, or the Crew map's and Routines'.
+  const tabRow = current && !composing && (
+    <div className="set-ws-tabrow">
+      <div className="seg set-ws-tabs" role="tablist" aria-label={t('Workspace settings')}>
+        {(['general', 'crew', 'routines'] as const).map((k) => (
+          <button key={k} type="button" role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => setTab(k)}>
+            {k === 'general' ? t('General') : k === 'crew' ? t('Crew map') : t('Routines')}
+          </button>
+        ))}
+      </div>
+      {shown === 'crew' && (
+        <span className="set-ws-crewsw">
+          <Switch on={crewOn} disabled={crewBusy} onChange={(v) => void turnCrew(v)} label={t('Crew on')} />
+          <span>{t('Crew on')}</span>
+        </span>
+      )}
+    </div>
+  )
   return (
     <Page
       title={t('Workspaces')}
@@ -276,38 +296,32 @@ export function WorkspaceSettings({
             )
           })}
         </Card>
-        <div className={`set-ws-main${current && !composing && shown === 'crew' ? ' set-card' : ''}`}>
-          {current && !composing && (
-            <div className="set-ws-tabrow">
-              <div className="seg set-ws-tabs" role="tablist" aria-label={t('Workspace settings')}>
-                {(['general', 'crew', 'routines'] as const).map((k) => (
-                  <button key={k} type="button" role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => setTab(k)}>
-                    {k === 'general' ? t('General') : k === 'crew' ? t('Crew map') : t('Routines')}
-                  </button>
-                ))}
-              </div>
-              {shown === 'crew' && (
-                <span className="set-ws-crewsw">
-                  <Switch on={crewOn} disabled={crewBusy} onChange={(v) => void turnCrew(v)} label={t('Crew on')} />
-                  <span>{t('Crew on')}</span>
-                </span>
-              )}
-            </div>
-          )}
+        <div className={`set-ws-main${current && !composing && shown !== 'general' ? ' set-card' : ''}`}>
+          {current && !composing && shown !== 'general' && tabRow}
           {current && !composing && shown === 'routines' ? (
             <WorkspaceRoutines bridge={bridge} mates={mates} workspaces={list} workspace={workspace} />
           ) : current && !composing && shown === 'crew' ? (
-            <CrewSection bridge={bridge} workspace={current} error={crewError} />
+            <>
+              <CrewSection bridge={bridge} workspace={current} error={crewError} />
+              <div className="set-ws-team">
+                <WorkspaceTeam bridge={bridge} workspace={workspace} saved hasRepo={(current.resolved ?? []).length > 0 || dirsOf(current).length > 0} />
+              </div>
+              <Card>
+                <ProjectMemory bridge={bridge} workspace={workspace} />
+                <Cleanup bridge={bridge} workspace={workspace} />
+              </Card>
+            </>
           ) : composing && current ? (
             <RoutineForm card bridge={bridge} mates={mates} workspaces={list} workspace={workspace} routine={null} from={composing} onDone={() => setComposing(null)} />
           ) : (
-            <div className="set-card set-form">
+            <div className="set-card set-form set-ws-form">
+              {tabRow}
               <Field label={t('Name')}>
                 <input value={draft.name} maxLength={24} aria-label={t('Name')} placeholder={t('Workspace {n}', { n: workspace })} onChange={(e) => set({ name: e.target.value })} />
               </Field>
               <Field label={hinted(t('Directory'), t('Mates work right here: their sessions start in this directory and edit it directly.'))}>
-                <span className="set-fld set-ws-dir">
-                  <input className="mono" aria-label={t('Directory')} value={draft.dir} placeholder="~/code/app" spellCheck={false} onChange={(e) => set({ dir: e.target.value })} />
+                <span className="set-fld set-ws-dir mono">
+                  <input aria-label={t('Directory')} value={draft.dir} placeholder="~/code/app" spellCheck={false} onChange={(e) => set({ dir: e.target.value })} />
                   <button
                     type="button"
                     className="set-ws-pick"
@@ -426,17 +440,6 @@ export function WorkspaceSettings({
                 </button>
               </div>
             </div>
-          )}
-          {!composing && shown === 'general' && (
-            <div className="set-ws-team">
-              <WorkspaceTeam bridge={bridge} workspace={workspace} saved={!!current} hasRepo={!!current && ((current.resolved ?? []).length > 0 || dirsOf(current).length > 0)} />
-            </div>
-          )}
-          {!composing && current && shown === 'general' && (
-            <Card>
-              <ProjectMemory bridge={bridge} workspace={workspace} />
-              <Cleanup bridge={bridge} workspace={workspace} />
-            </Card>
           )}
         </div>
       </div>

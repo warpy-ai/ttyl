@@ -75,12 +75,11 @@
 .set-sec { display: flex; flex-direction: column; gap: 10px; }
 .set-sec > h2 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
 .set-card { display: flex; flex-direction: column; background: var(--card); border-radius: 12px; overflow: hidden; }
-/* Settings › Workspaces: General · Crew map tabs (C8), and the Crew map tab's card. */
-.set-ws-tabs { align-self: flex-start; margin-bottom: 10px; }
+/* Settings › Workspaces: General · Crew map · Routines tabs (C8), heading the card they switch (R6). */
+.set-ws-tabs { align-self: flex-start; }
 .set-ws-tabrow { display: flex; align-items: flex-start; gap: 12px; }
-.set-ws-tabrow .set-ws-tabs { margin-bottom: 0; }
 .set-ws-crewsw { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; }
-.set-ws-main.set-card { padding: 16px 18px; gap: 14px; overflow: visible; }
+.set-ws-main.set-card { padding: 18px; gap: 16px; overflow: visible; }
 .crew-map-card { gap: 10px; padding: 14px 16px; }
 .crew-map-card p { margin: 0; }
 .crew-map-open { align-self: flex-start; }
@@ -93,6 +92,7 @@
 
 /* A label column and its field, in a card (a workspace, a routine). */
 .set-form { padding: 18px; gap: 14px; }
+.set-form.set-ws-form { gap: 16px; }
 .set-field { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .set-lbl { flex: 0 0 110px; padding-top: 8px; color: var(--text-dim); }
 .set-field-body { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
