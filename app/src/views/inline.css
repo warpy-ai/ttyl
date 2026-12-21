@@ -169,3 +169,11 @@
 .slash-menu .row .usage { flex: 0 1 auto; max-width: 45%; }
 .slash-menu .row .dim:last-child { margin-left: auto; }
 .inline-note { font-size: 12px; }
+
+/* `#` artifacts in the Captain's line: a chip per pick, one per URL in the words. */
+.artifact-chips { gap: 6px; }
+.artifact-chips .inline-chip { align-items: center; padding: 4px 26px 4px 10px; max-width: 100%; font-size: 12px; }
+.artifact-chips .inline-chip.url { padding-right: 10px; max-width: 100%; color: var(--text-dim); }
+.artifact-chips .inline-chip.url .inline-chip-name { font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
+.artifact-menu .artifact-title { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+.artifact-menu .dim.twin { color: var(--text); }

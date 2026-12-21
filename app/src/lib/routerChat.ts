@@ -15,7 +15,7 @@ export type RouterMessageKind = 'text' | 'task' | 'handoff' | 'status' | 'answer
 /** A task's state: the run's, as ttyld reads it from the crew tasks. */
 export type RouterTaskState = 'ready' | 'running' | 'blocked' | 'done' | 'failed' | 'canceled'
 /** An attachment on an owner line: `path` is the contract; ttyld adds the rest when it knows it. */
-export type RouterChatAttachment = { path: string } & Partial<Omit<Attachment, 'path'>>
+export type RouterChatAttachment = { path: string; /** The artifact it is a version of, when it came from one. */ artifact?: string } & Partial<Omit<Attachment, 'path'>>
 export type RouterChatLine = {
   id: string
   role: 'owner' | 'router' | string
@@ -207,17 +207,23 @@ export function useRouterChat(bridge: Shell, workspace: number) {
 
   /** Says `text` with `attachments` (by path); resolves true once the router answered, false if the call failed. */
   const say = useCallback(
-    async (text: string, attachments: { path: string }[] = []): Promise<boolean> => {
+    async (text: string, attachments: { path: string }[] = [], artifacts: { id: string; title: string }[] = []): Promise<boolean> => {
       const said = text.trim()
-      if (!said && !attachments.length) return false
+      if (!said && !attachments.length && !artifacts.length) return false
       const n = workspace
       setError(null)
-      const mine = pendingLine(said, Date.now(), attachments)
+      // An artifact's file is only known to ttyld: until it answers, the line shows its title.
+      const shown: RouterChatAttachment[] = [...attachments, ...artifacts.map((a) => ({ path: `artifact:${a.id}`, name: a.title, kind: 'file' as const, artifact: a.id }))]
+      const mine = pendingLine(said, Date.now(), shown)
       setPending(mine)
       // Only this call's own line is cleared: a later call's stays.
       const clear = () => setPending((p) => (p?.id === mine.id ? null : p))
       try {
-        const c = await bridge.api<RouterChat>('POST', path(n), { text: said, ...(attachments.length ? { attachments: attachments.map((a) => ({ path: a.path })) } : {}) })
+        const c = await bridge.api<RouterChat>('POST', path(n), {
+          text: said,
+          ...(attachments.length ? { attachments: attachments.map((a) => ({ path: a.path })) } : {}),
+          ...(artifacts.length ? { artifacts: artifacts.map((a) => a.id) } : {}),
+        })
         if (ws.current !== n) return true
         answered.current = true
         setLines(c.messages ?? [])

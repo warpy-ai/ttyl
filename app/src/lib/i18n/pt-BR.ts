@@ -1295,6 +1295,8 @@ const ptBR: Record<string, string> = {
   'helper of {mate}': 'ajudante de {mate}',
   'subagent of {mate}': 'subagente de {mate}',
   'Linked:': 'Links:',
+  // lib/artifactRefs.ts, components/ArtifactMenu.tsx: `#` in the Captain's line
+  'An artifact you picked is gone: {why}': 'Um artefato que você escolheu sumiu: {why}',
   'Merged into:': 'Merges em:',
   '{name} is over 25 MB. Drop it from Finder instead, so it goes by path.': '{name} tem mais de 25 MB. Arraste do Finder, assim ele vai pelo caminho.',
   'That file is over 25 MB. Drop it from Finder instead, so it goes by path.': 'Esse arquivo tem mais de 25 MB. Arraste do Finder, assim ele vai pelo caminho.',

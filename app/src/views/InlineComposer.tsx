@@ -25,6 +25,9 @@ import { EDIT_EVENT, type EditDetail } from '../lib/queue.ts'
 import { micCancel, micDown, micUp, usePanelVoice } from '../lib/panelVoice.ts'
 import { SEND_WINDOW_MS } from '../lib/voice.ts'
 import { VoiceOrb } from '../components/VoiceOrb.tsx'
+import { ArtifactChips, useArtifactMenu } from '../components/ArtifactMenu.tsx'
+import { artifactFooter, urlsIn, withFooter, type ArtifactPick } from '../lib/artifactRefs.ts'
+import type { ArtifactView } from '../lib/types.ts'
 import './inline.css'
 
 /** A message from a box to its own mate, as a click on a suggested answer or Retry sends it. */
@@ -51,7 +54,7 @@ export const modelPick = (model: string | null): RouterPick | null => {
  * failed, so the words come back), and its commands are the ones that work
  * without a mate.
  */
-export type Captain = { workspace: number; busy: boolean; say(text: string, attachments: { path: string }[]): Promise<boolean> }
+export type Captain = { workspace: number; busy: boolean; say(text: string, attachments: { path: string }[], artifacts?: ArtifactPick[]): Promise<boolean> }
 type Aim = { mate: MateView; working: boolean; state?: DaemonState; captain?: never } | { captain: Captain; mate?: never; working?: never; state?: never }
 
 /** The line's id: its mate's, or `router` for the Captain (lib/typing.ts, views/Window.tsx). */
@@ -61,7 +64,7 @@ export const CAPTAIN = 'router'
 export type LineFoot = { send(): void; attach(): void; empty: boolean }
 
 /** The drafts left in each panel's line, so a remount or a switch of panels keeps text and attachments (as the bar's `switchDraft` does). */
-const drafts = new Map<string, { text: string; attached: Pending[]; notes?: Note[] }>()
+const drafts = new Map<string, { text: string; attached: Pending[]; notes?: Note[]; picks?: ArtifactPick[] }>()
 /** Leaves text and files in a mate's draft while its line isn't mounted, ahead of what is there; the line shows them when it mounts. */
 export function addToDraft(id: string, text: string, attached: Pending[]) {
   const d = drafts.get(id)
@@ -138,11 +141,14 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
     return () => window.removeEventListener(EDIT_EVENT, onEdit)
   }, [aim])
 
+  // `#` in the Captain's line picks artifacts (components/ArtifactMenu.tsx): chips that go with the message.
+  const [picks, setPicks] = useState<ArtifactPick[]>(() => drafts.get(id)?.picks ?? [])
+
   // The draft, text and attachments, stays for this panel while you are elsewhere.
   useEffect(() => {
-    if (text || attached.length || notes.length) drafts.set(id, { text, attached, notes })
+    if (text || attached.length || notes.length || picks.length) drafts.set(id, { text, attached, notes, picks })
     else drafts.delete(id)
-  }, [id, text, attached, notes])
+  }, [id, text, attached, notes, picks])
 
   // The field grows upward with what you type, to 40% of the panel, then scrolls inside itself.
   useLayoutEffect(() => {
@@ -218,32 +224,46 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
     return () => clearTimeout(timer)
   }, [pending])
 
+  const artifacts = useArtifactMenu({ bridge, workspace: home, on: !!captain, text, setText, setPicks, focus: () => field.current?.focus() })
+
   const running = mate?.status === 'running'
   const name = mate ? (mate.name ?? label(mate)) : ''
   const placeholder = asked ?? (!mate ? t('Ask the Captain') : running ? t("Add to {name}'s turn", { name }) : t('Ask {name} a follow-up', { name }))
   const send = async () => {
     const body = text.trim()
-    if (!body && !attached.length && !notes.length && !attach.busy()) return
+    if (!body && !attached.length && !notes.length && !picks.length && !attach.busy()) return
     // The Captain answers one line at a time.
     if (captain?.busy) return
-    if (body.startsWith('/') && !attached.length && (await slash.run(body))) {
+    if (body.startsWith('/') && !attached.length && !picks.length && (await slash.run(body))) {
       setRecall(null)
       draft.current = ''
       return
     }
     // A paste still saving goes with the message once it is saved.
     const files = await attach.settle()
-    if (!body && !files.length && !notes.length) return
+    if (!body && !files.length && !notes.length && !picks.length) return
     const sent = notes
+    const chosen = picks
+    // The artifact is attached at its latest version: the Linked: list says which one that is.
+    let said = body
+    if (captain && chosen.length) {
+      try {
+        const now = await Promise.all(chosen.map((p) => bridge.api<ArtifactView>('GET', `/v1/artifacts/${p.id}`)))
+        said = withFooter(body, artifactFooter(chosen, new Map(now.map((a) => [a.id, a.latest]))))
+      } catch (e) {
+        return setError(t('An artifact you picked is gone: {why}', { why: String((e as Error).message ?? e) }))
+      }
+    }
     setText('')
+    setPicks([])
     setAttached([])
     setNotes([])
     setRecall(null)
     draft.current = ''
     const paths = files.map((a) => ({ path: a.path }))
     // A failed call gives the words and the files back, so nothing typed is lost.
-    const back = () => (setText((d) => d || body), setAttached((a) => (a.length ? a : files)), setNotes(sent))
-    if (captain) return void captain.say(body, paths).then((ok) => ok || back())
+    const back = () => (setText((d) => d || body), setAttached((a) => (a.length ? a : files)), setNotes(sent), setPicks((p) => (p.length ? p : chosen)))
+    if (captain) return void captain.say(said, paths, chosen).then((ok) => ok || back())
     sendToMate(bridge, aim, compose(body, sent, []), paths).catch((e) => (back(), setError(String((e as Error).message ?? e))))
   }
   sendRef.current = send
@@ -281,7 +301,11 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
           </div>
         )}
         {attach.chips}
-        <div className="slash-anchor">{slash.menu}</div>
+        {captain && <ArtifactChips picks={picks} urls={urlsIn(text)} remove={(id) => setPicks((l) => l.filter((x) => x.id !== id))} />}
+        <div className="slash-anchor">
+          {slash.menu}
+          {artifacts.menu}
+        </div>
         <div className={`inline-line${hearing && !text ? ' hearing' : ''}`}>
           {hearing && (
             <div className="listening" aria-live="polite">
@@ -309,7 +333,7 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
                 setPending(null)
                 if (e.key === 'Escape') return (e.preventDefault(), e.stopPropagation(), setText(pending.before))
               }
-              if (slash.onKeyDown(e)) return
+              if (slash.onKeyDown(e) || artifacts.onKeyDown(e)) return
               // @ on an empty line re-aims it: the workspace bar takes it with its @ menu (views/Bar.tsx, `ttyl:aim`).
               if (e.key === '@' && !text) return (e.preventDefault(), void window.dispatchEvent(new CustomEvent('ttyl:aim', { detail: '@' })))
               // Mod+K in a panel's own line is the same re-aim, from any draft. preventDefault keeps the window's palette
@@ -347,7 +371,7 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
         )}
         {(error ?? micError) && <span className="inline-error" role="alert">{error ?? micError}</span>}
         {slash.note && <span className="dim inline-note">{slash.note}</span>}
-        {foot?.({ send: () => void send(), attach: () => void attach.pick(), empty: !text.trim() && !attached.length && !notes.length })}
+        {foot?.({ send: () => void send(), attach: () => void attach.pick(), empty: !text.trim() && !attached.length && !notes.length && !picks.length })}
       </div>
       {attach.input}
     </div>
