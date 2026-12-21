@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from '
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { Bridge, Shell } from '../lib/bridge.ts'
+import { platform } from '../lib/keys.ts'
 import * as stageModule from '../lib/stage.ts'
 import { DEFAULT_APPEARANCE, type Appearance } from '../lib/theme.ts'
 import type { MateView } from '../lib/types.ts'
@@ -514,6 +515,74 @@ describe('the window: inline lines and the Mod+K bar', () => {
     await esc($('.window-bar .bar-wrap textarea')!)
     await esc($('.window-bar .bar-wrap textarea')!)
     await until(() => $('.window-bar .bar-wrap.away'))
+  })
+
+  test("Mod+K in a box's line is the re-aim only: the bar takes the @ menu, the palette stays shut, the window hears it once", async () => {
+    await act(async () => shell.setTarget([]))
+    // Start from an empty router draft: an earlier test may have left an @ in it.
+    await act(async () => bridge.palette())
+    await until(() => $('.window-bar .bar-wrap.floating:not(.away)'))
+    const bar = $<HTMLTextAreaElement>('.window-bar .bar-wrap textarea')!
+    const barProps = Object.entries(bar).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+    await act(async () => barProps.onChange({ target: { value: '' }, currentTarget: bar }))
+    await esc(bar)
+    await until(() => $('.window-bar .bar-wrap.away'))
+    for (let i = 1; !$('[data-composer] textarea') && i <= 12; i++) await act(async () => void (await bridge.openBox(`c_demo${i}`, { focus: true })))
+    const line = $<HTMLTextAreaElement>('[data-composer] textarea')!
+    act(() => line.focus())
+    const seen: boolean[] = []
+    const spy = (e: KeyboardEvent) => void seen.push(e.defaultPrevented)
+    window.addEventListener('keydown', spy)
+    const key = new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', metaKey: platform === 'mac', ctrlKey: platform !== 'mac', bubbles: true, cancelable: true })
+    await act(async () => void line.dispatchEvent(key))
+    window.removeEventListener('keydown', spy)
+    // The line took the key: the window's own Mod+K (the palette) skips a handled key.
+    expect(key.defaultPrevented).toBe(true)
+    expect(seen).toEqual([true])
+    await until(() => $('.window-bar .bar-wrap.floating:not(.away)'))
+    await until(() => $<HTMLTextAreaElement>('.window-bar .bar-wrap textarea')?.value === '@')
+    expect($('.palette-field')).toBeNull()
+    await settle(300)
+    expect($('.palette-field')).toBeNull()
+    {
+      const f = $<HTMLTextAreaElement>('.window-bar .bar-wrap textarea')!
+      const props = Object.entries(f).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+      await act(async () => props.onChange({ target: { value: '' }, currentTarget: f }))
+    }
+    await esc($('.window-bar .bar-wrap textarea')!)
+    await esc($('.window-bar .bar-wrap textarea')!)
+    await until(() => $('.window-bar .bar-wrap.away'))
+  })
+
+  test("Mod+K off any line is still the workspace bar and then the palette", async () => {
+    await act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', metaKey: platform === 'mac', ctrlKey: platform !== 'mac', bubbles: true, cancelable: true })))
+    await until(() => $('.window-bar .bar-wrap.floating:not(.away)'))
+    // To the workspace, not to a box.
+    expect($<HTMLTextAreaElement>('.window-bar .bar-wrap textarea')!.placeholder).toContain('Ask this project')
+    await act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', metaKey: platform === 'mac', ctrlKey: platform !== 'mac', bubbles: true, cancelable: true })))
+    await until(() => $('.palette-field'))
+    await esc($('.palette-field')!)
+    await esc($('.window-bar .bar-wrap textarea')!)
+    await until(() => $('.window-bar .bar-wrap.away'))
+  })
+
+  test("/ in a box's line opens the slash menu in that panel; the arrows move, Tab picks", async () => {
+    for (let i = 1; !$('[data-composer] textarea') && i <= 12; i++) await act(async () => void (await bridge.openBox(`c_demo${i}`, { focus: true })))
+    const line = $<HTMLTextAreaElement>('[data-composer] textarea')!
+    act(() => line.focus())
+    const props = Object.entries(line).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+    await act(async () => props.onChange({ target: { value: '/' } }))
+    const composer = line.closest('[data-composer]')!
+    await until(() => composer.querySelector('.slash-menu'))
+    const menu = composer.querySelector('.slash-menu')!
+    expect(menu.querySelectorAll('.row').length).toBeGreaterThan(1)
+    expect(menu.querySelector('.row.active')).not.toBeNull()
+    const first = menu.querySelector('.row.active')!.textContent
+    await act(async () => void line.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })))
+    expect(menu.querySelector('.row.active')!.textContent).not.toBe(first)
+    await act(async () => void line.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })))
+    await until(() => (line.value ?? '').startsWith('/') && line.value.length > 1)
+    await act(async () => props.onChange({ target: { value: '' } }))
   })
 
   test("@ from a box's line keeps the router's draft and puts the @ after it", async () => {

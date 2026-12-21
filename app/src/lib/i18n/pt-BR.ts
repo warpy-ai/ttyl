@@ -1819,7 +1819,6 @@ const ptBR: Record<string, string> = {
   'send': 'enviar',
   'new line': 'nova linha',
   're-aim': 'mudar o alvo',
-  'workspace': 'workspace',
   'target': 'alvo',
   'one mate': 'um parça',
   'Send to': 'Enviar para',

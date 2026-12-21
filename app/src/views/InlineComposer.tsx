@@ -312,6 +312,9 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
               if (slash.onKeyDown(e)) return
               // @ on an empty line re-aims it: the workspace bar takes it with its @ menu (views/Bar.tsx, `ttyl:aim`).
               if (e.key === '@' && !text) return (e.preventDefault(), void window.dispatchEvent(new CustomEvent('ttyl:aim', { detail: '@' })))
+              // Mod+K in a panel's own line is the same re-aim, from any draft. preventDefault keeps the window's palette
+              // (lib/shortcuts.ts) from also opening. The Project home's line has its own Mod+K (`foot`).
+              if (!foot && matches(e, 'palette')) return (e.preventDefault(), void window.dispatchEvent(new CustomEvent('ttyl:aim', { detail: '@' })))
               if (matches(e, 'attach-files')) return (e.preventDefault(), void attach.pick())
               // Mod+; opens this panel's steer wheel, at its knob (components/SteerWheel.tsx).
               if (matches(e, 'steer-open')) return (e.preventDefault(), void window.dispatchEvent(new CustomEvent(STEER_EVENT, { detail: aim })))
@@ -339,8 +342,7 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
         </div>
         {text && !foot && (
           <p className="inline-keys">
-            <span className="key-chip">{hint('send')}</span> {t('send')} <span className="key-chip">{hint('newline')}</span> {t('new line')} <span className="key-chip">@</span> {t('re-aim')}{' '}
-            <span className="key-chip">{keyLabel('Mod+K')}</span> {t('workspace')}
+            <span className="key-chip">{hint('send')}</span> {t('send')} <span className="key-chip">{hint('newline')}</span> {t('new line')} <span className="key-chip">@</span> <span className="key-chip">{keyLabel('Mod+K')}</span> {t('re-aim')}
           </p>
         )}
         {(error ?? micError) && <span className="inline-error" role="alert">{error ?? micError}</span>}
