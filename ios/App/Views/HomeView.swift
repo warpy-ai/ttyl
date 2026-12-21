@@ -1,11 +1,11 @@
 import SwiftUI
 import TtylKit
 
-/// Home (canvas I1): your projects, the pinned ones first with their mates'
-/// latest updates, then every other project. The menu at the top has the
-/// Mac and its connection, the usage and the composer; search filters the
-/// projects and their updates. At the bottom, New project, over the tab
-/// bar (`AppTabs`). Tapping a project opens it, an update its mate; holding a project pins
+/// Home (canvas I1): your projects, the pinned ones first, then every other
+/// project, each with its mates' latest updates. At the top, the Mac and
+/// its connection, which opens Settings, then search, which filters the
+/// projects and their updates, and compose, which starts a new project.
+/// Tapping a project opens it, an update its mate; holding a project pins
 /// or unpins it.
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
@@ -19,6 +19,8 @@ struct HomeView: View {
     @State private var unfolded = Self.startsUnfolded
     /// Bumped by the Projects tab: the list goes back to its top.
     let toTop: Int
+    /// Opens Settings: the host pill's tap.
+    let onHost: () -> Void
     @AppStorage(Prefs.homePinned) private var pins = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -29,6 +31,11 @@ struct HomeView: View {
             ZStack(alignment: .bottom) {
                 VStack(spacing: 0) {
                     topBar.launchArrival(0)
+                    if hasNotices {
+                        VStack(spacing: 8) { notices }
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 8)
+                    }
                     if empty { emptyHome } else { list(home) }
                 }
                 // The keyboard lifts the composer, not the list.
@@ -43,8 +50,7 @@ struct HomeView: View {
                 }
                 HomeBar(composing: $composing, expanded: $expanded, opening: $opening)
             }
-            // The keyboard lifts the composer; while you search, New
-            // project stays under it.
+            // The keyboard lifts the composer; while you search, it lifts nothing.
             .ignoresSafeArea(.keyboard, edges: expanded || composing ? [] : .bottom)
             .tabBarRoom()
             .animation(Motion.fade, value: empty)
@@ -110,57 +116,29 @@ struct HomeView: View {
 
     // ---- the top bar -------------------------------------------------------------
 
-    /// The menu and search, 52 pt under the status bar; while searching,
-    /// the search field and Cancel.
+    /// The Mac in the middle, search and compose at the right, 52 pt
+    /// under the status bar; while searching, the search field and Cancel.
     private var topBar: some View {
         HStack(spacing: 4) {
             if searching {
                 searchField.transition(.opacity)
             } else {
-                menu
-                Spacer(minLength: 0)
-                Button(action: openSearch) { icon(PathIcon.search) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(t("Search"))
+                Color.clear.frame(maxWidth: .infinity)
+                HostPill(onTap: onHost)
+                HStack(spacing: 2) {
+                    Button(action: openSearch) { icon(PathIcon.search) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(t("Search"))
+                    Button { opening = .newProject } label: { icon(PathIcon.compose) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(t("New project"))
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .padding(.horizontal, 12)
         .frame(height: 52)
         .animation(Motion.fade, value: searching)
-    }
-
-    /// What home has no other place for: the Mac and its connection, the
-    /// usage of its agents, and the composer.
-    private var menu: some View {
-        Menu {
-            Section {
-                Button(t("Compose"), systemImage: "square.and.pencil") { opening = .compose }
-                if let usage { Text(verbatim: usage) }
-            } header: {
-                Text(verbatim: host)
-            }
-        } label: {
-            icon(PathIcon.menu)
-        }
-        .accessibilityLabel(t("Menu"))
-    }
-
-    /// "studio-mac · connected".
-    private var host: String {
-        let name = model.board.host.isEmpty ? (model.pairing?.macName ?? "Mac") : model.board.host
-        let status: String
-        switch model.connection {
-        case .live: status = t("connected")
-        case .connecting: status = t("connecting")
-        case .offline: status = t("offline")
-        }
-        return "\(name) · \(status)"
-    }
-
-    /// "Usage 62%, resets 14:20".
-    private var usage: String? {
-        guard let w = model.board.usage.headline, let used = w.used else { return nil }
-        return t("Usage {n}%", ["n": Int(used)]) + (w.resetsAt.map { t(", resets {time}", ["time": Theme.clock($0)]) } ?? "")
     }
 
     private func icon(_ d: String) -> some View {
@@ -227,15 +205,14 @@ struct HomeView: View {
 
     private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// The projects as shown: a pinned one with its updates, the rest as
-    /// rows alone. While searching, a project whose name matches keeps
-    /// them; otherwise it shows only the updates that match, and a project
-    /// with none is left out.
-    private func entries(_ list: [HomeProject], updates: Bool) -> [Entry] {
-        guard !query.isEmpty else { return list.map { Entry(project: $0, updates: updates ? $0.updates : []) } }
+    /// The projects as shown, each with its updates. While searching, a
+    /// project whose name matches keeps them all; otherwise it shows only
+    /// the updates that match, and a project with none is left out.
+    private func entries(_ list: [HomeProject]) -> [Entry] {
+        guard !query.isEmpty else { return list.map { Entry(project: $0, updates: $0.updates) } }
         return list.compactMap { p in
             if WorkspaceStory.title(p.n, model.board).localizedCaseInsensitiveContains(query) {
-                return Entry(project: p, updates: updates ? p.updates : [])
+                return Entry(project: p, updates: p.updates)
             }
             let hits = p.updates.filter(matches)
             return hits.isEmpty ? nil : Entry(project: p, updates: hits)
@@ -247,8 +224,8 @@ struct HomeView: View {
     }
 
     private func list(_ home: HomeProjects) -> some View {
-        let pinned = entries(home.pinned, updates: true)
-        let all = entries(home.all, updates: false)
+        let pinned = entries(home.pinned)
+        let all = entries(home.all)
         // The order the rows blur in when the launch splash opens, top down.
         let first = 2 + cardCount
         return ScrollViewReader { proxy in
@@ -284,11 +261,13 @@ struct HomeView: View {
                     }
                 }
                 .padding(.horizontal, 20)
-                .padding(.bottom, HomeBar.clearance)
+                .padding(.bottom, 40)
                 .animation(reduceMotion ? nil : Motion.settle, value: model.board.proposals.map(\.id))
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
+            // The list runs on under the tab bar, behind the fade.
+            .ignoresSafeArea(.container, edges: .bottom)
             .onChange(of: toTop) {
                 withAnimation(reduceMotion ? Motion.fade : Motion.settle) { proxy.scrollTo(Self.top, anchor: .top) }
             }
@@ -315,22 +294,19 @@ struct HomeView: View {
 
     // ---- what comes before the projects --------------------------------------------
 
-    private var cardCount: Int {
-        let notices = (offlineReason == nil ? 0 : 1) + (model.versionMismatch == nil ? 0 : 1)
-        return notices + (model.briefing == nil ? 0 : 1) + model.board.proposals.count
-    }
+    private var cardCount: Int { (model.briefing == nil ? 0 : 1) + model.board.proposals.count }
+
+    private var hasNotices: Bool { offlineReason != nil || model.versionMismatch != nil }
 
     private var offlineReason: String? {
         if case .offline(let why?) = model.connection { return why }
         return nil
     }
 
-    /// Why the Mac is out of reach, a version that doesn't fit, what
-    /// happened while you were away and new mates waiting for you.
+    /// What happened while you were away and new mates waiting for you.
     private var cards: some View {
         let manyProjects = model.board.workspaceGroups.filter { !$0.mates.isEmpty }.count > 1
         return VStack(alignment: .leading, spacing: 12) {
-            notices
             if let b = model.briefing {
                 BriefingCard(briefing: b, onOpen: { model.path.append(.mate($0.id)) }, onDismiss: {
                     withAnimation(Motion.settle) { model.dismissBriefing() }
@@ -346,7 +322,8 @@ struct HomeView: View {
         .launchArrival(1)
     }
 
-    /// Why the Mac is out of reach, and a version that doesn't fit.
+    /// Why the Mac is out of reach, and a version that doesn't fit: under
+    /// the top bar.
     @ViewBuilder private var notices: some View {
         if let why = offlineReason {
             notice(why, color: Theme.errorText, ground: Theme.error.opacity(0.1))
@@ -372,9 +349,6 @@ struct HomeView: View {
 
     private var emptyHome: some View {
         VStack(spacing: 12) {
-            if offlineReason != nil || model.versionMismatch != nil {
-                notices.padding(.horizontal, 20)
-            }
             if model.connection == .connecting && model.board.host.isEmpty {
                 Connecting(name: model.pairing?.macName ?? "Mac")
             } else {
@@ -384,11 +358,13 @@ struct HomeView: View {
         .launchArrival(1)
     }
 
-    /// The list fades out under New project.
+    /// The list fades out under the tab bar.
     private var fade: some View {
         LinearGradient(stops: [.init(color: Theme.bg.opacity(0), location: 0), .init(color: Theme.bg, location: 0.4)],
                        startPoint: .top, endPoint: .bottom)
-            .frame(height: HomeBar.dock + 36)
+            .frame(height: 130)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .ignoresSafeArea(edges: .bottom)
             .allowsHitTesting(false)
     }
 }
@@ -408,6 +384,50 @@ struct SectionLabel: View {
         .padding(.horizontal, 4)
         .padding(.top, 8)
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The Mac you're paired with, on a capsule: a dot green when connected,
+/// amber connecting, red offline. Tapping it opens Settings.
+struct HostPill: View {
+    @EnvironmentObject var model: AppModel
+    var onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 7) {
+                Circle().fill(dot).frame(width: 7, height: 7)
+                Text(verbatim: model.board.host.isEmpty ? (model.pairing?.macName ?? "Mac") : model.board.host)
+                    .font(.step(.chip))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(Theme.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.edge))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityLabel(t("Settings, {status}", ["status": status]))
+    }
+
+    private var dot: Color {
+        switch model.connection {
+        case .live: return Theme.ok
+        case .connecting: return Theme.ask
+        case .offline: return Theme.error
+        }
+    }
+
+    private var status: String {
+        switch model.connection {
+        case .live: return t("connected")
+        case .connecting: return t("connecting")
+        case .offline: return t("offline")
+        }
     }
 }
 

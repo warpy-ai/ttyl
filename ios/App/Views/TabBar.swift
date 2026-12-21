@@ -41,7 +41,7 @@ struct AppTabs: View {
     var body: some View {
         let shown = !keyboard && model.story == nil
         ZStack {
-            HomeView(toTop: toTop)
+            HomeView(toTop: toTop, onHost: { pick(.settings) })
                 .opacity(tab == .settings || swapping ? 0 : 1)
                 .allowsHitTesting(tab != .settings)
             if tab == .settings {

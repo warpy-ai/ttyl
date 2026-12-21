@@ -28,10 +28,22 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(home.all.map(\.n), [2, 4])
     }
 
-    func testAProjectsUpdatesAreItsMatesNewestFirstWithoutTheRetiredLead() {
+    func testAProjectsUpdatesAreItsMatesNewestFirstTheRetiredLeadAsTheCaptain() {
         let ttyl = board.home(pins: []).all.first { $0.n == 1 }!
-        XCTAssertEqual(ttyl.updates.map(\.id), ["review", "eng", "qa"])
-        XCTAssertEqual(ttyl.latest, 70)
+        XCTAssertEqual(ttyl.updates.map(\.id), ["lead", "review", "eng", "qa"])
+        XCTAssertEqual(ttyl.latest, 90)
+    }
+
+    // ttyld retires a crew project's first mate into its Captain; with no
+    // other mate, the project still has that update and its time.
+    func testACrewProjectWithOnlyItsLeadKeepsItsUpdate() {
+        var b = Board()
+        b.workspaces = [7: Workspace(n: 7, name: "2u", crew: true, retiredLead: "ops")]
+        b.mates["ops"] = mate("ops", 1, .error, .needsYou, since: 40, ws: 7)
+        let p = b.home(pins: []).all.first { $0.n == 7 }!
+        XCTAssertEqual(p.updates.map(\.id), ["ops"])
+        XCTAssertEqual(p.latest, 40)
+        XCTAssertEqual(p.signal, .waiting)
     }
 
     func testWorkingWinsTheSignalThenWaiting() {
@@ -40,6 +52,29 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(all.first { $0.n == 2 }?.signal, .waiting)
         XCTAssertNil(all.first { $0.n == 3 }?.signal)
         XCTAssertNil(all.first { $0.n == 4 }?.latest)
+    }
+
+    // A paired phone with no pins yet, fed by ttyld's own stream frames:
+    // every project still carries its mates' updates, Claude's, Codex's and
+    // an ACP agent's alike, so Home shows them under each row.
+    func testAFreshPhonesProjectsCarryTheirUpdatesFromTheStream() throws {
+        let frames = [
+            #"{"type":"workspace","workspace":{"n":1,"name":"ttyl"}}"#,
+            #"{"type":"workspace","workspace":{"n":2,"name":"2u"}}"#,
+            #"""
+            {"type":"snapshot","approvals":[],"mates":[
+              {"id":"m1","number":1,"name":"eng","workspace":1,"slot":0,"status":"running","attention":"working","status_since":300,"status_note":"Opening PR #962"},
+              {"id":"m2","number":2,"name":"review","workspace":1,"slot":1,"status":"ask","attention":"needs_you","status_since":200,"status_note":"merge #958 or wait for CI?","agent_type":"codex"},
+              {"id":"m3","number":3,"name":"ops","workspace":2,"slot":2,"status":"error","attention":"needs_you","status_since":100,"status_note":"the staging token expired","agent_type":"acp"}]}
+            """#,
+        ]
+        var b = Board()
+        for f in frames { b.apply(try Wire.decoder().decode(StreamFrame.self, from: Data(f.utf8))) }
+        let home = b.home(pins: Pins.parse(""))
+        XCTAssertTrue(home.pinned.isEmpty)
+        XCTAssertEqual(home.all.map(\.n), [1, 2])
+        XCTAssertEqual(home.all.map { $0.updates.map(\.id) }, [["m1", "m2"], ["m3"]])
+        XCTAssertEqual(home.all.map(\.signal), [.working, .waiting])
     }
 
     func testPinsToggle() {
