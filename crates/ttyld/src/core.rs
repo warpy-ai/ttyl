@@ -350,6 +350,7 @@ pub struct Core {
     artifact_drafts: Mutex<HashMap<(String, String), artifact_drafts::Draft>>,
     /// Git snapshots at each turn's start and end (core/turn_changes.rs, #840).
     turn_changes: turn_changes::Shared,
+    captain_coding_start: Mutex<HashMap<u32, Arc<Mutex<()>>>>,
     /// The coding agents and their models (agents.rs).
     agents: Arc<crate::agents::Catalog>,
     /// Free places for quick calls (core/quick.rs).
@@ -497,6 +498,7 @@ impl Core {
             [now],
         )?;
         consolidate::end_at_start(&db, &cfg.memory_dir, now)?;
+        captain_coding::interrupt_at_start(&db, now)?;
         let (events, _) = broadcast::channel(1024);
         let browsers = crate::browser::Browsers::new(&cfg.data_dir);
         let core = Arc::new(Core {
@@ -539,6 +541,7 @@ impl Core {
             artifact_files: Mutex::new(HashMap::new()),
             artifact_drafts: Mutex::new(HashMap::new()),
             turn_changes: Default::default(),
+            captain_coding_start: Default::default(),
             agents,
             quick_slots: tokio::sync::Semaphore::new(quick::SLOTS),
             lanes: Mutex::new(HashMap::new()),
@@ -1039,7 +1042,7 @@ impl Core {
     // ---- mate lifecycle -----------------------------------------------
 
     pub fn create(&self, req: CreateMate) -> Result<MateView> {
-        self.create_with(req, None)
+        self.create_with(req, None, None)
     }
 
     /// Starts a mate, or with `helper` a helper of another mate
@@ -1050,6 +1053,7 @@ impl Core {
         &self,
         req: CreateMate,
         helper: Option<helpers::HelperSpec>,
+        captain_repos: Option<&[PathBuf]>,
     ) -> Result<MateView> {
         let profile = match req.profile {
             Some(p) => p,
@@ -1095,10 +1099,14 @@ impl Core {
                 Some(h) => h.slot,
                 None => (0..).find(|s| !used_slots.contains(s)).unwrap(),
             };
-            let permission_mode = helper.as_ref().map_or_else(
-                || start_mode(defaults.permission_mode, model.as_deref()),
-                |h| h.permission_mode,
-            );
+            let permission_mode = if captain_repos.is_some() {
+                PermissionMode::Ask
+            } else {
+                helper.as_ref().map_or_else(
+                    || start_mode(defaults.permission_mode, model.as_deref()),
+                    |h| h.permission_mode,
+                )
+            };
             let rec = Record {
                 id: new_id("c"),
                 number,
@@ -1165,6 +1173,9 @@ impl Core {
                     session
                 ],
             )?;
+            if let Some(repos) = captain_repos {
+                captain_coding::bind(&inner.db, &rec, &session, repos)?;
+            }
             self.publish_session(&inner, &rec.id)?;
             Self::audit(&inner, "mate_start", Some(&rec.id), &rec.profile);
             let mut live = Live::new(rec.clone(), now);
@@ -1296,7 +1307,9 @@ impl Core {
         // In the owner's directories, or in a worktree each
         // (core/workspaces.rs `layout`); an imported session in its own
         // folder (core/backlog.rs, 5.4).
-        let mut layout = ws.layout(factory::profile_repos(&profile_dir), &workspace);
+        let captain = captain_coding::layout(&inner.db, &rec.id, n, session, &workspace)?;
+        let mut layout =
+            captain.unwrap_or_else(|| ws.layout(factory::profile_repos(&profile_dir), &workspace));
         let imported = match session {
             Some(s) => backlog::imported(&inner.db, s)?,
             None => None,
@@ -1364,6 +1377,9 @@ impl Core {
     /// with the core locked: git can take a moment.
     fn start_session(&self, spec: &LaunchSpec) -> anyhow::Result<()> {
         factory::ensure_worktrees(spec);
+        if captain_coding::is_coder(&self.lock().db, &spec.mate_id) {
+            captain_coding::check_worktrees(&spec.workspace, &spec.repos)?;
+        }
         // A worktree git couldn't make: start in the mate's own folder.
         let fallback;
         let spec = if spec.cwd.is_dir() {
@@ -1470,8 +1486,13 @@ impl Core {
 
     fn mark_dead(&self, id: &str, why: String) {
         let mut inner = self.lock();
+        if let Err(e) = captain_coding::interrupt_mate(&inner.db, id, now_ms()) {
+            tracing::warn!("could not interrupt Captain coding turn: {e}");
+        }
         if let Some(l) = inner.live.get_mut(id) {
             l.session_dead = Some(why.clone());
+            l.starting = false;
+            self.started.notify_all();
             Self::audit(&inner, "session_error", Some(id), &why);
             self.refresh(&mut inner, id, false);
         }
@@ -1482,6 +1503,18 @@ impl Core {
         open_live(&inner, id)?;
         // Checked before anything is written.
         let settings = steer::Settings::of_patch(&req)?;
+        if captain_coding::is_coder(&inner.db, id)
+            && (req.workspace.is_some()
+                || req.global.is_some()
+                || req.role.is_some()
+                || req.profile.is_some()
+                || req.pinned.is_some()
+                || settings.model.is_some())
+        {
+            return Err(CoreError::Conflict(
+                "Captain coding is bound to this workspace and its model picker".into(),
+            ));
+        }
         if let Some(raw) = req.name {
             let name = if raw.trim().is_empty() {
                 None
@@ -1675,6 +1708,7 @@ impl Core {
     fn begin_archive(&self, inner: &mut Inner, id: &str) -> Result<()> {
         open_live(inner, id)?;
         let now = now_ms();
+        captain_coding::interrupt_mate(&inner.db, id, now)?;
         inner.db.execute(
             "UPDATE mates SET closed_at = ?2 WHERE id = ?1",
             params![id, now],
@@ -2271,6 +2305,11 @@ impl Core {
         hold_until: Option<i64>,
         now: i64,
     ) -> Result<MessageView> {
+        if captain_coding::is_coder(&inner.db, id) && !matches!(&about, Some(About::Captain(..))) {
+            return Err(CoreError::Conflict(
+                "send coding work from the Captain panel".into(),
+            ));
+        }
         let mut msg = insert_message(inner, id, Role::User, kind, text, group, recipients, None)?;
         if let Some(l) = inner.live.get_mut(id) {
             l.timing.asked();
@@ -2324,6 +2363,10 @@ impl Core {
             msg.attachments = attachments.to_vec();
         }
         match about {
+            Some(About::Captain(n, prompt, baseline)) => {
+                captain_coding::record(&inner.db, n, id, &msg.id, &prompt, attachments, now)?;
+                self.seed_captain_snapshot(id, &msg.id, baseline);
+            }
             Some(About::Routine(r)) => {
                 inner.db.execute(
                     "UPDATE messages SET routine_id = ?2 WHERE id = ?1",
@@ -2404,7 +2447,11 @@ impl Core {
         };
         if req.targets.all {
             // `@all` is the mates, not their helpers.
-            let mut all: Vec<&Live> = open().filter(|l| l.rec.parent.is_none()).collect();
+            let mut all: Vec<&Live> = open()
+                .filter(|l| {
+                    l.rec.parent.is_none() && !captain_coding::is_coder(&inner.db, &l.rec.id)
+                })
+                .collect();
             all.sort_by_key(|l| l.rec.number);
             for l in all {
                 push(&l.rec.id);
@@ -2854,6 +2901,9 @@ impl Core {
         let had_busy = l.busy.take().is_some();
         self.end_turn(l, mate_id, now_ms());
         self.subagents_lost(&mut inner, mate_id);
+        if let Err(e) = captain_coding::interrupt_mate(&inner.db, mate_id, now_ms()) {
+            tracing::warn!("could not interrupt Captain coding turn: {e}");
+        }
         // Undelivered-but-sent messages go out again on reconnect; a
         // wrap-up's prompt doesn't, since the wrap-up ends here.
         let _ = inner.db.execute(
@@ -3279,28 +3329,40 @@ impl Core {
                 l.last_activity_at = now;
                 l.nudged_at = None;
             }
-            if !matches!(
-                frame,
-                ChannelFrame::PermissionRequest { .. }
-                    | ChannelFrame::Search { .. }
-                    | ChannelFrame::Subagent { .. }
-                    | ChannelFrame::Activity { .. }
-                    | ChannelFrame::Queue { .. }
-                    | ChannelFrame::Commands { .. }
-                    | ChannelFrame::RateLimit { .. }
-                    | ChannelFrame::TurnUsage { .. }
-                    | ChannelFrame::NativeId { .. }
-                    | ChannelFrame::ModeApplied { .. }
-                    | ChannelFrame::ModelApplied { .. }
-                    | ChannelFrame::Background { .. }
-                    | ChannelFrame::BackgroundDone { .. }
-            ) {
+            let stale_coding_reply = match &frame {
+                ChannelFrame::Reply { msg_id, .. }
+                    if captain_coding::is_coder(&inner.db, mate_id) =>
+                {
+                    !msg_id.as_deref().is_some_and(|id| {
+                        captain_coding::reply_is_current(&inner.db, mate_id, id).unwrap_or(false)
+                    })
+                }
+                _ => false,
+            };
+            if !stale_coding_reply
+                && !matches!(
+                    frame,
+                    ChannelFrame::PermissionRequest { .. }
+                        | ChannelFrame::Search { .. }
+                        | ChannelFrame::Subagent { .. }
+                        | ChannelFrame::Activity { .. }
+                        | ChannelFrame::Queue { .. }
+                        | ChannelFrame::Commands { .. }
+                        | ChannelFrame::RateLimit { .. }
+                        | ChannelFrame::TurnUsage { .. }
+                        | ChannelFrame::NativeId { .. }
+                        | ChannelFrame::ModeApplied { .. }
+                        | ChannelFrame::ModelApplied { .. }
+                        | ChannelFrame::Background { .. }
+                        | ChannelFrame::BackgroundDone { .. }
+                )
+            {
                 // The session moved on, so any prompt it raised was answered
                 // in the terminal. (A search note can arrive while the
                 // search itself waits for approval.)
                 self.resolve_in_terminal(&mut inner, mate_id);
             }
-            let flush_router = matches!(
+            let mut flush_router = matches!(
                 &frame,
                 ChannelFrame::TurnUsage {
                     cost_usd: Some(_),
@@ -3377,10 +3439,13 @@ impl Core {
                     msg_id,
                     options,
                     speak,
-                } => (
-                    req,
-                    self.on_reply(&mut inner, mate_id, text, msg_id, options, speak),
-                ),
+                } => {
+                    flush_router |= captain_coding::is_coder(&inner.db, mate_id);
+                    (
+                        req,
+                        self.on_reply(&mut inner, mate_id, text, msg_id, options, speak),
+                    )
+                }
                 ChannelFrame::Notify { req, title, body } => {
                     (req, self.on_notify(&mut inner, mate_id, title, body, now))
                 }
@@ -3629,6 +3694,15 @@ impl Core {
         dropped: Vec<String>,
     ) -> Result<(), String> {
         for id in &dropped {
+            captain_coding::finish(
+                &inner.db,
+                mate_id,
+                id,
+                "interrupted",
+                "The worker dropped this coding turn.",
+                now_ms(),
+            )
+            .map_err(|e| e.to_string())?;
             let n = inner
                 .db
                 .execute(
@@ -3661,6 +3735,7 @@ impl Core {
         };
         // A stopped wrap-up is over.
         self.settle_wrap_up(id, now_ms());
+        self.flush_router_chat();
         Ok(view)
     }
 
@@ -3698,6 +3773,7 @@ impl Core {
         // The worker denies any prompt the turn had open; clear its cards.
         self.resolve_in_terminal(inner, id);
         for m in &current {
+            captain_coding::finish(&inner.db, id, m, "canceled", "Coding stopped.", now)?;
             inner.db.execute(
                 "UPDATE messages SET answered_at = ?2 WHERE id = ?1",
                 params![m, now],
@@ -3902,6 +3978,16 @@ impl Core {
             return Err("reply text is empty".into());
         }
         let now = now_ms();
+        if captain_coding::is_coder(&inner.db, mate_id) {
+            let Some(turn) = msg_id.as_deref() else {
+                return Err("include the coding turn’s message id when replying".into());
+            };
+            if !captain_coding::reply_is_current(&inner.db, mate_id, turn)
+                .map_err(|e| e.to_string())?
+            {
+                return Ok(());
+            }
+        }
         let answered =
             mark_answered(inner, mate_id, msg_id.as_deref(), now).map_err(|e| e.to_string())?;
         self.turn_replied(inner, mate_id, answered.as_deref(), now);
@@ -3975,6 +4061,10 @@ impl Core {
             speak,
             ..msg
         };
+        if let Some(turn) = answered.as_deref() {
+            captain_coding::finish(&inner.db, mate_id, turn, "done", &text, now)
+                .map_err(|e| e.to_string())?;
+        }
         let text_out = msg.text.clone();
         if !closing {
             self.emit(StreamEvent::Message { message: msg });
@@ -4325,6 +4415,9 @@ impl Core {
             if let Some(l) = inner.live.get_mut(id) {
                 l.session_dead = Some(SESSION_ENDED.into());
             }
+            if let Err(e) = captain_coding::interrupt_mate(&inner.db, id, now) {
+                tracing::warn!("could not interrupt Captain coding turn: {e}");
+            }
             Self::audit(&inner, "session_error", Some(id), &how);
         }
         let mut recover = Vec::new();
@@ -4551,6 +4644,7 @@ fn pick_number(inner: &Inner, now: i64) -> Result<u32> {
 
 /// What an owner message is about, besides its text.
 enum About {
+    Captain(u32, String, Vec<(PathBuf, String)>),
     /// The routine that sent it.
     Routine(String),
     /// The artifact, at the version it is about.
@@ -4722,6 +4816,9 @@ impl Core {
             rows.collect::<rusqlite::Result<_>>()?
         };
         // They start its next turn: the Captain steers it first.
+        if !pending.is_empty() && !captain_coding::check_pending(inner, mate_id)? {
+            return Ok(());
+        }
         let starts = !pending.is_empty() && !sessions::mid_turn(inner, l);
         if starts && self.steer_at_turn(inner, mate_id) {
             return Ok(());
@@ -5434,6 +5531,7 @@ mod budget;
 mod builds;
 mod call;
 mod cap;
+mod captain_coding;
 mod cleanup;
 mod compact;
 mod consolidate;

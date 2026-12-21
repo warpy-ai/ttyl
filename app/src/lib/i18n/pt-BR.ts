@@ -63,6 +63,12 @@ const ptBR: Record<string, string> = {
   // views/Artifacts.tsx
   'Doc': 'Documento',
   'Code': 'Código',
+  'Code directly': 'Programar',
+  'Ask the Captain to code in this workspace': 'Peça ao Capitão para programar neste espaço',
+  'Describe what the Captain should code': 'Descreva o que o Capitão deve programar',
+  'The Captain is coding…': 'O Capitão está programando…',
+  'Open coding session': 'Abrir sessão de programação',
+  'Ask the Captain for an update, to delegate work, or select Code directly for direct work.': 'Peça uma atualização ao Capitão, delegue uma tarefa ou selecione Programar para passar a tarefa a ele.',
   'Table': 'Tabela',
   'Image': 'Imagem',
   'Page': 'Página',
@@ -2400,7 +2406,6 @@ const ptBR: Record<string, string> = {
   '{n} steps ·': '{n} passos ·',
   '1 file': '1 arquivo',
   // The router chat (components/RouterChat.tsx).
-  'Ask the Captain for work, or where something is. It queues work for the crew and never touches the code itself.': 'Peça trabalho ao Capitão, ou pergunte onde algo está. Ele põe o trabalho na fila do crew e nunca mexe no código.',
   'The Captain is thinking…': 'O Capitão está pensando…',
   // components/TalkIcon.tsx
   'Delegated': 'Delegado',

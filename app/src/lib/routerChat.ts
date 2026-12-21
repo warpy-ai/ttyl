@@ -12,7 +12,7 @@ import { HISTORY_MAX } from './history.ts'
 import type { Attachment, ArtifactView, MergeView } from './types.ts'
 
 export type RouterChatTask = { id: string; run: string; stage: string; task: string }
-export type RouterMessageKind = 'text' | 'task' | 'handoff' | 'status' | 'answer' | 'ask' | 'bounce' | 'recall' | 'bounds' | 'steer'
+export type RouterMessageKind = 'text' | 'task' | 'handoff' | 'status' | 'answer' | 'ask' | 'bounce' | 'recall' | 'bounds' | 'steer' | 'coding'
 /** A task's state: the run's, as ttyld reads it from the crew tasks. */
 export type RouterTaskState = 'ready' | 'running' | 'blocked' | 'done' | 'failed' | 'canceled'
 /** An attachment on an owner line: `path` is the contract; ttyld adds the rest when it knows it. */
@@ -48,6 +48,7 @@ export type RouterChatLine = {
   tasks: RouterChatTask[]
   created_at: number
   kind?: RouterMessageKind
+  coding_turn?: string
   /** The run a `task`, `handoff` or `status` line is about. */
   run?: string
   /** `run` as a person reads it (`#613`, `LIN-73`, a slug); ttyld sets it, older builds leave it out. */
@@ -100,6 +101,8 @@ export type RouterWait = { run: string; run_tag?: string; task_id: string; stage
 export type RouterChat = { workspace: number; messages: RouterChatLine[] }
 
 const path = (workspace: number) => `/v1/workspaces/${workspace}/router/chat`
+const codingPath = (workspace: number) => `/v1/workspaces/${workspace}/router/coding`
+export const codingTurnPath = (workspace: number, turn: string) => `${codingPath(workspace)}/${encodeURIComponent(turn)}`
 
 /** The line the owner just sent, shown until the router's answer replaces the chat. */
 export const pendingLine = (text: string, at = Date.now(), attachments: RouterChatAttachment[] = []): RouterChatLine => ({ id: `pending:${at}`, role: 'owner', text, tasks: [], created_at: at, ...(attachments.length ? { attachments } : {}) })
@@ -237,7 +240,7 @@ export function useRouterChat(bridge: Shell, workspace: number) {
 
   /** Says `text` with `attachments` (by path); resolves true once the router answered, false if the call failed. */
   const say = useCallback(
-    async (text: string, attachments: { path: string }[] = [], artifacts: CaptainArtifact[] = []): Promise<boolean> => {
+    async (text: string, attachments: { path: string }[] = [], artifacts: CaptainArtifact[] = [], coding = false): Promise<boolean> => {
       const said = text.trim()
       if (!said && !attachments.length && !artifacts.length) return false
       const n = workspace
@@ -250,14 +253,21 @@ export function useRouterChat(bridge: Shell, workspace: number) {
       // Only this call's own line is cleared: a later call's stays.
       const clear = () => setPending((p) => (p?.id === mine.id ? null : p))
       try {
-        const c = await bridge.api<RouterChat>('POST', path(n), {
+        const c = await bridge.api<RouterChat>('POST', coding ? codingPath(n) : path(n), {
           text: said,
           ...(attachments.length ? { attachments: attachments.map((a) => ({ path: a.path })) } : {}),
           ...(artifacts.length ? { artifacts: artifacts.map(({ id, version }) => ({ id, version })) } : {}),
         })
         if (ws.current !== n) return true
         answered.current = true
-        setLines(c.messages ?? [])
+        setLines((current) => {
+          const loaded = c.messages ?? []
+          // A Quick or coding submission can race a completion on the stream.
+          return loaded.map((line) => {
+            if (!line.coding_turn || line.state !== 'running') return line
+            return current?.find((item) => item.id === line.id && item.state !== 'running') ?? line
+          })
+        })
         return true
       } catch (e) {
         if (ws.current === n) setError(String((e as Error).message ?? e))

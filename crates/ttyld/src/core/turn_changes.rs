@@ -29,6 +29,7 @@ const KEPT_TURNS: usize = 8;
 /// Where one turn began and ended: a tree per git folder.
 #[derive(Clone, Default)]
 pub(super) struct Snaps {
+    captain: bool,
     pub(super) start: Vec<(PathBuf, String)>,
     pub(super) end: Option<Vec<(PathBuf, String)>>,
 }
@@ -294,6 +295,29 @@ fn pairs(start: &[(PathBuf, String)], end: &[(PathBuf, String)]) -> Vec<(PathBuf
         .collect()
 }
 
+fn changes_between(
+    workspace: &Path,
+    turn: &str,
+    start: &[(PathBuf, String)],
+    end: &[(PathBuf, String)],
+) -> TurnChanges {
+    let mut out = TurnChanges {
+        turn: turn.to_owned(),
+        ..TurnChanges::default()
+    };
+    let mut budget = MAX_PATCHES;
+    for (root, a, b) in pairs(start, end) {
+        let (files, more) = diff(workspace, &root, &a, &b, &mut budget);
+        out.more += more;
+        out.files.extend(files);
+    }
+    for f in &out.files {
+        out.additions += f.additions;
+        out.deletions += f.deletions;
+    }
+    out
+}
+
 impl Core {
     pub(super) fn workspace_of_live(&self, l: &Live) -> PathBuf {
         self.cfg
@@ -307,6 +331,64 @@ impl Core {
         Some(self.workspace_of_live(inner.live.get(mate_id)?))
     }
 
+    /// Capture the baseline before giving the prompt to the worker. Wait
+    /// behind the previous end snapshot so its diff cannot include new work.
+    pub(super) fn captain_baseline(
+        &self,
+        mate: &str,
+        roots: Vec<PathBuf>,
+    ) -> Result<Vec<(PathBuf, String)>> {
+        let (send, receive) = std::sync::mpsc::channel();
+        let count = roots.len();
+        enqueue(
+            &self.turn_changes,
+            mate,
+            Box::new(move || {
+                let _ = send.send(snapshot(&roots));
+            }),
+        );
+        let trees = receive.recv().map_err(|e| CoreError::Internal(e.into()))?;
+        if trees.len() != count {
+            return Err(CoreError::Conflict(
+                "could not capture the Captain’s worktree before coding".into(),
+            ));
+        }
+        Ok(trees)
+    }
+
+    pub(super) fn seed_captain_snapshot(
+        &self,
+        mate: &str,
+        turn: &str,
+        start: Vec<(PathBuf, String)>,
+    ) {
+        let mut store = self.turn_changes.lock().unwrap_or_else(|e| e.into_inner());
+        let list = store.turns.entry(mate.to_owned()).or_default();
+        list.push((
+            turn.to_owned(),
+            Snaps {
+                captain: true,
+                start,
+                end: None,
+            },
+        ));
+        let over = list.len().saturating_sub(KEPT_TURNS);
+        list.drain(..over);
+    }
+
+    fn captain_changes_dir(&self, mate: &str) -> PathBuf {
+        self.cfg
+            .data_dir
+            .join("mates")
+            .join(mate)
+            .join("coding-changes")
+    }
+
+    pub(super) fn saved_captain_changes(&self, mate: &str, turn: &str) -> Option<TurnChanges> {
+        let path = self.captain_changes_dir(mate).join(turn);
+        serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+    }
+
     /// A turn began: snapshot the mate's folders as they are. Takes the
     /// lock-held state's facts and leaves at once; git runs on a thread.
     pub(super) fn snapshot_turn_start(&self, l: &Live, mate_id: &str, turn: &str) {
@@ -316,6 +398,9 @@ impl Core {
         {
             let mut s = store.lock().unwrap_or_else(|e| e.into_inner());
             let list = s.turns.entry(mate.clone()).or_default();
+            if list.iter().any(|(id, snaps)| *id == turn && snaps.captain) {
+                return;
+            }
             list.push((turn.clone(), Snaps::default()));
             let over = list.len().saturating_sub(KEPT_TURNS);
             list.drain(..over);
@@ -345,13 +430,21 @@ impl Core {
         let store = self.turn_changes.clone();
         let events = self.events.clone();
         let (mate, turn) = (mate_id.to_owned(), turn.to_owned());
+        let saved = self
+            .snaps_of(&mate, &turn)
+            .filter(|s| s.captain)
+            .map(|snaps| (self.captain_changes_dir(&mate), snaps.start));
         let queue = store.clone();
         let who = mate.clone();
         enqueue(
             &queue,
             &who,
             Box::new(move || {
-                let end = snapshot(&roots_of(&workspace));
+                let roots = saved
+                    .as_ref()
+                    .map(|(_, start)| start.iter().map(|(root, _)| root.clone()).collect())
+                    .unwrap_or_else(|| roots_of(&workspace));
+                let end = snapshot(&roots);
                 let start = {
                     let mut s = store.lock().unwrap_or_else(|e| e.into_inner());
                     let Some((_, snaps)) = s
@@ -364,6 +457,15 @@ impl Core {
                     snaps.end = Some(end.clone());
                     snaps.start.clone()
                 };
+                if let Some((dir, _)) = saved {
+                    let mut changes = changes_between(&workspace, &turn, &start, &end);
+                    changes.unknown = roots.len() != end.len();
+                    if let Ok(json) = serde_json::to_string(&changes) {
+                        if let Err(e) = write_private(&dir.join(&turn), &json) {
+                            tracing::warn!("could not save Captain turn changes: {e}");
+                        }
+                    }
+                }
                 let (files, additions, deletions) = totals(&pairs(&start, &end));
                 if files > 0 {
                     let _ = events.send(StreamEvent::TurnChanges {
@@ -410,17 +512,9 @@ impl Core {
                 snapshot(&roots_of(&workspace))
             }
         };
-        let mut budget = MAX_PATCHES;
-        for (root, a, b) in pairs(&snaps.start, &end) {
-            let (files, more) = diff(&workspace, &root, &a, &b, &mut budget);
-            out.more += more;
-            out.files.extend(files);
-        }
-        for f in &out.files {
-            out.additions += f.additions;
-            out.deletions += f.deletions;
-        }
-        Ok(out)
+        let mut changes = changes_between(&workspace, turn, &snaps.start, &end);
+        changes.running = out.running;
+        Ok(changes)
     }
 
     /// Puts one file back as it was when `turn` began: its start's content,

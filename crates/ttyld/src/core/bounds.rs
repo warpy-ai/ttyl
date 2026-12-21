@@ -72,7 +72,7 @@ fn allows(entry: &str, model: Option<&str>) -> bool {
     }
 }
 
-fn allowed(b: &Bounds, model: Option<&str>) -> bool {
+pub(super) fn allowed(b: &Bounds, model: Option<&str>) -> bool {
     b.models.iter().any(|e| allows(e, model))
 }
 

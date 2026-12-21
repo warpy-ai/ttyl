@@ -3788,6 +3788,9 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-details-state.running { color: var(--text); }
 .router-details-state.error, .router-details-state.unreachable { color: var(--ask); }
 .router-head { flex: none; display: flex; align-items: center; gap: 9px; height: 40px; box-sizing: border-box; padding: 0 12px 0 16px; font-size: 13px; }
+.router-code { flex: none; }
+.router-code[aria-pressed='true'] { color: var(--accent); border-color: var(--accent); }
+.router-tools-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .router-head b { color: var(--text); font-weight: 600; }
 .router-tools { display: contents; }
 .router-tools > * { opacity: 0; transition: opacity 120ms ease; }

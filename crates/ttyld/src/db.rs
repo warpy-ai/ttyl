@@ -910,6 +910,19 @@ const MIGRATIONS: &[&str] = &[
         created_at  INTEGER NOT NULL
     )",
     "CREATE INDEX IF NOT EXISTS router_chat_ws ON router_chat(workspace, created_at)",
+    "CREATE TABLE IF NOT EXISTS captain_coders (
+        workspace INTEGER PRIMARY KEY,
+        mate_id   TEXT NOT NULL UNIQUE,
+        session   TEXT NOT NULL,
+        repos     TEXT NOT NULL
+    )",
+    "CREATE TABLE IF NOT EXISTS captain_turns (
+        turn      TEXT PRIMARY KEY,
+        workspace INTEGER NOT NULL,
+        mate_id   TEXT NOT NULL,
+        card      TEXT NOT NULL UNIQUE
+    )",
+    "CREATE INDEX IF NOT EXISTS captain_turns_workspace ON captain_turns(workspace)",
     "ALTER TABLE router_chat ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'",
     "ALTER TABLE router_chat ADD COLUMN run TEXT",
     "ALTER TABLE router_chat ADD COLUMN task_id TEXT",
