@@ -3831,14 +3831,13 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 /* R1, R2: the line starts where the chat's lines do, in their column. */
 .router-panel .inline-composer { padding-inline: var(--router-gutter); }
 .router-panel:is(.only, .expanded) .inline-col { width: min(100%, 698px); }
-/* The rail lives in the lines' own gutter (#1016): it starts 18px inside the lines box and the 56px padding keeps the text clear of it at every width.
+/* The rail lives in the lines' own gutter (#1016): its hit target (dash left 14 + 28 wide) ends 52px into the lines box and the 56px padding keeps the text clear of it at every width.
    Narrow (the rail hides, like a mate box's) the gutter shrinks back to 22px. Keep --router-gutter and the rail's left in step (router-rail.test.ts). */
-.router-panel .turn-rail { left: 18px; }
-.router-panel.only .turn-rail, .router-panel.expanded:not(.with-side) .turn-rail { left: max(18px, calc(50% - 387px)); }
-.router-panel.expanded.with-side .turn-rail { left: max(18px, calc((100% - 380px) / 2 - 387px)); }
-@container box (max-width: 480px) { .router-panel :is(.router-lines, .inline-composer) { --router-gutter: 22px; } .router-panel .turn-rail { display: none; } }
+.router-panel .turn-rail { left: 10px; }
+.router-panel:is(.only, .expanded) .turn-rail { left: max(10px, calc(50% - 395px)); }
+@container box (max-width: 480px) { .router-panel :is(.router-lines, .router-roster, .inline-composer) { --router-gutter: 22px; } .router-panel .turn-rail { display: none; } }
 /* Expanded with the side panel the lines get 380px less than the box: no room for a gutter under 860px, so the rail steps aside. */
-@container box (max-width: 860px) { .router-panel.expanded.with-side :is(.router-lines, .inline-composer) { --router-gutter: 22px; } .router-panel.expanded.with-side .turn-rail { display: none; } }
+@container box (max-width: 860px) { .router-panel.expanded.with-side :is(.router-lines, .router-roster, .inline-composer) { --router-gutter: 22px; } .router-panel.expanded.with-side .turn-rail { display: none; } }
 .router-talking { color: var(--working); font-size: 12px; }
 .router-recall { list-style: none; padding: 0 14px; }
 .router-recall .router-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
@@ -3848,7 +3847,7 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-asking > * { flex: none; }
 .router-asking .router-asking-why { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .router-asking-who { display: inline-flex; align-items: center; gap: 5px; vertical-align: -3px; }
-.router-roster { flex: none; display: flex; flex-direction: column; gap: 12px; padding: 0 22px 12px; }
+.router-roster { flex: none; display: flex; flex-direction: column; gap: 12px; padding: 0 var(--router-gutter) 12px; }
 .router-roster-ask { margin: 0; color: var(--text); font-size: 17px; font-weight: 600; line-height: 1.4; }
 .router-roster ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .router-roster-row { width: 100%; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0; line-height: 22px; border: 0; border-radius: 6px; background: none; color: var(--body); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
