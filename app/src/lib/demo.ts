@@ -2669,10 +2669,13 @@ export function createDemoBridge(): Shell {
         const b = body as { text: string; attachments?: { path: string }[] }
         const t = now()
         const attachments = (b.attachments ?? []).map((a) => ({ path: a.path, name: a.path.split('/').pop() ?? a.path }))
-        routerSaid.push(
+        const said: RouterChatLine[] = [
           { id: id('rcs'), role: 'owner', text: b.text, tasks: [], created_at: t, ...(attachments.length ? { attachments } : {}) },
           { id: id('rcr'), role: 'router', text: attachments.length ? `Got it, with ${attachments.length === 1 ? 'the file' : `${attachments.length} files`}.` : 'Got it.', tasks: [], created_at: t + 1 },
-        )
+        ]
+        routerSaid.push(...said)
+        // ttyld streams each line as `router_chat`; a transcript already mounted relies on it.
+        for (const message of said) events.emit({ type: 'router_chat', workspace: n, message: { ...message } })
       }
       if (method === 'GET' || method === 'POST') return { workspace: n, messages: [...seeded(), ...(n === 1 ? routerSaid : []), ...demoBounds.said(n)].sort((a, b) => a.created_at - b.created_at) } as T
     }
