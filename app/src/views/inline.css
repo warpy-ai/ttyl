@@ -169,3 +169,13 @@
 .slash-menu .row .usage { flex: 0 1 auto; max-width: 45%; }
 .slash-menu .row .dim:last-child { margin-left: auto; }
 .inline-note { font-size: 12px; }
+
+.captain-reference-menu .reference-title { overflow: hidden; text-overflow: ellipsis; }
+.captain-reference-menu .row .dim:last-child { flex-shrink: 0; max-width: 62%; }
+.inline-chip.captain-artifact .inline-chip-open {
+  height: auto; min-height: 36px; max-width: min(320px, 100%); padding: 5px 10px;
+  flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px;
+}
+.inline-chip.captain-artifact:has(.inline-chip-x) .inline-chip-open { padding-right: 28px; }
+.captain-artifact .inline-chip-name { max-width: 100%; }
+.router-text a { color: inherit; text-decoration: underline; overflow-wrap: anywhere; }

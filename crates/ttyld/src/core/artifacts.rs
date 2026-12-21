@@ -693,19 +693,39 @@ fn prune(db: &Connection, id: &str) -> rusqlite::Result<Vec<PathBuf>> {
     Ok(old.into_iter().map(|(_, p)| PathBuf::from(p)).collect())
 }
 
-/// Artifact `id` as an attachment (the Captain chat's, #1004): its latest
-/// version's file, named by its title, an image when it is one.
-pub(crate) fn as_attachment(db: &Connection, id: &str) -> Result<Attachment> {
-    let (title, kind, path, size): (String, String, String, i64) = db
+/// Resolves a Captain reference to an immutable version in its workspace.
+pub(crate) fn as_attachment(
+    db: &Connection,
+    workspace: u32,
+    id: &str,
+    version: Option<u32>,
+) -> Result<Attachment> {
+    let (title, kind, path, size, source, version): (String, String, String, i64, String, u32) = db
         .query_row(
-            "SELECT a.title, a.kind, v.path, v.size FROM artifacts a
-             JOIN artifact_versions v ON v.artifact_id = a.id AND v.n = a.latest
-             WHERE a.id = ?1",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            "SELECT a.title, a.kind, v.path, v.size, a.source_path, v.n FROM artifacts a
+             JOIN artifact_versions v ON v.artifact_id = a.id AND v.n = COALESCE(?3, a.latest)
+             WHERE a.id = ?1 AND a.workspace_id = ?2",
+            params![id, workspace, version],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
         )
         .optional()?
-        .ok_or_else(|| CoreError::BadRequest(format!("no artifact `{id}` to attach")))?;
+        .ok_or_else(|| {
+            CoreError::BadRequest(format!(
+                "no matching version of artifact `{id}` in this workspace"
+            ))
+        })?;
+    let source = Path::new(&source)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned());
     Ok(Attachment {
         name: title,
         path,
@@ -716,6 +736,8 @@ pub(crate) fn as_attachment(db: &Connection, id: &str) -> Result<Attachment> {
         },
         size: size as u64,
         artifact: Some(id.to_owned()),
+        artifact_version: Some(version),
+        artifact_source: source,
     })
 }
 

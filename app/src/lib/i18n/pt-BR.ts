@@ -3,6 +3,15 @@
 // string used in several files is listed once.
 
 const ptBR: Record<string, string> = {
+  // components/CaptainReferences.tsx and views/InlineComposer.tsx
+  'Artifact references': 'Referências de artefatos',
+  'Captain messages can contain up to 4,000 characters': 'Mensagens para o Capitão podem ter até 4.000 caracteres',
+  'Context references': 'Referências de contexto',
+  'Could not load artifacts': 'Não foi possível carregar os artefatos',
+  'Could not open artifact': 'Não foi possível abrir o artefato',
+  'Loading artifacts…': 'Carregando artefatos…',
+  'No matching references': 'Nenhuma referência encontrada',
+
   // views/Manage.tsx
   'General': 'Geral',
   'Workspaces': 'Workspaces',

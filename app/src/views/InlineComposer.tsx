@@ -25,6 +25,8 @@ import { EDIT_EVENT, type EditDetail } from '../lib/queue.ts'
 import { micCancel, micDown, micUp, usePanelVoice } from '../lib/panelVoice.ts'
 import { SEND_WINDOW_MS } from '../lib/voice.ts'
 import { VoiceOrb } from '../components/VoiceOrb.tsx'
+import { CaptainArtifacts, addArtifacts, useCaptainReferences } from '../components/CaptainReferences.tsx'
+import { sentArtifacts, type CaptainArtifact, type RouterChatLine } from '../lib/routerChat.ts'
 import './inline.css'
 
 /** A message from a box to its own mate, as a click on a suggested answer or Retry sends it. */
@@ -51,7 +53,13 @@ export const modelPick = (model: string | null): RouterPick | null => {
  * failed, so the words come back), and its commands are the ones that work
  * without a mate.
  */
-export type Captain = { workspace: number; busy: boolean; say(text: string, attachments: { path: string }[]): Promise<boolean> }
+export type Captain = {
+  workspace: number
+  busy: boolean
+  mates?: MateView[]
+  history?: RouterChatLine[]
+  say(text: string, attachments: { path: string }[], artifacts?: CaptainArtifact[]): Promise<boolean>
+}
 type Aim = { mate: MateView; working: boolean; state?: DaemonState; captain?: never } | { captain: Captain; mate?: never; working?: never; state?: never }
 
 /** The line's id: its mate's, or `router` for the Captain (lib/typing.ts, views/Window.tsx). */
@@ -60,8 +68,25 @@ export const CAPTAIN = 'router'
 /** What a line's own footer works (the Project home's, H1): send, attach, and whether there is anything to send. */
 export type LineFoot = { send(): void; attach(): void; empty: boolean }
 
+type CaptainDraft = { text: string; attached: Pending[]; artifacts: CaptainArtifact[] }
 /** The drafts left in each panel's line, so a remount or a switch of panels keeps text and attachments (as the bar's `switchDraft` does). */
-const drafts = new Map<string, { text: string; attached: Pending[]; notes?: Note[] }>()
+const drafts = new Map<string, Omit<CaptainDraft, 'artifacts'> & { notes?: Note[]; artifacts?: CaptainArtifact[] }>()
+const RECOVER_CAPTAIN_DRAFT = 'ttyl:recover-captain-draft'
+type Recovery = { id: string; failed: CaptainDraft }
+const prepend = (failed: string, current: string) => failed && current ? `${failed}\n${current}` : failed || current
+
+/** A failed send can outlive its line. Save it before notifying any line now showing this workspace. */
+function recoverCaptainDraft(id: string, failed: CaptainDraft) {
+  const current = drafts.get(id)
+  drafts.set(id, {
+    ...current,
+    text: prepend(failed.text, current?.text ?? ''),
+    attached: addAll(failed.attached, current?.attached ?? [], Infinity),
+    artifacts: addArtifacts(failed.artifacts, current?.artifacts ?? []),
+  })
+  window.dispatchEvent(new CustomEvent<Recovery>(RECOVER_CAPTAIN_DRAFT, { detail: { id, failed } }))
+}
+
 /** Leaves text and files in a mate's draft while its line isn't mounted, ahead of what is there; the line shows them when it mounts. */
 export function addToDraft(id: string, text: string, attached: Pending[]) {
   const d = drafts.get(id)
@@ -91,13 +116,26 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
   const [text, setText] = useState(() => drafts.get(id)?.text ?? '')
   const [error, setError] = useState<string | null>(null)
   const field = useRef<HTMLTextAreaElement>(null)
+  const [caret, setCaret] = useState(text.length)
+  const nextCaret = useRef<number | null>(null)
+  const [artifacts, setArtifacts] = useState<CaptainArtifact[]>(() => drafts.get(id)?.artifacts ?? [])
+  const references = useCaptainReferences({
+    bridge, workspace: captain?.workspace, mates: captain?.mates, text, caret,
+    focusAt(next, at) {
+      nextCaret.current = at
+      setText(next)
+      setCaret(at)
+      field.current?.focus()
+    },
+    onArtifact: (a) => setArtifacts((current) => addArtifacts(current, [a])),
+  })
   // Files, pastes and drops (lib/useAttach.tsx).
   const attach = useAttach({ bridge, initial: drafts.get(id)?.attached ?? [], panel: mate ? '.box' : '.router-panel', focused, focus: () => field.current?.focus(), onError: setError })
   const { attached, setAttached } = attach
   // ↑ and ↓ walk your earlier prompts to this mate, newest first; back past
   // the newest is the draft you had (lib/history.ts).
   const [recall, setRecall] = useState<Recall | null>(null)
-  const draft = useRef('')
+  const draft = useRef<{ text: string; artifacts: CaptainArtifact[] }>({ text: '', artifacts: [] })
   // Type-to-focus (#684): the window hands a stray key here with its character (lib/typing.ts).
   const toEnd = useRef(false)
   useEffect(() => {
@@ -139,10 +177,25 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
   }, [aim])
 
   // The draft, text and attachments, stays for this panel while you are elsewhere.
-  useEffect(() => {
-    if (text || attached.length || notes.length) drafts.set(id, { text, attached, notes })
+  useLayoutEffect(() => {
+    if (text || attached.length || notes.length || artifacts.length) drafts.set(id, { text, attached, notes, artifacts })
     else drafts.delete(id)
-  }, [id, text, attached, notes])
+  }, [id, text, attached, notes, artifacts])
+
+  useLayoutEffect(() => {
+    if (aim !== CAPTAIN) return
+    const recover = (event: Event) => {
+      const { id: target, failed } = (event as CustomEvent<Recovery>).detail
+      if (target !== id) return
+      toEnd.current = document.activeElement === field.current
+      setText((current) => prepend(failed.text, current))
+      // Keep every file from both drafts, even if the combined draft needs trimming before retry.
+      setAttached((current) => addAll(failed.attached, current, Infinity))
+      setArtifacts((current) => addArtifacts(failed.artifacts, current))
+    }
+    window.addEventListener(RECOVER_CAPTAIN_DRAFT, recover)
+    return () => window.removeEventListener(RECOVER_CAPTAIN_DRAFT, recover)
+  }, [aim, id, setAttached])
 
   // The field grows upward with what you type, to 40% of the panel, then scrolls inside itself.
   useLayoutEffect(() => {
@@ -157,6 +210,10 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
       toEnd.current = false
       el.focus()
       el.setSelectionRange(el.value.length, el.value.length)
+      setCaret(el.value.length)
+    } else if (nextCaret.current != null) {
+      el.setSelectionRange(nextCaret.current, nextCaret.current)
+      nextCaret.current = null
     }
   }, [text, working])
   useEffect(() => setError(null), [text])
@@ -221,30 +278,54 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
   const running = mate?.status === 'running'
   const name = mate ? (mate.name ?? label(mate)) : ''
   const placeholder = asked ?? (!mate ? t('Ask the Captain') : running ? t("Add to {name}'s turn", { name }) : t('Ask {name} a follow-up', { name }))
+  const sending = useRef(false)
   const send = async () => {
     const body = text.trim()
-    if (!body && !attached.length && !notes.length && !attach.busy()) return
-    // The Captain answers one line at a time.
-    if (captain?.busy) return
-    if (body.startsWith('/') && !attached.length && (await slash.run(body))) {
-      setRecall(null)
-      draft.current = ''
+    if (!body && !attached.length && !notes.length && !artifacts.length && !attach.busy()) return
+    if (captain?.busy || sending.current) return
+    if (captain && [...body].length > 4000) {
+      setError(t('Captain messages can contain up to 4,000 characters'))
       return
     }
-    // A paste still saving goes with the message once it is saved.
-    const files = await attach.settle()
-    if (!body && !files.length && !notes.length) return
-    const sent = notes
-    setText('')
-    setAttached([])
-    setNotes([])
-    setRecall(null)
-    draft.current = ''
-    const paths = files.map((a) => ({ path: a.path }))
-    // A failed call gives the words and the files back, so nothing typed is lost.
-    const back = () => (setText((d) => d || body), setAttached((a) => (a.length ? a : files)), setNotes(sent))
-    if (captain) return void captain.say(body, paths).then((ok) => ok || back())
-    sendToMate(bridge, aim, compose(body, sent, []), paths).catch((e) => (back(), setError(String((e as Error).message ?? e))))
+    sending.current = true
+    try {
+      if (body.startsWith('/') && !attached.length && !artifacts.length && (await slash.run(body))) {
+        setRecall(null)
+        return
+      }
+      // A paste still saving goes with the message once it is saved.
+      const files = await attach.settle()
+      if (!body && !files.length && !notes.length && !artifacts.length) return
+      if (captain) {
+        if (!field.current) return
+        drafts.delete(id)
+      }
+      setText('')
+      setAttached([])
+      setNotes([])
+      setArtifacts([])
+      setCaret(0)
+      setRecall(null)
+      const paths = files.map((a) => ({ path: a.path }))
+      if (captain) {
+        const restore = () => recoverCaptainDraft(id, { text, attached: files, artifacts })
+        try {
+          if (!(await captain.say(body, paths, artifacts))) restore()
+        } catch (e) {
+          restore()
+          setError(String((e as Error).message ?? e))
+        }
+      } else {
+        sendToMate(bridge, aim, compose(body, notes, []), paths).catch((e) => {
+          setText((d) => d || body)
+          setAttached((a) => a.length ? a : files)
+          setNotes(notes)
+          setError(String((e as Error).message ?? e))
+        })
+      }
+    } finally {
+      sending.current = false
+    }
   }
   sendRef.current = send
 
@@ -281,7 +362,11 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
           </div>
         )}
         {attach.chips}
-        <div className="slash-anchor">{slash.menu}</div>
+        <CaptainArtifacts bridge={bridge} artifacts={artifacts} remove={(a) => {
+          setArtifacts((current) => current.filter((x) => x.id !== a.id || x.version !== a.version))
+          field.current?.focus()
+        }} />
+        <div className="slash-anchor">{slash.menu ?? references.menu}</div>
         <div className={`inline-line${hearing && !text ? ' hearing' : ''}`}>
           {hearing && (
             <div className="listening" aria-live="polite">
@@ -297,8 +382,16 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
             placeholder={placeholder}
             aria-label={placeholder}
             spellCheck
-            onChange={(e) => setText(e.target.value)}
-            onPaste={attach.onPaste}
+            onChange={(e) => {
+              setText(e.target.value)
+              setCaret(e.target.selectionStart)
+            }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+            onPaste={(e) => {
+              // Pasting a long link still leaves its exact text in the Captain's message.
+              if (captain && !e.clipboardData.files.length && /^https?:\/\/\S+$/i.test(e.clipboardData.getData('text/plain').trim())) return
+              attach.onPaste(e)
+            }}
             onKeyDown={(e) => {
               // A key inside an IME composition (Japanese, Chinese, …) belongs to it: Enter picks the word, it doesn't send.
               if (e.nativeEvent.isComposing || e.keyCode === 229) return
@@ -309,7 +402,7 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
                 setPending(null)
                 if (e.key === 'Escape') return (e.preventDefault(), e.stopPropagation(), setText(pending.before))
               }
-              if (slash.onKeyDown(e)) return
+              if (slash.onKeyDown(e) || references.onKeyDown(e)) return
               // @ on an empty line re-aims it: the workspace bar takes it with its @ menu (views/Bar.tsx, `ttyl:aim`).
               if (e.key === '@' && !text) return (e.preventDefault(), void window.dispatchEvent(new CustomEvent('ttyl:aim', { detail: '@' })))
               // Mod+K in a panel's own line is the same re-aim, from any draft. preventDefault keeps the window's palette
@@ -325,11 +418,12 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
               const el = e.currentTarget
               const edge = back === 0 ? !el.value.slice(0, el.selectionStart).includes('\n') : !el.value.slice(el.selectionEnd).includes('\n')
               if (back >= 0 && edge) {
-                const next = step(history, recall, back === 0)
+                const next = step(captain?.history?.map((l) => l.text) ?? history, recall, back === 0)
                 if (!next) return
                 e.preventDefault()
-                if (!recall) draft.current = text
-                const to = next.index < 0 ? draft.current : next.text
+                if (!recall) draft.current = { text, artifacts }
+                const to = next.index < 0 ? draft.current.text : next.text
+                if (captain) setArtifacts(next.index < 0 ? draft.current.artifacts : sentArtifacts(captain.history?.[next.index]?.attachments))
                 setText(to)
                 setRecall(next.index < 0 ? null : next)
                 // Only a change re-renders the line; a flag left up would take the caret later.
@@ -347,7 +441,7 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
         )}
         {(error ?? micError) && <span className="inline-error" role="alert">{error ?? micError}</span>}
         {slash.note && <span className="dim inline-note">{slash.note}</span>}
-        {foot?.({ send: () => void send(), attach: () => void attach.pick(), empty: !text.trim() && !attached.length && !notes.length })}
+        {foot?.({ send: () => void send(), attach: () => void attach.pick(), empty: !text.trim() && !attached.length && !artifacts.length && !notes.length })}
       </div>
       {attach.input}
     </div>

@@ -1058,9 +1058,13 @@ pub struct Attachment {
     /// Bytes; 0 for a folder.
     pub size: u64,
     /// The artifact this is, when one was attached by id: `path` is then
-    /// its latest version's file as the say was sent.
+    /// the selected version's file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifact: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact_version: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact_source: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -5510,10 +5514,17 @@ pub struct RouterChatSay {
     /// from this say carries them to the mate that takes it.
     #[serde(default)]
     pub attachments: Vec<AttachIn>,
-    /// Artifacts sent with the say, by id: each goes as its latest
-    /// version's file, named by its title, as `attachments` do.
+    /// Each artifact goes as its selected version's file, named by its title.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub artifacts: Vec<String>,
+    pub artifacts: Vec<RouterArtifactIn>,
+}
+
+/// ID-only callers use the latest version. A picker pins the version it showed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RouterArtifactIn {
+    Pinned { id: String, version: u32 },
+    Latest(String),
 }
 
 /// `GET /v1/crew/debug`: queues in the order they drain, who works each

@@ -8,14 +8,39 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
 import type { Bounds } from './steer.ts'
-import type { Attachment, MergeView } from './types.ts'
+import { HISTORY_MAX } from './history.ts'
+import type { Attachment, ArtifactView, MergeView } from './types.ts'
 
 export type RouterChatTask = { id: string; run: string; stage: string; task: string }
 export type RouterMessageKind = 'text' | 'task' | 'handoff' | 'status' | 'answer' | 'ask' | 'bounce' | 'recall' | 'bounds' | 'steer'
 /** A task's state: the run's, as ttyld reads it from the crew tasks. */
 export type RouterTaskState = 'ready' | 'running' | 'blocked' | 'done' | 'failed' | 'canceled'
 /** An attachment on an owner line: `path` is the contract; ttyld adds the rest when it knows it. */
-export type RouterChatAttachment = { path: string } & Partial<Omit<Attachment, 'path'>>
+export type RouterChatAttachment = { path: string } & Partial<Omit<Attachment, 'path'>> & {
+  artifact?: string
+  artifact_version?: number
+  artifact_source?: string
+}
+export type CaptainArtifact = Pick<ArtifactView, 'id' | 'title' | 'name'> & { version: number }
+
+export function sentArtifacts(files: RouterChatAttachment[] = []): CaptainArtifact[] {
+  return files.flatMap((f) =>
+    f.artifact && f.artifact_version != null
+      ? [{ id: f.artifact, title: f.name ?? f.artifact, name: f.artifact_source ?? f.name ?? f.artifact, version: f.artifact_version }]
+      : [],
+  )
+}
+
+export function routerHistory(lines: RouterChatLine[] | null): RouterChatLine[] {
+  const unique = new Map<string, RouterChatLine>()
+  for (const line of lines ?? []) {
+    if (line.role !== 'owner' || line.id.startsWith('pending:')) continue
+    const key = JSON.stringify([line.text, sentArtifacts(line.attachments).map(({ id, version }) => [id, version])])
+    unique.delete(key)
+    unique.set(key, line)
+  }
+  return [...unique.values()].reverse().slice(0, HISTORY_MAX)
+}
 export type RouterChatLine = {
   id: string
   role: 'owner' | 'router' | string
@@ -89,7 +114,12 @@ const SAME_SAY_MS = 5_000
  */
 export function withPending(lines: RouterChatLine[], pending: RouterChatLine | null): RouterChatLine[] {
   if (!pending) return lines
-  const landed = lines.some((l) => l.role === 'owner' && l.text === pending.text && l.created_at >= pending.created_at - SAME_SAY_MS)
+  const sameAttachments = (l: RouterChatLine) =>
+    (l.attachments?.length ?? 0) === (pending.attachments?.length ?? 0) &&
+    (pending.attachments ?? []).every((a) =>
+      l.attachments?.some((b) => (a.artifact ? a.artifact === b.artifact && a.artifact_version === b.artifact_version : a.path === b.path)),
+    )
+  const landed = lines.some((l) => l.role === 'owner' && l.text === pending.text && l.created_at >= pending.created_at - SAME_SAY_MS && sameAttachments(l))
   return landed ? lines : [...lines, pending]
 }
 
@@ -207,17 +237,24 @@ export function useRouterChat(bridge: Shell, workspace: number) {
 
   /** Says `text` with `attachments` (by path); resolves true once the router answered, false if the call failed. */
   const say = useCallback(
-    async (text: string, attachments: { path: string }[] = []): Promise<boolean> => {
+    async (text: string, attachments: { path: string }[] = [], artifacts: CaptainArtifact[] = []): Promise<boolean> => {
       const said = text.trim()
-      if (!said && !attachments.length) return false
+      if (!said && !attachments.length && !artifacts.length) return false
       const n = workspace
       setError(null)
-      const mine = pendingLine(said, Date.now(), attachments)
+      const mine = pendingLine(said, Date.now(), [
+        ...attachments,
+        ...artifacts.map((a) => ({ path: '', name: a.title, artifact: a.id, artifact_version: a.version, artifact_source: a.name })),
+      ])
       setPending(mine)
       // Only this call's own line is cleared: a later call's stays.
       const clear = () => setPending((p) => (p?.id === mine.id ? null : p))
       try {
-        const c = await bridge.api<RouterChat>('POST', path(n), { text: said, ...(attachments.length ? { attachments: attachments.map((a) => ({ path: a.path })) } : {}) })
+        const c = await bridge.api<RouterChat>('POST', path(n), {
+          text: said,
+          ...(attachments.length ? { attachments: attachments.map((a) => ({ path: a.path })) } : {}),
+          ...(artifacts.length ? { artifacts: artifacts.map(({ id, version }) => ({ id, version })) } : {}),
+        })
         if (ws.current !== n) return true
         answered.current = true
         setLines(c.messages ?? [])

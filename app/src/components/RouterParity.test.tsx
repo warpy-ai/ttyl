@@ -199,6 +199,68 @@ test('a draft with files survives a remount, and an owner line shows its attachm
   await b.done()
 })
 
+test.each([false, true])('a delayed failed send merges with the newer draft (mounted at failure: %s)', async (mounted) => {
+  let reject!: (error: Error) => void
+  const pending = new Promise<never>((_, fail) => { reject = fail })
+  let latest = 2
+  const posts: unknown[] = []
+  const { bridge } = make({ api: async (method: string, path: string, body?: unknown) => {
+    if (path === '/v1/artifacts?workspace=2') return [{ id: 'a_spec', workspace_id: 2, title: 'Spec', name: 'spec.md', latest }]
+    if (method === 'POST' && path.endsWith('/router/chat')) {
+      posts.push(body)
+      if (posts.length === 1) return pending
+    }
+    return path.endsWith('/router/chat') ? { workspace: 2, messages: [] } : { pick: null }
+  } })
+  const prepare = async (el: HTMLElement, text: string, file: string) => {
+    await focusLine(el)
+    await act(async () => void drops.forEach((cb) => cb({ kind: 'drop', paths: ['/up/shared.md', file] })))
+    const query = `${text} #Spec`
+    await act(async () => void propsOf(el.querySelector('textarea')!).onChange!({ target: { value: query, selectionStart: query.length } }))
+    await tick()
+    await act(async () => el.querySelector<HTMLElement>('.captain-reference-menu [role="option"]')!.click())
+    await act(async () => void propsOf(el.querySelector('textarea')!).onChange!({ target: { value: text, selectionStart: text.length } }))
+  }
+
+  const first = await mount(bridge)
+  await prepare(first.el, 'first draft', '/up/first.md')
+  await act(async () => void enter(first.el))
+  expect(posts).toHaveLength(1)
+  expect(first.el.querySelector('textarea')!.value).toBe('')
+  await first.done()
+
+  latest = 3
+  const newer = await mount(bridge)
+  await prepare(newer.el, 'newer edit', '/up/newer.md')
+  if (!mounted) await newer.done()
+  await act(async () => reject(new Error('offline')))
+  const restored = mounted ? newer : await mount(bridge)
+  expect(restored.el.querySelector('textarea')!.value).toBe('first draft\nnewer edit')
+  await act(async () => void enter(restored.el))
+  expect(posts.at(-1)).toEqual({
+    text: 'first draft\nnewer edit',
+    attachments: ['/up/shared.md', '/up/first.md', '/up/newer.md'].map((path) => ({ path })),
+    artifacts: [2, 3].map((version) => ({ id: 'a_spec', version })),
+  })
+  await restored.done()
+})
+
+test('owner HTTPS links open the exact target with prose punctuation outside', async () => {
+  const opened: string[] = []
+  const targets = ['https://example.com/doc?x=1#ready', 'https://example.com/Guide_(draft)']
+  const text = `See (${targets[0]}). Also [${targets[1]}].`
+  const { bridge } = make({ openUrl: async (url: string) => void opened.push(url) }, [{ id: 'a', role: 'owner', text, tasks: [], created_at: 1 }])
+  const { el, done } = await mount(bridge)
+  const message = el.querySelector('.router-line.owner .router-text')!
+  const links = [...message.querySelectorAll('a')]
+  expect(message.textContent).toBe(text)
+  expect(links.map((link) => link.textContent)).toEqual(targets)
+  expect(links.map((link) => link.getAttribute('href'))).toEqual(targets)
+  for (const link of links) await act(async () => link.click())
+  expect(opened).toEqual(targets)
+  await done()
+})
+
 test('slash: commands that need a mate are left out of the router menu and refused if typed', async () => {
   const { registerSource } = await import('../lib/commands.ts')
   const off = registerSource('router-test', () => [{ name: 'ping', description: 'Says pong', source: 'router-test', run: () => ({ note: 'pong' }) }])
