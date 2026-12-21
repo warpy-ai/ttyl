@@ -412,3 +412,343 @@ fn a_command_printing_more_than_a_pipe_holds_still_finishes() {
     .unwrap();
     assert!(t.elapsed().as_secs() < 10);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn required_ci_keeps_the_source_claim_and_creates_one_review_task() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let f = fixture();
+    team_on(&f);
+    set_map(&f, "ci_green");
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let rev = named(&f.core, "review", None);
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (_rc, _rrx) = connect(&f.core, &rev.id);
+    hand(&f, &pm.id, pc, "implement", "Implement the change", None).unwrap();
+    arrive(&f, &eng.id);
+
+    let test_dir = tempfile::tempdir().unwrap();
+    let gh = test_dir.path().join("gh");
+    let state = |pr| test_dir.path().join(format!("checks-{pr}"));
+    let block = test_dir.path().join("block");
+    let polling = test_dir.path().join("polling");
+    let head = "0000000000000000000000000000000000000042";
+    std::fs::write(
+        &gh,
+        format!(
+            r#"#!/bin/sh
+case "$1/$2" in
+  api/graphql) echo '{{"data":{{"repository":{{"pullRequest":{{"headRefOid":"{head}","baseRefName":"main","state":"OPEN","isDraft":false,"baseRef":{{"branchProtectionRule":null}}}}}}}}}}' ;;
+  api/*) echo '[{{"type":"required_status_checks","parameters":{{"required_status_checks":[{{"context":"Linux"}},{{"context":"Windows"}}]}}}}]' ;;
+  pr/checks)
+    test "$5" = example/app && test "$6" = --required || exit 99
+    if test -f '{dir}/block'; then
+      touch '{dir}/polling'
+      while test -f '{dir}/block'; do sleep 0.01; done
+    fi
+    checks=$(cat "{dir}/checks-$3") || exit 99
+    printf '%s\n' "$checks"
+    case "$checks" in
+      *'"cancel"'*|*'"fail"'*) exit 1 ;;
+      *'"pending"'*) exit 8 ;;
+    esac
+    ;;
+  *) exit 99 ;;
+esac
+"#,
+            dir = test_dir.path().display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let target = format!("#{}", rev.number);
+    hand(&f, &eng.id, ec, &target, "Review example/app#42", None).unwrap();
+    hand(&f, &eng.id, ec, "review", "Review example/app#42", None).unwrap();
+    let (claim, intent, at, source): (String, String, i64, String) = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT gate.claim_id, gate.intent, gate.next_check, src.task_id
+             FROM crew_review_ci gate JOIN crew_claims src ON src.id = gate.claim_id",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    let review_count = || -> i64 {
+        f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM crew_tasks WHERE stage = 'review'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let source_state = || -> (String, String, String) {
+        f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT src.stage, src.state, task.state FROM crew_claims src
+                 JOIN crew_tasks task ON task.id = src.task_id WHERE src.id = ?1 AND task.id = ?2",
+                params![claim, source],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap()
+    };
+    let stored_report = || {
+        f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT report FROM crew_review_ci WHERE claim_id = ?1",
+                [&claim],
+                |row| row.get::<_, String>(0),
+            )
+            .unwrap()
+    };
+    let poll = |offset, checks: &str| {
+        std::fs::write(state(42), checks).unwrap();
+        f.core
+            .poll_review_ci(&claim, &intent, Some(&gh), at + offset)
+            .unwrap();
+        stored_report()
+    };
+    let pending = r#"[{"name":"Linux","state":"IN_PROGRESS","bucket":"pending"}]"#;
+    let partial = r#"[{"name":"Linux","state":"SUCCESS","bucket":"pass"}]"#;
+    let green = r#"[{"name":"Linux","state":"SUCCESS","bucket":"pass"},{"name":"Windows","state":"SUCCESS","bucket":"pass"}]"#;
+    for (offset, checks, expected) in [
+        (0, pending, "IN_PROGRESS"),
+        (30_000, partial, "EXPECTED"),
+        (60_000, "rate limited", "unreadable"),
+    ] {
+        let report = poll(offset, checks);
+        assert!(
+            report.contains(expected) && report.contains(head),
+            "{report}"
+        );
+        assert_eq!(review_count(), 0);
+        assert_eq!(
+            source_state(),
+            ("implement".into(), "claimed".into(), "claimed".into())
+        );
+        println!("source={source} lane=implement state=claimed review_tasks=0 {report}");
+    }
+    assert!(events(&f, "guard_failed").is_empty());
+    assert!(events(&f, "required_ci_failed").is_empty());
+
+    for (offset, bucket, check_state) in [
+        (90_000, "cancel", "CANCELLED"),
+        (120_000, "fail", "ACTION_REQUIRED"),
+    ] {
+        let checks = serde_json::json!([{"name":"Linux","state":check_state,"bucket":bucket}]);
+        let report = poll(offset, &checks.to_string());
+        assert!(report.contains(r#""status":"failed""#), "{report}");
+        assert_eq!(review_count(), 0);
+        assert!(events(&f, "required_ci_failed")
+            .iter()
+            .any(|event| event.contains(check_state)));
+    }
+
+    assert!(f.core.crew_stage_hold(1, "review", true).unwrap());
+    std::fs::write(state(42), green).unwrap();
+    std::fs::write(state(43), pending).unwrap();
+    std::fs::write(&block, "").unwrap();
+    let corrected = "Review example/app#42 and example/app#43";
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            f.core
+                .poll_review_ci(&claim, &intent, Some(&gh), at + 150_000)
+                .unwrap()
+        });
+        let deadline = Instant::now() + std::time::Duration::from_secs(2);
+        while !polling.exists() && Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let started = polling.exists();
+        let reply = hand(&f, &eng.id, ec, &target, corrected, None);
+        std::fs::remove_file(&block).unwrap();
+        assert!(started, "the old poll did not reach GitHub");
+        reply.unwrap();
+    });
+    assert_eq!(review_count(), 0);
+    assert!(stored_report().is_empty());
+
+    let corrected_intent: String = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT intent FROM crew_review_ci WHERE claim_id = ?1",
+            [&claim],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_ne!(intent, corrected_intent);
+    f.core
+        .poll_review_ci(&claim, &intent, Some(&gh), at + 180_000)
+        .unwrap();
+    assert_eq!(review_count(), 0);
+    f.core
+        .poll_review_ci(&claim, &corrected_intent, Some(&gh), at + 180_000)
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_str(&stored_report()).unwrap();
+    assert_eq!(report[0]["number"], 42);
+    assert_eq!(report[0]["status"], "green");
+    assert_eq!(report[1]["number"], 43);
+    assert_eq!(report[1]["status"], "waiting for required CI");
+    assert_eq!(review_count(), 0);
+    assert_eq!(
+        source_state(),
+        ("implement".into(), "claimed".into(), "claimed".into())
+    );
+
+    std::fs::write(state(43), green).unwrap();
+    std::thread::scope(|scope| {
+        for _ in 0..2 {
+            scope.spawn(|| {
+                f.core
+                    .poll_review_ci(&claim, &corrected_intent, Some(&gh), at + 210_000)
+                    .unwrap()
+            });
+        }
+    });
+    assert_eq!(review_count(), 1);
+    assert_eq!(
+        source_state(),
+        ("implement".into(), "completed".into(), "completed".into())
+    );
+    assert_eq!(queued(&f), [corrected]);
+    f.core
+        .poll_review_ci(&claim, &corrected_intent, Some(&gh), at + 240_000)
+        .unwrap();
+    hand(&f, &eng.id, ec, "review", corrected, None).unwrap();
+    assert!(
+        hand(&f, &eng.id, ec, "review", "Review example/app#42", None)
+            .unwrap_err()
+            .contains("different review handoff")
+    );
+    assert_eq!(review_count(), 1);
+    let proof: (String, String) = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT c.report, t.context FROM crew_review_ci c JOIN crew_tasks t ON t.id = c.review_task",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert!(
+        proof.0.contains(head) && proof.0.contains("green"),
+        "{proof:?}"
+    );
+    assert!(proof.1.contains(head), "{proof:?}");
+    println!(
+        "source={source} lane=implement state=completed review_tasks=1 after replay {}",
+        proof.0
+    );
+}
+
+/// Run against the implementation PR while its required jobs are pending.
+/// The fixture uses the real tick and GitHub CLI with an isolated crew database.
+#[tokio::test]
+#[ignore = "requires an open implementation PR and GitHub CLI authentication"]
+async fn live_required_ci_handoff() {
+    let pr = std::env::var("TTYL_REVIEW_CI_LIVE_PR").unwrap();
+    let f = fixture();
+    team_on(&f);
+    set_map(&f, "the ttyld lane checks pass");
+    let path = crate::core::crew::map_path(&f.core.lock().data_dir, 1);
+    let map = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("implement", "ttyld");
+    std::fs::write(path, map).unwrap();
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let rev = named(&f.core, "review", None);
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (_rc, _rrx) = connect(&f.core, &rev.id);
+    hand(&f, &pm.id, pc, "ttyld", "Implement the change", None).unwrap();
+    arrive(&f, &eng.id);
+    hand(&f, &eng.id, ec, "review", &format!("Review {pr}"), None).unwrap();
+
+    let mut previous = String::new();
+    let mut passed = false;
+    let mut pending = false;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(900);
+    loop {
+        let now = now_ms();
+        f.core.tick_claims(now);
+        f.core.tick_review_ci(now);
+        let (source, run, lane, state, report, count): (
+            String,
+            String,
+            String,
+            String,
+            String,
+            i64,
+        ) = {
+            let inner = f.core.lock();
+            inner
+                .db
+                .query_row(
+                    "SELECT src.task_id, src.run, src.stage, src.state, gate.report,
+                      (SELECT COUNT(*) FROM crew_tasks WHERE stage = 'review')
+                 FROM crew_review_ci gate JOIN crew_claims src ON src.id = gate.claim_id",
+                    [],
+                    |row| {
+                        Ok((
+                            row.get(0)?,
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                            row.get(5)?,
+                        ))
+                    },
+                )
+                .unwrap()
+        };
+        assert_eq!(lane, "ttyld");
+        if report != previous {
+            println!("{now} source={source} run={run} lane={lane} claim={state} review_tasks={count} {report}");
+            previous = report.clone();
+        }
+        if report.contains("no required checks configured") {
+            assert_eq!(state, "claimed");
+            assert_eq!(count, 0);
+            eprintln!(
+                "Live transition blocked: GitHub has no required status checks on the base branch."
+            );
+            return;
+        }
+        if count == 0 {
+            assert_eq!(state, "claimed");
+            pending |= report.contains("waiting for required CI");
+        } else {
+            assert_eq!(count, 1);
+            assert_eq!(state, "completed");
+            assert!(pending, "start this probe while required CI is pending");
+            if passed {
+                println!("{now} replay confirmed review_tasks={count} for {source}");
+                return;
+            }
+            passed = true;
+            hand(&f, &eng.id, ec, "review", &format!("Review {pr}"), None).unwrap();
+            f.core.tick_review_ci(now + 31_000);
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "required CI did not pass"
+        );
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+}

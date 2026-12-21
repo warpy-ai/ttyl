@@ -83,11 +83,14 @@ pub(super) fn held(db: &Connection, mate_id: &str) -> Option<(i64, String, Strin
     held_on(db, mate_id, None)
 }
 
-/// Whether `mate_id` holds a claim on a stage of the map. One from a direct
-/// handoff (#675) doesn't keep the mate from taking queued work.
+/// Whether `mate_id` holds a stage or a queued review handoff's source claim.
+/// Ordinary direct handoffs (#675) leave the mate free to take queued work.
 pub(super) fn holds_stage(db: &Connection, mate_id: &str) -> bool {
     db.query_row(
-        "SELECT 1 FROM crew_claims WHERE mate_id = ?1 AND state = 'claimed' AND stage <> ?2",
+        "SELECT 1 FROM crew_claims src WHERE mate_id = ?1 AND state = 'claimed'
+           AND (stage <> ?2 OR EXISTS (
+             SELECT 1 FROM crew_review_ci WHERE claim_id = src.id AND review_task IS NULL
+           ))",
         params![mate_id, DIRECT],
         |_| Ok(()),
     )
@@ -653,6 +656,13 @@ impl Core {
         for (id, ws, run, stage, role, mate, epoch, lease_until, renewed_at, session, claimed_at) in
             rows
         {
+            if super::crew_review_ci::waiting(&inner.db, &id) {
+                let _ = inner.db.execute(
+                    "UPDATE crew_claims SET lease_until = ?2 WHERE id = ?1",
+                    params![id, now + LEASE_MS],
+                );
+                continue;
+            }
             let live = inner.live.get(&mate).filter(|l| !l.closing);
             let is_live = live.is_some();
             // In a turn, or waiting on the owner (an ask, a merge card). A
@@ -1049,6 +1059,9 @@ impl Core {
             .unwrap_or(0);
         let mut maps: std::collections::HashMap<u32, crew::CrewMap> = Default::default();
         for (id, ws, run, stage, mate, task, claimed_at, renewed_at) in rows {
+            if super::crew_review_ci::waiting(&inner.db, &id) {
+                continue;
+            }
             let map = maps
                 .entry(ws)
                 .or_insert_with(|| super::factory::crew_map(&inner.db, &inner.data_dir, ws).map);

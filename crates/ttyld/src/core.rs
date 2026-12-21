@@ -337,6 +337,7 @@ pub struct Core {
     /// The agents' sign-in checks for `GET /v1/host`, and when they ran
     /// (core/host.rs).
     host_agents: Mutex<Option<(std::time::Instant, Vec<ttyl_setup::AgentCheck>)>>,
+    review_ci_polling: std::sync::atomic::AtomicBool,
     /// Session terminals (shells, runs, nvim) by id.
     pub terms: crate::terms::Terms,
     /// What mates' running commands print (step_output.rs).
@@ -532,6 +533,7 @@ impl Core {
             usage: Mutex::new(HashMap::new()),
             wakes: Mutex::new(std::collections::VecDeque::new()),
             host_agents: Mutex::new(None),
+            review_ci_polling: std::sync::atomic::AtomicBool::new(false),
             terms: crate::terms::Terms::default(),
             step_outputs: crate::step_output::StepOutputs::default(),
             artifact_files: Mutex::new(HashMap::new()),
@@ -4269,6 +4271,7 @@ impl Core {
         // session moves first, so its new mate goes there in this tick.
         self.reassign_due();
         self.tick_claims(now);
+        self.tick_review_ci(now);
         self.propose_mates(now);
         self.tick_crew_maps(now);
         self.tick_crew_drift(now);
@@ -5448,6 +5451,7 @@ mod crew_map_edit;
 mod crew_map_pins;
 mod crew_proposals;
 mod crew_queue;
+mod crew_review_ci;
 mod crew_rubrics;
 mod crew_run_scores;
 pub mod crew_scan;
