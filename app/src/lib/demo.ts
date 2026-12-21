@@ -1791,7 +1791,13 @@ export function createDemoBridge(): Shell {
   // ---- the router (docs/PROJECTS-PHASE-4.md, 4.4), by keywords ---------
   let routerPick: RouterPick | null = null
   let routerAsk = false
-  const routerSaid: RouterChatLine[] = []
+  // Per workspace: a line sent in one project must not show in another's history.
+  const routerSaidBy = new Map<number, RouterChatLine[]>()
+  const routerSaid = (n: number): RouterChatLine[] => {
+    let list = routerSaidBy.get(n)
+    if (!list) routerSaidBy.set(n, (list = []))
+    return list
+  }
   const ROUTER_WORDS: [RegExp, string][] = [
     [/\b(spec|plan|issue|linear|roadmap|priorit)/i, 'pm'],
     [/\b(review|pull request|approve)/i, 'review'],
@@ -2636,7 +2642,7 @@ export function createDemoBridge(): Shell {
         { id: id('rcx'), role: 'router', text: `You stopped asking ${live.to_label}`, tasks: [], created_at: t, kind: 'status', state: 'stopped', to_label: live.to_label },
         { id: id('rcr'), role: 'router', text: `${shortName(live.to_label)} didn’t get to answer, so I can’t say why it came up. Ask me again to try once more.`, tasks: [], created_at: t + 1 },
       ]
-      routerSaid.push(...said)
+      routerSaid(live.workspace).push(...said)
       for (const message of said) events.emit({ type: 'router_chat', workspace: live.workspace, message })
       return { stopped: true } as T
     }
@@ -2669,12 +2675,15 @@ export function createDemoBridge(): Shell {
         const b = body as { text: string; attachments?: { path: string }[] }
         const t = now()
         const attachments = (b.attachments ?? []).map((a) => ({ path: a.path, name: a.path.split('/').pop() ?? a.path }))
-        routerSaid.push(
+        const said: RouterChatLine[] = [
           { id: id('rcs'), role: 'owner', text: b.text, tasks: [], created_at: t, ...(attachments.length ? { attachments } : {}) },
           { id: id('rcr'), role: 'router', text: attachments.length ? `Got it, with ${attachments.length === 1 ? 'the file' : `${attachments.length} files`}.` : 'Got it.', tasks: [], created_at: t + 1 },
-        )
+        ]
+        routerSaid(n).push(...said)
+        // ttyld streams each line as `router_chat`; a transcript already mounted relies on it.
+        for (const message of said) events.emit({ type: 'router_chat', workspace: n, message: { ...message } })
       }
-      if (method === 'GET' || method === 'POST') return { workspace: n, messages: [...seeded(), ...(n === 1 ? routerSaid : []), ...demoBounds.said(n)].sort((a, b) => a.created_at - b.created_at) } as T
+      if (method === 'GET' || method === 'POST') return { workspace: n, messages: [...seeded(), ...routerSaid(n), ...demoBounds.said(n)].sort((a, b) => a.created_at - b.created_at) } as T
     }
     // A project's sessions, `?state=backlog` for its backlog (docs/PROJECTS-PHASE-5.md, 5.4).
     if (res === 'workspaces' && sub === 'routes' && method === 'GET') {
