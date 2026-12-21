@@ -1105,11 +1105,12 @@ impl Core {
     /// What the router's calls run on now, beside a lead on `lead_model`
     /// ([`resolve`]). Finding the agents touches the disk.
     pub(super) async fn router_agent(&self, lead_model: Option<&str>) -> Option<RouterPick> {
+        let pick = self.router_pick();
         let agents = Arc::clone(&self.agents);
         let agents = tokio::task::spawn_blocking(move || agents.list())
             .await
             .unwrap_or_default();
-        resolve(self.router_pick().as_ref(), &agents, lead_model)
+        resolve(pick.as_ref(), &agents, lead_model)
     }
 
     /// The owner's pick of the router's agent and model; `None` is Auto.

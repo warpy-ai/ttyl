@@ -376,6 +376,19 @@ impl Core {
         list.drain(..over);
     }
 
+    /// A canceled prompt never left ttyld, so its worktree is still at
+    /// the baseline. A later turn's edits must not appear in its Changes.
+    pub(super) fn end_undelivered_captain_snapshot(&self, mate: &str, turn: &str) {
+        let mut store = self.turn_changes.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, snaps)) = store
+            .turns
+            .get_mut(mate)
+            .and_then(|list| list.iter_mut().find(|(id, _)| id == turn))
+        {
+            snaps.end = Some(snaps.start.clone());
+        }
+    }
+
     fn captain_changes_dir(&self, mate: &str) -> PathBuf {
         self.cfg
             .data_dir

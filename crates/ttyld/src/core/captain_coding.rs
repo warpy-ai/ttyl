@@ -389,11 +389,23 @@ impl Core {
         let mut inner = self.lock();
         let mate = self.captain_turn_mate(&inner, workspace, turn)?;
         if reply_is_current(&inner.db, &mate, turn)? {
+            let delivered = inner
+                .db
+                .query_row(
+                    "SELECT delivered_at IS NOT NULL FROM messages WHERE id = ?1",
+                    [turn],
+                    |r| r.get::<_, bool>(0),
+                )
+                .optional()?
+                .unwrap_or(false);
             if inner.live.get(&mate).is_some_and(|l| !l.closing) {
                 let _ = self.stop_turn(&mut inner, &mate, "Stopped", false)?;
             }
             let now = now_ms();
             retire_message(&inner.db, turn, now)?;
+            if !delivered {
+                self.end_undelivered_captain_snapshot(&mate, turn);
+            }
             finish(&inner.db, &mate, turn, "canceled", "Coding stopped.", now)?;
         }
         drop(inner);

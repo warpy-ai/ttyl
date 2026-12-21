@@ -2901,8 +2901,11 @@ impl Core {
         let had_busy = l.busy.take().is_some();
         self.end_turn(l, mate_id, now_ms());
         self.subagents_lost(&mut inner, mate_id);
-        if let Err(e) = captain_coding::interrupt_mate(&inner.db, mate_id, now_ms()) {
-            tracing::warn!("could not interrupt Captain coding turn: {e}");
+        if captain_coding::is_coder(&inner.db, mate_id) {
+            self.resolve_in_terminal(&mut inner, mate_id);
+            if let Err(e) = captain_coding::interrupt_mate(&inner.db, mate_id, now_ms()) {
+                tracing::warn!("could not interrupt Captain coding turn: {e}");
+            }
         }
         // Undelivered-but-sent messages go out again on reconnect; a
         // wrap-up's prompt doesn't, since the wrap-up ends here.
