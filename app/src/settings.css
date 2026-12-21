@@ -7,7 +7,7 @@
 
 .settings {
   --set-chip: var(--raised);
-  --set-chip-on: color-mix(in srgb, var(--text) 12%, var(--raised));
+  --set-chip-on: var(--hover);
   --set-chip-hover: color-mix(in srgb, var(--text) 5%, var(--raised));
   --set-danger: var(--error);
   --set-line: var(--edge);
@@ -22,7 +22,8 @@
   line-height: 1.45;
   overflow: hidden;
 }
-:root.light .settings { --set-danger: color-mix(in srgb, var(--error) 45%, var(--text)); }
+/* Light keeps the 12% step for a picked segment: its hover step sits too close to the chip. */
+:root.light .settings { --set-danger: color-mix(in srgb, var(--error) 45%, var(--text)); --set-chip-on: color-mix(in srgb, var(--text) 12%, var(--raised)); }
 .settings-window { height: 100%; }
 .window-sheet > .settings { width: 100%; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--edge), var(--shadow); }
 
@@ -409,39 +410,39 @@
 }
 .set-rt-mate { color: var(--text); }
 .set-rt-key { margin-left: 6px; padding: 0 5px; border: 1px solid var(--edge); border-radius: 4px; font: 11px var(--mono); color: var(--text-dim); }
-.set-rt-sq { flex: none; color: var(--text-dim); }
+.set-rt-sq { flex: none; width: 12px; height: 12px; border-radius: 3px; box-shadow: inset 0 0 0 1.5px var(--text-dim); }
 .set-rt-target-chip {
   flex: none; display: inline-flex; align-items: center; gap: 6px;
-  height: 26px; padding: 0 10px; border-radius: 999px;
-  background: var(--set-chip); color: var(--text); font-size: 12px; white-space: nowrap;
+  height: 24px; padding: 0 9px; border-radius: 999px;
+  background: var(--set-chip); color: var(--body); font-size: 12px; white-space: nowrap;
 }
 .set-rt-target-chip .mate-tile { --under: var(--set-chip); }
+.set-rt-send .set-seg { align-self: flex-start; }
 .set-rt-stages {
-  list-style: none; margin: 6px 0 0; padding: 4px; width: 100%;
+  list-style: none; margin: 0; padding: 4px; width: 100%;
   display: flex; flex-direction: column; gap: 2px;
-  border-radius: 12px; background: var(--set-chip); box-shadow: inset 0 0 0 1px var(--set-line);
+  border-radius: 12px; background: var(--set-chip);
 }
 .set-rt-stage-opt {
   display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px;
   border: 0; background: none; color: inherit; font: inherit; text-align: left; width: 100%;
-  border-radius: 8px; cursor: pointer; font-size: 13px;
+  border-radius: 10px; cursor: pointer;
 }
 .set-rt-stage-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .set-rt-stage-opt:hover { background: var(--set-hover); }
 .set-rt-stage-opt.on { background: var(--set-chip-on); color: var(--text); }
-.set-rt-stage-opt.on .set-rt-sq { color: var(--text); }
-.set-rt-stage-opt b { font-weight: 600; color: var(--text); }
+.set-rt-stage-opt.on .set-rt-sq { box-shadow: inset 0 0 0 1.5px var(--text); }
+.set-rt-stage-opt.on .set-rt-stage-name { font-weight: 500; }
 .set-rt-stage-count { margin-left: auto; font-size: 12px; white-space: nowrap; }
 .set-rt-stage-empty { padding: 6px 10px; font-size: 12px; }
-.set-rt-summary { margin: 2px 0 0; font-size: 12px; line-height: 1.5; }
-.set-rt-kinds-inner { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; }
+.set-rt-kinds-inner { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
 .set-rt-kinds-inner > b { font-size: 13px; font-weight: 600; color: var(--text); }
 .set-rt-kinds-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.set-rt-kinds-list li { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; align-items: start; font-size: 13px; line-height: 1.45; }
+.set-rt-kinds-list li { display: flex; gap: 10px; align-items: baseline; }
 .set-rt-kind-chip {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px;
   height: 24px; padding: 0 9px; border-radius: 999px;
-  background: var(--set-chip); color: var(--text); font-size: 12px; justify-self: start;
+  background: var(--set-chip); color: var(--body); font-size: 12px; white-space: nowrap;
 }
 .set-rt-kind-chip .mate-tile { --under: var(--set-chip); }
 .set-rt-when { flex: 0 1 190px; min-width: 0; display: flex; flex-direction: column; }
@@ -466,9 +467,9 @@
 .set-mate { display: flex; flex-direction: column; gap: 6px; }
 .set-mate .set-fld .mate-tile { --under: var(--set-chip); }
 .set-mate-open { margin-left: auto; }
-.set-mate-list { list-style: none; margin: 0; padding: 4px; display: flex; flex-direction: column; gap: 2px; border-radius: 12px; background: var(--set-chip); box-shadow: inset 0 0 0 1px var(--set-line); }
+.set-mate-list { list-style: none; margin: 0; padding: 4px; display: flex; flex-direction: column; gap: 2px; border-radius: 12px; background: var(--set-chip); }
 .set-mate-list li { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 10px; cursor: pointer; }
-.set-mate-list li.on { background: var(--set-chip-on); font-weight: 600; }
+.set-mate-list li.on { background: var(--set-chip-on); }
 .set-mate-list .mate-tile { --under: var(--raised); }
 .set-rt-events button[aria-pressed='true'] { background: var(--set-chip-on); color: var(--text); }
 
@@ -517,6 +518,7 @@
 .set-pf-new input, .set-pf-key input { flex: 1 1 200px; min-width: 0; }
 .set-pf-hint { flex: 1 1 100%; }
 .set-pf-missing { color: var(--ask); font-weight: 500; }
+.set-pf-default .set-menu { flex-basis: 200px; }
 
 /* Voice & alerts (views/VoiceSettings.tsx) */
 .set-voice-key { flex: 0 1 360px; min-width: 0; display: flex; gap: 8px; }

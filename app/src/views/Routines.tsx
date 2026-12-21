@@ -49,11 +49,8 @@ const chevron = (
   </svg>
 )
 
-const stageSquare = (
-  <svg aria-hidden width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" className="set-rt-sq">
-    <rect x="2" y="2" width="10" height="10" rx="2.5" />
-  </svg>
-)
+/** A crew stage's mark: a 12 px rounded square, outlined. */
+const stageSquare = <span aria-hidden className="set-rt-sq" />
 
 /** A mate's tile; a mate that isn't open has no slot, so its tile is a plain clock. */
 function MateTile({ slot, size }: { slot?: number; size: number }) {
@@ -83,19 +80,19 @@ function ThreeKindsCard() {
               {stageSquare}
               <span>{t('stage')}</span>
             </span>
-            <span className="dim">{t("The run joins that stage's queue, and any free mate with the role takes it. Best for work any eng can do.")}</span>
+            <span className="dim">{t("The run joins that stage’s queue, and any free mate with the role takes it. Best for work any eng can do.")}</span>
           </li>
           <li>
             <span className="set-rt-kind-chip">
-              <MateTile slot={3} size={14} />
+              <MateTile slot={3} size={16} />
               <span>{t('mate')}</span>
             </span>
-            <span className="dim">{t("One named mate, as today. Use it when that mate's memory matters.")}</span>
+            <span className="dim">{t("One named mate, as today. Use it when that mate’s memory matters.")}</span>
           </li>
           <li>
             <span className="set-rt-kind-chip">
-              <RouterMark size={14} />
-              <span>{t('captain')}</span>
+              <RouterMark size={16} />
+              <span>{t('Captain')}</span>
             </span>
             <span className="dim">{t('The Captain reads the prompt and puts the run in the first stage that fits.')}</span>
           </li>
@@ -271,7 +268,7 @@ function RoutineRow({
   const failed = !!r.last_result?.startsWith('failed')
   const last = o.tone === 'warn' && !failed ? t('skipped: {why}', { why: o.text }) : o.text
   const mateSlot = openMate(mates, r.mate, r.workspace)?.slot
-  const targetLabel = r.target === 'router' ? t('captain') : r.target === 'stage' ? (r.stage ?? '') : r.mate
+  const targetLabel = r.target === 'router' ? t('Captain') : r.target === 'stage' ? (r.stage ?? '') : r.mate
   return (
     <div className={`set-row set-rt${open ? ' open' : ''}`} onClick={(e) => !(e.target as HTMLElement).closest('button') && onOpen()}>
       <span className="set-l">
@@ -282,7 +279,7 @@ function RoutineRow({
       </span>
       <span className="set-rt-target-chip" title={t('Where each run goes')} data-target={targetKey(r)}>
         <span className="dim" aria-hidden>→</span>
-        {r.target === 'router' ? <RouterMark size={14} /> : r.target === 'stage' ? stageSquare : <MateTile slot={mateSlot} size={14} />}
+        {r.target === 'router' ? <RouterMark size={16} /> : r.target === 'stage' ? stageSquare : <MateTile slot={mateSlot} size={16} />}
         <span>{targetLabel}</span>
       </span>
       <span className="dim set-rt-when">
@@ -508,7 +505,7 @@ export function RoutineForm({
           />
         )}
       </Field>
-      <Field label={t('Send to')}>
+      <Field label={t('Send to')} className="set-rt-send">
         <Seg<'mate' | 'stage' | 'router'>
           value={target}
           label={t('Send to')}
@@ -536,7 +533,7 @@ export function RoutineForm({
                 return (
                   <button type="button" key={s.stage} aria-pressed={selected} className={`set-rt-stage-opt${selected ? ' on' : ''}`} onClick={() => setStage(s.stage)}>
                     {stageSquare}
-                    <b>{s.stage}</b>
+                    <span className="set-rt-stage-name">{s.stage}</span>
                     {s.role && <span className="dim">{s.role}</span>}
                     <span className="set-rt-stage-count dim">{countText}</span>
                   </button>
@@ -568,7 +565,7 @@ export function RoutineForm({
               : undefined
         }
       >
-        <Seg value={kind} label={t('When')} options={PRESETS} onChange={(k) => setKind(k)} />
+        <Seg value={kind} label={t('When')} options={card ? PRESETS.slice(0, 4) : PRESETS} onChange={(k) => setKind(k)} />
         {when[kind]}
       </Field>
       <Field label={t('Title')} hint={t('Optional. The list shows the prompt’s first line without one.')}>
