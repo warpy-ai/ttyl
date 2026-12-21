@@ -364,6 +364,26 @@ enum Motion {
     static let settle = Animation.spring(response: 0.35, dampingFraction: 0.9)
     static let fade = Animation.easeInOut(duration: 0.2)
     static let ringDelay = 0.03
+    /// A tab under the finger, sinking to `pressScale` and back.
+    static let press = Animation.spring(response: 0.25, dampingFraction: 0.6)
+    static let pressScale: CGFloat = 0.92
+    /// The tab bar going under the keyboard and coming back.
+    static let bar = Animation.easeOut(duration: 0.18)
+    /// A tab switch fades the screen out, swaps it, and fades the new one in.
+    static let swapOut = Animation.easeIn(duration: 0.1)
+    static let swapIn = Animation.easeOut(duration: 0.16)
+
+    /// A tab's icon as it becomes the selected one: up a little and back.
+    static func bounce(reduce: Bool) -> some Keyframes<CGFloat> {
+        KeyframeTrack {
+            if reduce {
+                LinearKeyframe(1, duration: 0.01)
+            } else {
+                SpringKeyframe(1.18, duration: 0.12, spring: .snappy)
+                SpringKeyframe(1, duration: 0.3, spring: .bouncy)
+            }
+        }
+    }
 
     static func unfold(ring: Int, reduce: Bool) -> Animation {
         reduce ? fade : comb.delay(Double(ring) * ringDelay)
