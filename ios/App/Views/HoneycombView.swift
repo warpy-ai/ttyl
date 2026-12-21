@@ -13,7 +13,9 @@ import TtylKit
 /// the Captain in the middle and the mates round it, each a cell with its
 /// glyph and its name under it. A working mate glows in its own tint with
 /// an arc turning round it; one that asks glows amber. Picking a mate
-/// (`picked`) dims the rest.
+/// (`picked`) dims the rest. One finger drags the crew about as a map
+/// (`CombPan`): it opens on the mate that asks, glides on after a flick and
+/// stretches past its edges; a crew that fits stays centred.
 struct HoneycombView: View {
     @EnvironmentObject var model: AppModel
     let mates: [Mate]
@@ -35,8 +37,18 @@ struct HoneycombView: View {
     var picked: String?
     /// The Captain's cell was tapped.
     var onHub: () -> Void = {}
+    /// The crew was dragged or pinched.
+    var onMove: () -> Void = {}
 
     @State private var drag: CGSize = .zero
+    /// How far the crew is panned from the Captain in the middle.
+    @State private var pan: CGSize?
+    /// The pan when the finger came down.
+    @State private var panFrom: CGSize?
+    /// The crew has been dragged: a new size keeps its pan instead of opening it again.
+    @State private var panned = false
+    /// Two fingers are down: the spread to the Captain, not a pan.
+    @GestureState private var spreading = false
     /// Off while another screen covers home, so the halos stop drawing.
     @State private var onScreen = true
     @State private var appeared = false
@@ -84,30 +96,42 @@ struct HoneycombView: View {
         let cells = Honeycomb.cells(Self.filled(mates.count + (hub ? 1 : 0) + (onAdd == nil ? 0 : 1)))
         let shown = appeared && !launchCovered
         GeometryReader { geo in
-            TimelineView(.animation(minimumInterval: 1 / Theme.ditherFPS, paused: !animate)) { ctx in
-                let time = animate ? ctx.date.timeIntervalSinceReferenceDate : 0
-                let placed = place(cells, in: geo.size)
-                ZStack {
-                    if !hub { ghosts(cells, in: geo.size) }
-                    halos(placed, time: time, shown: shown)
-                    if hub {
-                        arcs(placed, time: time, shown: shown)
-                        HubCell(point: point(0, cells, in: geo.size), appeared: shown, reduce: reduceMotion,
-                                faded: picked != nil, onTap: onHub)
+            // Animatable, so the halos and arcs glide with the cells after a flick.
+            PanLayer(shift: hub ? (pan ?? .zero) : drag) { shift in
+                TimelineView(.animation(minimumInterval: 1 / Theme.ditherFPS, paused: !animate)) { ctx in
+                    let time = animate ? ctx.date.timeIntervalSinceReferenceDate : 0
+                    let placed = place(cells, in: geo.size, shift)
+                    ZStack {
+                        if !hub { ghosts(cells, in: geo.size, shift) }
+                        halos(placed, time: time, shown: shown)
+                        if hub {
+                            arcs(placed, time: time, shown: shown)
+                            HubCell(point: point(0, cells, in: geo.size, shift), appeared: shown, reduce: reduceMotion,
+                                    faded: picked != nil, onTap: onHub)
+                        }
+                        ForEach(placed) { p in
+                            Bubble(p: p, centered: !hub && p.index == centerIndex, spin: spin(p, time),
+                                   appeared: shown, reduce: reduceMotion, ring: !hub && !pans && p.index == centerIndex,
+                                   crew: hub, onOpen: onOpen)
+                        }
                     }
-                    ForEach(placed) { p in
-                        Bubble(p: p, centered: !hub && p.index == centerIndex, spin: spin(p, time),
-                               appeared: shown, reduce: reduceMotion, ring: !hub && !pans && p.index == centerIndex,
-                               crew: hub, onOpen: onOpen)
-                    }
+                    .frame(width: geo.size.width, height: geo.size.height)
                 }
-                .frame(width: geo.size.width, height: geo.size.height)
             }
             .contentShape(Rectangle())
             .gesture(dragGesture(cells), isEnabled: pans && !hub)
-            .simultaneousGesture(MagnifyGesture().onEnded { v in
-                if Pinch.spreads(v.magnification) { onSpread() }
-            })
+            .gesture(panGesture(cells, in: geo.size), isEnabled: hub)
+            .simultaneousGesture(MagnifyGesture()
+                .updating($spreading) { _, on, _ in on = true }
+                .onChanged { _ in if hub { onMove() } }
+                .onEnded { v in
+                    if Pinch.spreads(v.magnification) { onSpread() }
+                })
+            .onAppear { if hub, pan == nil { pan = start(cells, in: geo.size) } }
+            .onChange(of: geo.size) { _, size in
+                guard hub else { return }
+                pan = panned ? clamped(pan ?? .zero, cells, in: size) : start(cells, in: size)
+            }
         }
         .clipped()
         .sensoryFeedback(.selection, trigger: centerIndex)
@@ -131,21 +155,21 @@ struct HoneycombView: View {
     // ---- layout ------------------------------------------------------------
 
     /// Cell `i`'s offset from the middle of the view.
-    private func offset(_ i: Int, _ cells: [(q: Int, r: Int)]) -> CGPoint {
+    private func offset(_ i: Int, _ cells: [(q: Int, r: Int)], _ shift: CGSize) -> CGPoint {
         let c = cells[i], f = cells[min(focus, cells.count - 1)]
         let p = Honeycomb.point(q: c.q, r: c.r, spacing: spacing)
         let fp = Honeycomb.point(q: f.q, r: f.r, spacing: spacing)
-        return CGPoint(x: CGFloat(p.x - fp.x) + drag.width, y: CGFloat(p.y - fp.y) + drag.height)
+        return CGPoint(x: CGFloat(p.x - fp.x) + shift.width, y: CGFloat(p.y - fp.y) + shift.height)
     }
 
-    private func point(_ cell: Int, _ cells: [(q: Int, r: Int)], in size: CGSize) -> CGPoint {
-        let at = offset(cell, cells)
+    private func point(_ cell: Int, _ cells: [(q: Int, r: Int)], in size: CGSize, _ shift: CGSize) -> CGPoint {
+        let at = offset(cell, cells, shift)
         return CGPoint(x: size.width / 2 + at.x, y: size.height / 2 + at.y)
     }
 
-    private func place(_ cells: [(q: Int, r: Int)], in size: CGSize) -> [Placed] {
+    private func place(_ cells: [(q: Int, r: Int)], in size: CGSize, _ shift: CGSize) -> [Placed] {
         mates.enumerated().map { i, m in
-            let at = offset(slot(i), cells)
+            let at = offset(slot(i), cells, shift)
             let lens = Honeycomb.lens(distance: Double(hypot(at.x, at.y)), falloff: falloff)
             return Placed(
                 mate: m, index: slot(i),
@@ -158,9 +182,9 @@ struct HoneycombView: View {
 
     // ---- drawing -----------------------------------------------------------
 
-    private func ghosts(_ cells: [(q: Int, r: Int)], in size: CGSize) -> some View {
+    private func ghosts(_ cells: [(q: Int, r: Int)], in size: CGSize, _ shift: CGSize) -> some View {
         ForEach(mates.count..<cells.count, id: \.self) { i in
-            let at = offset(i, cells)
+            let at = offset(i, cells, shift)
             let lens = Honeycomb.lens(distance: Double(hypot(at.x, at.y)), falloff: falloff)
             let d = base * CGFloat(lens.scale) * 0.82
             let ghost = Circle()
@@ -408,6 +432,51 @@ struct HoneycombView: View {
 
     // ---- gestures ----------------------------------------------------------
 
+    /// The pans the crew can take in a view `size`: its cells (the
+    /// Captain's and the mates'), with room for a cell and its name round them.
+    private func bounds(_ cells: [(q: Int, r: Int)], in size: CGSize) -> (x: ClosedRange<Double>, y: ClosedRange<Double>) {
+        let e = CombPan.extent(Array(cells.prefix(mates.count + 1)), spacing: spacing, margin: Double(base) / 2 + 36)
+        return (CombPan.range(e.x, view: size.width), CombPan.range(e.y, view: size.height))
+    }
+
+    private func clamped(_ p: CGSize, _ cells: [(q: Int, r: Int)], in size: CGSize) -> CGSize {
+        let b = bounds(cells, in: size)
+        return CGSize(width: CombPan.clamp(p.width, b.x), height: CombPan.clamp(p.height, b.y))
+    }
+
+    /// Where the crew opens: on the first mate that asks, else on the Captain.
+    private func start(_ cells: [(q: Int, r: Int)], in size: CGSize) -> CGSize {
+        guard let i = mates.firstIndex(where: { model.board.bubble(of: $0) == .ask }) else {
+            return clamped(.zero, cells, in: size)
+        }
+        let c = cells[slot(i)], p = Honeycomb.point(q: c.q, r: c.r, spacing: spacing)
+        return clamped(CGSize(width: -p.x, height: -p.y), cells, in: size)
+    }
+
+    /// One finger pans the crew; a flick glides on and settles inside its bounds.
+    private func panGesture(_ cells: [(q: Int, r: Int)], in size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 6)
+            .onChanged { v in
+                guard !spreading else { return }
+                let from = panFrom ?? pan ?? .zero
+                if panFrom == nil {
+                    panFrom = from
+                    panned = true
+                    onMove()
+                }
+                let b = bounds(cells, in: size)
+                pan = CGSize(width: CombPan.rubber(from.width + v.translation.width, b.x, view: size.width),
+                             height: CombPan.rubber(from.height + v.translation.height, b.y, view: size.height))
+            }
+            .onEnded { v in
+                guard let from = panFrom else { return }
+                panFrom = nil
+                let to = clamped(CGSize(width: from.width + v.predictedEndTranslation.width,
+                                        height: from.height + v.predictedEndTranslation.height), cells, in: size)
+                withAnimation(reduceMotion ? Motion.fade : Motion.comb) { pan = to }
+            }
+    }
+
     private func dragGesture(_ cells: [(q: Int, r: Int)]) -> some Gesture {
         DragGesture(minimumDistance: 6)
             .onChanged { v in drag = v.translation }
@@ -500,4 +569,18 @@ struct ConnectingDots: View {
             }
         }
     }
+}
+
+/// Hands its content the shift as it animates, frame by frame, so what the
+/// content draws itself (the halos' Canvas) moves with what it lays out.
+private struct PanLayer<Content: View>: View, Animatable {
+    var shift: CGSize
+    @ViewBuilder var content: (CGSize) -> Content
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(shift.width, shift.height) }
+        set { shift = CGSize(width: newValue.first, height: newValue.second) }
+    }
+
+    var body: some View { content(shift) }
 }
