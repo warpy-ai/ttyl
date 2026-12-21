@@ -12,7 +12,7 @@ import { step, type Recall } from '../lib/history.ts'
 import { TYPE_EVENT, type TypeDetail } from '../lib/typing.ts'
 import { agentOf, agentView, loadAgents, routerAgents, useAgents } from '../lib/agents.ts'
 import { ModelPick } from '../components/ModelPick.tsx'
-import { STEER_EVENT, SteerKnob, SteerWheel } from '../components/SteerWheel.tsx'
+import { knobFill, STEER_EVENT, SteerKnob, SteerWheel } from '../components/SteerWheel.tsx'
 import { patchOf, type Settings } from '../lib/steer.ts'
 import { useSlashMenu } from '../components/SlashMenu.tsx'
 import type { DaemonState } from '../lib/store.ts'
@@ -438,7 +438,7 @@ function MateModel({ bridge, mate, returnFocus }: { bridge: Bridge; mate: MateVi
         onSettings={patch}
         returnFocus={returnFocus}
       />
-      <SteerKnob id={mate.id} fill={0} open={!!wheel} label={t('Steer {name}', { name })} onOpen={(at, drag) => setWheel({ at, drag })} />
+      <SteerKnob id={mate.id} fill={knobFill(mate.steer)} captain={mate.steer?.by === 'captain' && !mate.steer.pinned} open={!!wheel} label={t('Steer {name}', { name })} onOpen={(at, drag) => setWheel({ at, drag })} />
       {wheel && (
         <SteerWheel
           at={wheel.at}

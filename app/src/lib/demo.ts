@@ -2917,6 +2917,7 @@ export function createDemoBridge(): Shell {
           later?: LaterReq
           global?: boolean
           role?: string
+          pinned?: boolean
         }
         if (p.global !== undefined && p.global !== !!c.global) {
           if (c.parent) fail("a helper can't be global")
@@ -2935,6 +2936,9 @@ export function createDemoBridge(): Shell {
         if (p.model !== undefined) c.model = p.model.trim() || null
         if (p.effort !== undefined) c.effort = p.effort.trim() || null
         if (p.permission_mode !== undefined) c.permission_mode = p.permission_mode
+        // As ttyld: the owner steering by hand pins the mate, so the Captain leaves it alone.
+        if (p.model !== undefined || p.effort !== undefined || p.permission_mode !== undefined) c.steer = { by: 'owner', at: Date.now(), pinned: true }
+        if (p.pinned !== undefined) c.steer = { ...(c.steer ?? { by: '', at: 0 }), pinned: p.pinned }
         if (p.name !== undefined) {
           c.name = p.name ? p.name.toLowerCase() : null
           c.suggested_name = null

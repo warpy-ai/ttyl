@@ -221,3 +221,23 @@ test('with no pick the corner names the model the session reports', async () => 
   )
   expect(host.querySelector('.mp-name')?.textContent).toBe('Opus 5.5')
 })
+
+test('a mate the owner steered shows a lock and “pinned by you”, and Unpin hands it back to the Captain', async () => {
+  const sent: object[] = []
+  const pinned = { ...mate, steer: { by: 'owner', at: 1, pinned: true } } as MateView
+  const noop = () => {}
+  await act(async () => root.render(<ModelPick agents={AGENTS} current="opus" mate={pinned} forNew={false} onOpenChange={noop} onPick={noop} onSettings={(p) => void sent.push(p)} returnFocus={noop} />))
+  const chip = host.querySelector('.mp-chip')!
+  expect([!!chip.querySelector('.mp-lock'), chip.querySelector('.mp-pinned-by')?.textContent, !!chip.querySelector('.mp-captain-tag')]).toEqual([true, 'pinned by you', false])
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-haspopup=listbox]')!.click())
+  await act(async () => host.querySelector<HTMLButtonElement>('.mp-unpin')!.click())
+  expect(sent).toEqual([{ pinned: false }])
+})
+
+test('a mate the Captain changed carries a Captain tag until the owner steers it', async () => {
+  const noop = () => {}
+  const steered = { ...mate, steer: { by: 'captain', at: 1, pinned: false } } as MateView
+  await act(async () => root.render(<ModelPick agents={AGENTS} current="opus" mate={steered} forNew={false} onOpenChange={noop} onPick={noop} onSettings={noop} returnFocus={noop} />))
+  expect(host.querySelector('.mp-chip .mp-captain-tag')?.textContent).toBe('Captain')
+  expect(host.querySelector('.mp-chip .mp-lock')).toBeNull()
+})

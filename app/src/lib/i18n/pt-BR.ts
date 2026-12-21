@@ -2955,6 +2955,11 @@ const ptBR: Record<string, string> = {
   'What the wheel steers': 'O que a roda pilota',
   'this chat': 'este chat',
   'the crew': 'o crew',
+  // components/ModelPick.tsx (steering: pinned and Captain marks)
+  'pinned by you': 'fixado por você',
+  'The Captain last changed this mate. Steer it to take it back.': 'O Capitão mudou este parça por último. Pilote-o pra retomar.',
+  'Unpin': 'Soltar',
+  'The Captain may steer it again, inside the crew’s bounds': 'O Capitão pode pilotá-lo de novo, dentro dos limites do crew',
   // lib/keys.ts (the keys sheet: steering)
   'Steering': 'Pilotagem',
   'Steer the mate': 'Pilotar o parça',

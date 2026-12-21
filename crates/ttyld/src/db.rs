@@ -961,6 +961,11 @@ const MIGRATIONS: &[&str] = &[
         held_at    INTEGER NOT NULL,
         PRIMARY KEY (workspace, run)
     )",
+    // Who last steered a mate's model, effort or mode (`owner` or `captain`),
+    // when, and whether the owner pinned it (docs/CREW-STEERING.md).
+    "ALTER TABLE mates ADD COLUMN steer_by TEXT",
+    "ALTER TABLE mates ADD COLUMN steer_at INTEGER",
+    "ALTER TABLE mates ADD COLUMN steer_pinned INTEGER NOT NULL DEFAULT 0",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

@@ -99,10 +99,12 @@
 }
 
 /* The chip's quieter marks: a lock on a pinned mate, a Captain tag on one it changed. */
-.mp-pin { display: inline-flex; align-items: center; gap: 4px; flex: none; }
-.mp-pin svg { color: var(--text-dim); }
 .mp-pinned-by { color: var(--text-dim); font-size: 11px; }
 .mp-captain-tag { display: inline-flex; align-items: center; gap: 4px; color: var(--working); font-size: 11px; }
 .steer-error { color: var(--error); font-size: 12px; }
 
 .steer-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.mp-lock { flex: none; color: var(--text-dim); }
+.mp-unpin { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; color: var(--text-dim); white-space: nowrap; }
+.mp-unpin:hover { color: var(--text); background: var(--fill-soft); }
+.mp-unpin:focus-visible { outline: 1px solid var(--edge-strong); }

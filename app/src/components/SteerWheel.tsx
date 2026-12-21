@@ -46,6 +46,18 @@ export const STEER_EVENT = 'ttyl:steer'
 
 // ---- the knob ----
 
+/** The steer mark for lines and tags (S4): a gauge with its needle. */
+export function SteerGlyph({ size = 14 }: { size?: number }) {
+  return (
+    <svg className="steer-glyph" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M3.5 17a8.5 8.5 0 0 1 17 0M12 17l4.5-6.5M12 17h.01" />
+    </svg>
+  )
+}
+
+/** How full a closed knob is: steered, by anyone, fills it. */
+export const knobFill = (steer?: { by: string } | null) => (steer?.by ? 1 : 0)
+
 /**
  * The closed knob: a 16 px circle with four reticle ticks, filled a third
  * per ring set. A dot at its top right says the Captain last changed it.

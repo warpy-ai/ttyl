@@ -69,6 +69,10 @@ pub struct MateView {
     /// ask). `None` while they agree or the worker has not said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode_applied: Option<PermissionMode>,
+    /// Who last set its model, effort or mode, and whether the Captain may
+    /// change them (docs/CREW-STEERING.md).
+    #[serde(default)]
+    pub steer: Steer,
     /// The model id its session reported running (`claude-opus-5-5`), when
     /// it has said. `None` before the first turn or for agents that don't.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -144,6 +148,21 @@ pub struct MateView {
     /// host as a prefix, `{host}:{id}`, which clients treat as opaque.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
+}
+
+/// Who last steered a mate ([`MateView::steer`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Steer {
+    /// `owner` or `captain`; empty while nobody has steered the mate.
+    #[serde(default)]
+    pub by: String,
+    /// Unix ms of that steer; 0 while none.
+    #[serde(default)]
+    pub at: i64,
+    /// Set by any owner `PATCH` of model, effort or permission_mode. The
+    /// Captain leaves a pinned mate alone.
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 /// The tool call a mate's session is running ([`MateView::busy`]).
@@ -445,6 +464,11 @@ pub struct PatchMate {
     /// Sets what the mate may do without asking, from the next tool call.
     #[serde(default)]
     pub permission_mode: Option<PermissionMode>,
+    /// Sending `model`, `effort` or `permission_mode` pins the mate, so the
+    /// Captain leaves it alone. `Some(false)` unpins it; `Some(true)` pins it
+    /// without changing anything else.
+    #[serde(default)]
+    pub pinned: Option<bool>,
     /// Puts the mate off (⌘L in the inbox), or brings it back.
     #[serde(default)]
     pub later: Option<Later>,

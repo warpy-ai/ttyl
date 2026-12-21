@@ -15,7 +15,8 @@ use ttyl_api::api::{
     ApprovalView, ArchivedMate, ArtifactKind, ArtifactRef, AttachIn, Attachment, AttachmentKind,
     CreateMate, Delivery, FileRef, MateView, MessageView, PatchMate, PermissionMode, QueuedMessage,
     Rating, Role, RouteDecision, RouteRule, RouteView, SearchSource, SearchStatus, SearchView,
-    SendMessage, SendResult, SessionState, StreamEvent, TalkKind, Tone, WindowState, EFFORT_LEVELS,
+    SendMessage, SendResult, SessionState, Steer, StreamEvent, TalkKind, Tone, WindowState,
+    EFFORT_LEVELS,
 };
 use ttyl_api::channel::{Behavior, ChannelFrame, DaemonFrame, EventKind, EventMeta};
 use ttyl_api::{sanitize_emoji, validate_name, ChannelState, Status};
@@ -121,6 +122,8 @@ struct Record {
     /// What it covers, as the owner put it; `None` for its default
     /// (core/roster.rs).
     role: Option<String>,
+    /// Who last set its model, effort or mode (core/steer.rs).
+    steer: Steer,
 }
 
 struct Live {
@@ -729,6 +732,7 @@ impl Core {
             queued: Self::queued_of(inner, l),
             commands: l.commands.clone(),
             mode_applied: l.reported_mode.filter(|m| *m != l.rec.permission_mode),
+            steer: l.rec.steer.clone(),
             model_running: l.reported_model.clone(),
             parent: l.rec.parent.clone(),
             agent_type: l.rec.agent_type.clone(),
@@ -1108,6 +1112,7 @@ impl Core {
                 global: false,
                 invited: BTreeSet::new(),
                 role: None,
+                steer: Steer::default(),
             };
             // A number nobody has used yet (`new_workspace`, `@pam:12`)
             // makes that workspace. Workspace 1 needs no row: it always
@@ -1468,6 +1473,8 @@ impl Core {
     pub fn patch(&self, id: &str, req: PatchMate) -> Result<MateView> {
         let mut inner = self.lock();
         open_live(&inner, id)?;
+        // Checked before anything is written.
+        let settings = steer::Settings::of_patch(&req)?;
         if let Some(raw) = req.name {
             let name = if raw.trim().is_empty() {
                 None
@@ -1560,82 +1567,31 @@ impl Core {
                 }
             }
         }
-        if let Some(raw) = req.model.as_deref() {
-            let model = match raw.trim() {
-                "" => None,
-                m => Some(check_model(m)?),
+        if !settings.is_empty() {
+            let pin = Steer {
+                by: steer::OWNER.into(),
+                at: now_ms(),
+                pinned: true,
             };
-            let before = inner.live.get(id).unwrap().rec.model.clone();
-            if model != before {
-                inner.db.execute(
-                    "UPDATE mates SET model = ?2 WHERE id = ?1",
-                    params![id, model],
-                )?;
-                let agent = crate::agents::agent_of(model.as_deref()).id;
-                self.follow(&inner, id, sessions::Follow::Agent(agent))?;
-                let l = inner.live.get_mut(id).unwrap();
-                l.rec.model = model.clone();
-                let idle = l.derived.status == Status::Waiting;
-                Self::audit(
-                    &inner,
-                    "mate_model",
-                    Some(id),
-                    model.as_deref().unwrap_or(""),
-                );
-                // An idle session moves to the new model now, with the
-                // recent conversation; a busy one on its next restart.
-                if idle {
-                    drop(inner);
-                    let from = crate::agents::agent_of(before.as_deref());
-                    let to = crate::agents::agent_of(model.as_deref());
-                    if from.id != to.id {
-                        // Another agent: it gets what was done, not only said.
-                        self.switch_agent(id, from.label, to.label)?;
-                    } else {
-                        self.restart(id)?;
-                    }
-                    inner = self.lock();
+            let moved = self.write_settings(&mut inner, id, &settings, pin)?;
+            // An idle session moves to the new model now, with the recent
+            // conversation; a busy one on its next restart.
+            let idle = inner.live[id].derived.status == Status::Waiting;
+            if let Some(m) = moved.filter(|_| idle) {
+                drop(inner);
+                if m.from.id != m.to.id {
+                    // Another agent: it gets what was done, not only said.
+                    self.switch_agent(id, m.from.label, m.to.label)?;
+                } else {
+                    self.restart(id)?;
                 }
+                inner = self.lock();
             }
         }
-        if req.effort.is_some() || req.permission_mode.is_some() {
-            let l = inner.live.get_mut(id).unwrap();
-            if let Some(raw) = req.effort.as_deref() {
-                l.rec.effort = match raw.trim() {
-                    "" => None,
-                    e if EFFORT_LEVELS.contains(&e) => Some(e.to_owned()),
-                    e => {
-                        return Err(CoreError::BadRequest(format!(
-                            "`{e}` isn't an effort level: use {}",
-                            EFFORT_LEVELS.join(", ")
-                        )))
-                    }
-                };
-            }
-            if let Some(mode) = req.permission_mode {
-                l.rec.permission_mode = mode;
-                // What the worker reported was for the old pick; it says again.
-                l.reported_mode = None;
-            }
-            let frame = settings_frame(&l.rec);
-            if let Some((_, tx)) = &l.channel {
-                let _ = tx.send(frame);
-            }
-            let (effort, mode) = (l.rec.effort.clone(), l.rec.permission_mode);
-            inner.db.execute(
-                "UPDATE mates SET effort = ?2, permission_mode = ?3 WHERE id = ?1",
-                params![id, effort, mode.as_str()],
-            )?;
-            Self::audit(
-                &inner,
-                "mate_settings",
-                Some(id),
-                &format!(
-                    "{} {}",
-                    effort.as_deref().unwrap_or("default"),
-                    mode.as_str()
-                ),
-            );
+        if let Some(pinned) = req.pinned {
+            let mut s = inner.live[id].rec.steer.clone();
+            s.pinned = pinned;
+            steer::set_steer(&mut inner, id, s)?;
         }
         if req.dismiss_suggestion {
             inner
@@ -5218,7 +5174,7 @@ fn settings_frame(rec: &Record) -> DaemonFrame {
 /// The columns [`row_to_record`] reads, in its order.
 const MATE_COLUMNS: &str = "id, number, name, profile, slot, secret, window, suggested_name,
      suggested_once, created_at, workspace, model, effort, permission_mode, parent_id,
-     agent_type, global, role";
+     agent_type, global, role, steer_by, steer_at, steer_pinned";
 
 /// A mate's row. Its invites are another table's: none until loaded.
 fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
@@ -5245,6 +5201,11 @@ fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
         global: r.get::<_, i64>(16)? != 0,
         invited: BTreeSet::new(),
         role: r.get(17)?,
+        steer: Steer {
+            by: r.get::<_, Option<String>>(18)?.unwrap_or_default(),
+            at: r.get::<_, Option<i64>>(19)?.unwrap_or(0),
+            pinned: r.get::<_, i64>(20)? != 0,
+        },
     })
 }
 
@@ -5468,6 +5429,7 @@ mod skills;
 mod sleep;
 mod sources;
 mod stats;
+mod steer;
 mod subagents;
 mod switch;
 mod talks;
