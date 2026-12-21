@@ -10,6 +10,7 @@ import { agentOf, agentView, type AgentView } from '../lib/agents.ts'
 import { EFFORTS, MODES } from '../lib/commands-builtin.ts'
 import { t } from '../lib/i18n/index.ts'
 import { hint, keyLabel, matches, modDown } from '../lib/keys.ts'
+import { steerSound } from '../lib/sound.ts'
 import {
   anchor,
   arc,
@@ -106,13 +107,76 @@ function Fill({ r, fill, cx = 0, cy = 0 }: { r: number; fill: number; cx?: numbe
   return <path className="steer-fill" d={`M${cx} ${cy}L${cx} ${cy - r}A${r} ${r} 0 ${fill > 0.5 ? 1 : 0} 1 ${f(end.x)} ${f(end.y)}Z`} />
 }
 
+/** Matches the sweep in steer.css. */
+const SWEEP_MS = 700
+
+/** A knob's change on its way: `busy` while the request is out, `set` for the sweep once it lands. */
+export type KnobState = 'busy' | 'set' | null
+
+/** Shows `track`ed requests on the knob: a spinner while one is out, a sweep when it lands. */
+export function useKnobState(): [KnobState, (p: Promise<unknown>) => void] {
+  const [state, setState] = useState<KnobState>(null)
+  const timer = useRef(0)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const track = useCallback((p: Promise<unknown>) => {
+    clearTimeout(timer.current)
+    setState('busy')
+    p.then(
+      (ok) => {
+        setState(ok === false ? null : 'set')
+        timer.current = window.setTimeout(() => setState(null), SWEEP_MS)
+      },
+      () => setState(null),
+    )
+  }, [])
+  return [state, track]
+}
+/**
+ * How near the pointer is to each closed knob, 0 to 1, as its `--near`:
+ * its halo grows in as the hand comes, and it ticks once when the hand
+ * arrives. One listener serves every knob on screen.
+ */
+const NEAR_PX = 72
+const knobs = new Set<HTMLElement>()
+let nearAt: { x: number; y: number } | null = null
+const onNearMove = (e: PointerEvent) => {
+  if (!nearAt) requestAnimationFrame(nearFrame)
+  nearAt = { x: e.clientX, y: e.clientY }
+}
+function nearFrame() {
+  const at = nearAt
+  nearAt = null
+  if (!at) return
+  for (const el of knobs) {
+    // An open knob is under its wheel's hub, which has its own marks.
+    if (el.classList.contains('open')) continue
+    const r = el.getBoundingClientRect()
+    const x = r.left + r.width / 2
+    const near = Math.max(0, Math.min(1, 1 - (Math.hypot(at.x - x, at.y - r.top - r.height / 2) - r.width / 2) / NEAR_PX))
+    el.style.setProperty('--near', near.toFixed(2))
+    if (near > 0.6 && !el.dataset.near) {
+      el.dataset.near = ''
+      steerSound('near', x)
+    } else if (near === 0) delete el.dataset.near
+  }
+}
+function trackNear(el: HTMLElement) {
+  knobs.add(el)
+  if (knobs.size === 1) window.addEventListener('pointermove', onNearMove, { passive: true })
+  return () => {
+    knobs.delete(el)
+    if (!knobs.size) window.removeEventListener('pointermove', onNearMove)
+  }
+}
+
 /**
  * The steer button. Click it, press and drag up from it, or press Mod+; in
  * its line. `fill` is how much of it the owner set; `captain` marks a
- * mate the Captain last changed.
+ * mate the Captain last changed; `state` a change on its way.
  */
-export function SteerKnob({ id, fill, captain = false, open, onOpen, label }: { id: string; fill: number; captain?: boolean; open: boolean; onOpen(at: { x: number; y: number }, drag: { x: number; y: number; pointerId: number } | null, crew?: Bounds | true): void; label: string }) {
+export function SteerKnob({ id, fill, captain = false, open, onOpen, label, state = null }: { id: string; fill: number; captain?: boolean; open: boolean; onOpen(at: { x: number; y: number }, drag: { x: number; y: number; pointerId: number } | null, crew?: Bounds | true): void; label: string; state?: KnobState }) {
   const ref = useRef<HTMLButtonElement>(null)
+  useEffect(() => trackNear(ref.current!), [])
   const centre = () => {
     const r = ref.current!.getBoundingClientRect()
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
@@ -133,6 +197,7 @@ export function SteerKnob({ id, fill, captain = false, open, onOpen, label }: { 
       type="button"
       className={`steer-knob${open ? ' open' : ''}`}
       data-steer={id}
+      data-state={state ?? undefined}
       aria-label={label}
       aria-haspopup="dialog"
       aria-expanded={open}
@@ -142,6 +207,7 @@ export function SteerKnob({ id, fill, captain = false, open, onOpen, label }: { 
       onPointerDown={(e) => {
         if (e.button !== 0 || open) return
         e.preventDefault()
+        steerSound('grab', centre().x)
         onOpen(centre(), { x: e.clientX, y: e.clientY, pointerId: e.pointerId })
       }}
       // Space or Enter on the focused knob.
@@ -203,8 +269,12 @@ export function SteerWheel(p: WheelProps) {
   const [typed, setTyped] = useState('')
   const [phase, setPhase] = useState<Phase>('opening')
   const [crewMode, setCrewMode] = useState(p.crew?.start === 'crew')
-  const crew = useCrew(p.crew?.bounds ?? null, rim, agents)
+  const crew = useCrew(p.crew?.bounds ?? null, rim, agents, at.x)
   const dragging = useRef(p.drag)
+  // Held: the hub shows its reticle while a press drags.
+  const [held, setHeld] = useState(!!p.drag)
+  // Where the pointer last landed, so a refused option sounds once, not on every move.
+  const landed = useRef('')
   const moved = useRef(false)
   const grab = useRef<Ring | null>(null)
   const dialog = useRef<HTMLDivElement>(null)
@@ -241,13 +311,25 @@ export function SteerWheel(p: WheelProps) {
     setPhase('closing')
     window.setTimeout(() => (after?.(), p.onClose()), matchMedia('(prefers-reduced-motion: reduce)').matches ? 100 : 140)
   }, [p])
+  const leave = () => (steerSound('remove', at.x), close())
   const commit = () => {
-    if (crewMode && p.crew) return close(() => p.crew!.onSet(crew.bounds))
+    if (crewMode && p.crew) return (steerSound('pin', at.x), close(() => p.crew!.onSet(crew.bounds)))
     const next = settings()
     // Opening and pressing ↵ changes nothing.
     const same = next.mode === current.mode && (next.effort ?? null) === (current.effort ?? null) && (next.model ?? null) === (current.model ?? null)
+    steerSound(same ? 'remove' : 'take', at.x)
     close(same ? undefined : () => p.onCommit(next))
   }
+
+  // A ring or an option changed, by key or by pointer: its click, never on opening.
+  const heard = useRef({ ring, cand })
+  useEffect(() => {
+    const was = heard.current
+    heard.current = { ring, cand }
+    if (ring !== was.ring) steerSound('ring', at.x)
+    const k = cand.findIndex((v, i) => v !== was.cand[i])
+    if (k >= 0) steerSound('cross', at.x, cand[k])
+  }, [ring, cand, at.x])
 
   // ↑ sets the ring you leave; effort is skipped where it doesn't reach the agent.
   const go = (to: number) => {
@@ -264,18 +346,21 @@ export function SteerWheel(p: WheelProps) {
   const track = (x: number, y: number, down = false) => {
     const h = hit(x - cx, y - cy, counts, scale)
     if (!h) return
+    const r = crewMode ? (grab.current ?? h.ring) : h.ring
+    const refused = crewMode ? crew.refuses(r, h.sector) : off(r) || !okOn(r)[h.sector]
+    const where = `${r}:${h.sector}`
+    if (refused && landed.current !== where) steerSound('disabled', at.x)
+    landed.current = where
     if (crewMode) {
       // A drag keeps to the ring it grabbed.
       if (down) grab.current = h.ring
       return crew.point(grab.current ?? h.ring, h.sector, down)
     }
     go(h.ring)
-    const target = off(h.ring) ? null : h.ring
-    if (target === null) return
-    if (okOn(target)[h.sector]) choose(target, h.sector)
+    if (!refused) choose(h.ring, h.sector)
   }
   const release = (x: number, y: number) => {
-    if (!hit(x - cx, y - cy, counts, scale)) return close()
+    if (!hit(x - cx, y - cy, counts, scale)) return leave()
     commit()
   }
 
@@ -295,6 +380,8 @@ export function SteerWheel(p: WheelProps) {
       if (!d) return
       dragging.current = null
       grab.current = null
+      setHeld(false)
+      steerSound('release', at.x)
       // A click on the knob only opens it; a drag commits where it lets go. Crew mode waits for ↵.
       if (moved.current && !crewMode) release(e.clientX, e.clientY)
       moved.current = false
@@ -306,7 +393,7 @@ export function SteerWheel(p: WheelProps) {
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return
-    if (matches(e, 'wheel-leave')) return (e.preventDefault(), e.stopPropagation(), close())
+    if (matches(e, 'wheel-leave')) return (e.preventDefault(), e.stopPropagation(), leave())
     if (matches(e, 'wheel-set')) return (e.preventDefault(), e.stopPropagation(), commit())
     if (p.crew && matches(e, 'wheel-crew')) return (e.preventDefault(), setRing(crewMode ? firstRing() : 0), setCrewMode(!crewMode))
     if (crewMode) {
@@ -357,9 +444,11 @@ export function SteerWheel(p: WheelProps) {
   return createPortal(
     <div className={`steer-layer ${phase}`} onPointerDown={(e) => {
       // Pressing in the fan starts a drag that commits where it lets go; pressing outside leaves.
-      if (!hit(e.clientX - cx, e.clientY - cy, counts, scale)) return close()
+      if (!hit(e.clientX - cx, e.clientY - cy, counts, scale)) return leave()
       dragging.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId }
       moved.current = true
+      setHeld(true)
+      steerSound('grab', at.x)
       track(e.clientX, e.clientY, true)
     }}>
       <div className="steer-scrim" aria-hidden />
@@ -369,7 +458,7 @@ export function SteerWheel(p: WheelProps) {
           {crewMode ? crew.draw(cx, cy, R, ring) : RINGS3.map((i) => <RingDraw key={i} i={i} cx={cx} cy={cy} r={R[i]} state={i === ring ? 'active' : off(i) ? 'pending' : set[i] ? 'set' : 'pending'} k={cand[i]} rim={rim} lit={lit} />)}
           {!crewMode && <Link cx={cx} cy={cy} R={R} ring={ring} set={set} cand={cand} counts={counts} off={[modeOff, effortOff, false]} />}
           {cx !== at.x && <path className="steer-tether" d={`M${f(at.x)} ${f(at.y)}L${f(cx)} ${f(cy)}`} />}
-          <g className="steer-hub-group">
+          <g className={`steer-hub-group${held ? ' held' : ''}`}>
             <circle className="steer-hub" cx={cx} cy={cy} r={8} />
             <Fill cx={cx} cy={cy} r={8} fill={fill} />
             {[0, 90, 180, 270].map((a) => {
@@ -377,6 +466,12 @@ export function SteerWheel(p: WheelProps) {
               const w = point(cx, cy, a, 14)
               return <path key={a} className="steer-ink-line" d={`M${f(q.x)} ${f(q.y)}L${f(w.x)} ${f(w.y)}`} />
             })}
+            {/* The drag reticle: crosshair ticks beyond the ring while a press drags. */}
+            <path className="steer-reticle" d={[0, 90, 180, 270].map((a) => {
+              const q = point(cx, cy, a, 17)
+              const w = point(cx, cy, a, 22)
+              return `M${f(q.x)} ${f(q.y)}L${f(w.x)} ${f(w.y)}`
+            }).join('')} />
           </g>
         </svg>
         <div className={`steer-readout${p.crew ? ' captain' : ''}`} style={{ left: cx, top: cy - (p.crew ? 322 : 338) * scale }}>
@@ -547,7 +642,7 @@ function Choices({ ring, cand, rim, choosable, off, onPick }: { ring: Ring; cand
  * Crew mode's state: ranges on rings 1 and 2, a set on the rim. All three
  * rings are live at once, so there is no link; the knob is full.
  */
-function useCrew(start: Bounds | null, rim: readonly RimModel[], agents: readonly AgentView[]) {
+function useCrew(start: Bounds | null, rim: readonly RimModel[], agents: readonly AgentView[], x: number) {
   const from = start ?? OPEN_BOUNDS
   const r0 = rangesOf(from)
   // With "ask me before auto" on, auto stays outside the bounds: its sector is drawn but can't be reached.
@@ -560,6 +655,16 @@ function useCrew(start: Bounds | null, rim: readonly RimModel[], agents: readonl
   const [allowed, setAllowed] = useState<boolean[]>(() => (from.models.length ? rimAllowed(rim, from.models) : rim.map((m) => m.installed)))
   const [focus, setFocus] = useState(() => Math.max(0, rim.findIndex((m) => m.installed)))
   const [focusShown, setFocusShown] = useState(false)
+  // A range end moved, or a model was allowed or dropped: its sound, never on opening.
+  const heard = useRef({ modeHi, eff, allowed })
+  useEffect(() => {
+    const was = heard.current
+    heard.current = { modeHi, eff, allowed }
+    if (modeHi !== was.modeHi) steerSound('ruler', x, modeHi, topMode)
+    const end = eff.findIndex((v, i) => v !== was.eff[i])
+    if (end >= 0) steerSound('ruler', x, eff[end]! - 1, EFFORT_RING.length - 2)
+    if (allowed !== was.allowed) steerSound('toggle', x)
+  }, [modeHi, eff, allowed, topMode, x])
 
   const models = modelsOf(rim, allowed)
   const bounds: Bounds = { ...from, max_mode: PERMISSIONS[modeHi]!.id, effort_min: EFFORT_RING[eff[0]]!.id!, effort_max: EFFORT_RING[eff[1]]!.id!, models }
@@ -581,6 +686,8 @@ function useCrew(start: Bounds | null, rim: readonly RimModel[], agents: readonl
 
   return {
     bounds,
+    /** What the pointer can't take: auto past "ask me before auto", a model this Mac lacks. */
+    refuses: (r: Ring, k: number) => (r === 0 ? k > topMode : r === 2 && !rim[k]?.installed),
     readout: {
       ring: t('crew'),
       to: `${t('up to {mode}', { mode: PERMISSIONS[modeHi]!.short })} · ${EFFORT_RING[eff[0]]!.short}–${EFFORT_RING[eff[1]]!.short}`,
