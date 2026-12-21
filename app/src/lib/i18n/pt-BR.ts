@@ -68,7 +68,7 @@ const ptBR: Record<string, string> = {
   'Describe what the Captain should code': 'Descreva o que o Capitão deve programar',
   'The Captain is coding…': 'O Capitão está programando…',
   'Open coding session': 'Abrir sessão de programação',
-  'Ask the Captain for an update, to delegate work, or select Code directly for direct work.': 'Peça uma atualização ao Capitão, delegue uma tarefa ou selecione Programar para passar a tarefa a ele.',
+  'Ask the Captain for work or an update. Select Code directly to give it a coding turn.': 'Peça uma tarefa ou uma atualização ao Capitão. Selecione Programar para ele escrever o código.',
   'Table': 'Tabela',
   'Image': 'Imagem',
   'Page': 'Página',

@@ -1093,7 +1093,7 @@ export function RouterPanel({
         <div className="router-scroll" ref={list}>
         {!routerOnly && <Roster bridge={bridge} workspace={workspace} mates={mates} lines={lines ?? []} onOpen={(id) => onPeek?.(id)} />}
         <ol className="router-lines" aria-live="polite" ref={inner}>
-          {lines.length === 0 && <li className="dim router-empty">{t('Ask the Captain for an update, to delegate work, or select Code directly for direct work.')}</li>}
+          {lines.length === 0 && <li className="dim router-empty">{t('Ask the Captain for work or an update. Select Code directly to give it a coding turn.')}</li>}
           {withMerges(rows, merges).map((r) =>
             r.kind === 'merge' ? (
               <li key={r.id} className="router-merge">
