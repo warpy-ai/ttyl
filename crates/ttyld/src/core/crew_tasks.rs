@@ -525,6 +525,80 @@ pub(super) fn drop_for_pr(
     ended_mates
 }
 
+/// The merged pull request `task` is only about, as `(repo, number)`: its
+/// refs (and the issues the pull request closes) all name one merged PR.
+/// Work like that is settled whatever claim or queue row still carries it.
+pub(super) fn settled_pr(db: &Connection, task: &str) -> Option<(String, u64)> {
+    for (repo, number) in pr_refs(task) {
+        let repos: Vec<String> = db
+            .prepare("SELECT DISTINCT repo FROM merges WHERE number = ?1 AND state = 'merged'")
+            .and_then(|mut s| {
+                s.query_map([number as i64], |r| r.get(0))
+                    .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        for r in repos {
+            if repo.as_deref().is_some_and(|x| !x.eq_ignore_ascii_case(&r)) {
+                continue;
+            }
+            let mut closes = closes_of(db, &r, number);
+            closes.extend(closing_issues(task));
+            if names_only(task, &r, number, &closes) {
+                return Some((r, number));
+            }
+        }
+    }
+    None
+}
+
+/// Queued tasks whose pull request already merged are dropped as done. A
+/// claim that lapsed after the merge put its task back, and the merge's own
+/// `drop_for_pr` had already run.
+pub(super) fn drop_settled_queued(db: &Connection) {
+    let queued: Vec<(String, Option<String>, String, String, String, u32)> = db
+        .prepare("SELECT id, task_id, task, run, stage, workspace FROM crew_queue")
+        .and_then(|mut s| {
+            s.query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            })
+            .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    for (qid, task_id, task, run, stage, ws) in queued {
+        let Some((repo, number)) = settled_pr(db, &task) else {
+            continue;
+        };
+        if db
+            .execute("DELETE FROM crew_queue WHERE id = ?1", [&qid])
+            .unwrap_or(0)
+            == 0
+        {
+            continue;
+        }
+        if let Some(t) = &task_id {
+            ended(db, ws, t, "completed", "its pull request is settled");
+        }
+        crew_events::record(
+            db,
+            ws,
+            "task_dropped",
+            None,
+            Some(&run),
+            &format!(
+                "dropped queued task ({stage}): {repo}#{number} is settled: {}",
+                truncate(&task, 120)
+            ),
+        );
+    }
+}
+
 /// The issues a pull request's body closes, as recorded with its merge card.
 pub(super) fn closes_of(db: &Connection, repo: &str, number: u64) -> Vec<u64> {
     db.query_row(

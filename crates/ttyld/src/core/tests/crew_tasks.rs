@@ -814,3 +814,75 @@ async fn request_merge_ends_a_claim_whose_task_names_the_closing_issue() {
     assert!(crew_claims::held(&t.f.core.lock().db, &mate).is_none());
     assert_eq!(state(&t, task).0, "completed");
 }
+
+fn claims_of(t: &Team, state: &str) -> Vec<String> {
+    let inner = t.f.core.lock();
+    let mut stmt = inner
+        .db
+        .prepare("SELECT task FROM crew_claims WHERE state = ?1 ORDER BY rowid")
+        .unwrap();
+    stmt.query_map([state], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+/// A review whose pull request merged while its claim sat idle stays done:
+/// idle expiries and restarts (tick gaps) never put it back as rework, an
+/// unrelated review stays live, and the two reviewers hold distinct PRs.
+#[tokio::test]
+async fn a_settled_review_stays_terminal_through_idle_expiry_and_restarts() {
+    let t = team();
+    handoff_needs(&t, "review", "Review o/r#1020 at aaa", &[]).unwrap();
+    handoff_needs(&t, "review", "Review o/r#1031 at bbb", &[]).unwrap();
+    t.f.core.drain_queues();
+    // Two existing reviewers claim distinct queued PRs.
+    let mut held = claims_of(&t, "claimed");
+    held.sort();
+    assert_eq!(held, ["Review o/r#1020 at aaa", "Review o/r#1031 at bbb"]);
+    let who: i64 =
+        t.f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT COUNT(DISTINCT mate_id) FROM crew_claims WHERE state = 'claimed'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+    assert_eq!(who, 2);
+    super::crew_queue::free(&t.f, &t.rev1.id, t.c1);
+    super::crew_queue::free(&t.f, &t.rev2.id, t.c2);
+
+    // #1020 merges, but nobody calls `complete`; the claim goes idle.
+    t.f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO merges (id, mate_id, run, repo, number, summary, state, created_at)
+             VALUES ('m1', ?1, NULL, 'o/r', 1020, 's', 'merged', 0)",
+            [&t.rev1.id],
+        )
+        .unwrap();
+    let t0 = now_ms();
+    let grace = crate::core::crew_claims::IDLE_GRACE_MS;
+    // Idle sweeps, a restart gap between, then sweeps again.
+    for start in [t0, t0 + grace + 30 * 60_000] {
+        let mut at = start;
+        while at <= start + grace + 2 * 60_000 {
+            t.f.core.tick_claims(at);
+            at += 60_000;
+        }
+    }
+    t.f.core.drain_queues();
+
+    assert_eq!(state(&t, "Review o/r#1020 at aaa").0, "completed");
+    let queue: Vec<String> = queue_tasks(&t).into_iter().map(|(t, _)| t).collect();
+    assert!(
+        !queue.iter().any(|q| q.contains("#1020")),
+        "settled work is not rework: {queue:?}"
+    );
+    assert!(!claims_of(&t, "claimed").iter().any(|c| c.contains("#1020")));
+    // The unrelated review is still live (queued or claimed), not completed.
+    assert_ne!(state(&t, "Review o/r#1031 at bbb").0, "completed");
+}
