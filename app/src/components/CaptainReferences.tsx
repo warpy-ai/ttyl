@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { t } from '../lib/i18n/index.ts'
 import { keyIndex, matches } from '../lib/keys.ts'
 import { hashQuery, insertLink, matchLinkables, mateLinkables } from '../lib/linkables.ts'
+import { trimUrl } from '../lib/refs.ts'
 import type { CaptainArtifact } from '../lib/routerChat.ts'
 import type { ArtifactView, MateView } from '../lib/types.ts'
 
@@ -42,13 +43,19 @@ export function CaptainArtifacts({ bridge, artifacts, remove }: { bridge: Bridge
   )
 }
 
-/** Keep the displayed URL and the URL passed to the OS the same as the message. */
+/** Keep the exact URL for the click and leave surrounding prose visible. */
 export function CaptainText({ bridge, text }: { bridge: Bridge; text: string }) {
-  return text.split(/(https:\/\/[^\s<>"`]+)/g).map((part, i) =>
-    i % 2 === 0 ? part : (
-      <a key={i} href={part} title={part} onClick={(e) => { e.preventDefault(); void bridge.openUrl(part).catch(() => {}) }}>{part}</a>
-    ),
-  )
+  return text.split(/(https:\/\/[^\s<>"`“”‘’]+)/g).map((part, i) => {
+    if (i % 2 === 0) return part
+    const url = trimUrl(part)
+    if (url === 'https://') return part
+    return (
+      <Fragment key={i}>
+        <a href={url} title={url} onClick={(e) => { e.preventDefault(); void bridge.openUrl(url).catch(() => {}) }}>{url}</a>
+        {part.slice(url.length)}
+      </Fragment>
+    )
+  })
 }
 
 type Options = {

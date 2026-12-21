@@ -50,9 +50,9 @@ export function fromPaths(bridge: Bridge, paths: string[]): { ready: Pending[]; 
 }
 
 /** Adds to the list, skipping paths already there and anything past the limit. */
-export function addAll(list: Pending[], more: Pending[]): Pending[] {
+export function addAll(list: Pending[], more: Pending[], limit = MAX_ATTACHMENTS): Pending[] {
   const out = [...list]
-  for (const a of more) if (out.length < MAX_ATTACHMENTS && !out.some((x) => x.path === a.path)) out.push(a)
+  for (const a of more) if (out.length < limit && !out.some((x) => x.path === a.path)) out.push(a)
   return out
 }
 

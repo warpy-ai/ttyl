@@ -68,8 +68,25 @@ export const CAPTAIN = 'router'
 /** What a line's own footer works (the Project home's, H1): send, attach, and whether there is anything to send. */
 export type LineFoot = { send(): void; attach(): void; empty: boolean }
 
+type CaptainDraft = { text: string; attached: Pending[]; artifacts: CaptainArtifact[] }
 /** The drafts left in each panel's line, so a remount or a switch of panels keeps text and attachments (as the bar's `switchDraft` does). */
-const drafts = new Map<string, { text: string; attached: Pending[]; notes?: Note[]; artifacts?: CaptainArtifact[] }>()
+const drafts = new Map<string, Omit<CaptainDraft, 'artifacts'> & { notes?: Note[]; artifacts?: CaptainArtifact[] }>()
+const RECOVER_CAPTAIN_DRAFT = 'ttyl:recover-captain-draft'
+type Recovery = { id: string; failed: CaptainDraft }
+const prepend = (failed: string, current: string) => failed && current ? `${failed}\n${current}` : failed || current
+
+/** A failed send can outlive its line. Save it before notifying any line now showing this workspace. */
+function recoverCaptainDraft(id: string, failed: CaptainDraft) {
+  const current = drafts.get(id)
+  drafts.set(id, {
+    ...current,
+    text: prepend(failed.text, current?.text ?? ''),
+    attached: addAll(failed.attached, current?.attached ?? [], Infinity),
+    artifacts: addArtifacts(failed.artifacts, current?.artifacts ?? []),
+  })
+  window.dispatchEvent(new CustomEvent<Recovery>(RECOVER_CAPTAIN_DRAFT, { detail: { id, failed } }))
+}
+
 /** Leaves text and files in a mate's draft while its line isn't mounted, ahead of what is there; the line shows them when it mounts. */
 export function addToDraft(id: string, text: string, attached: Pending[]) {
   const d = drafts.get(id)
@@ -160,10 +177,25 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
   }, [aim])
 
   // The draft, text and attachments, stays for this panel while you are elsewhere.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (text || attached.length || notes.length || artifacts.length) drafts.set(id, { text, attached, notes, artifacts })
     else drafts.delete(id)
   }, [id, text, attached, notes, artifacts])
+
+  useLayoutEffect(() => {
+    if (aim !== CAPTAIN) return
+    const recover = (event: Event) => {
+      const { id: target, failed } = (event as CustomEvent<Recovery>).detail
+      if (target !== id) return
+      toEnd.current = document.activeElement === field.current
+      setText((current) => prepend(failed.text, current))
+      // Keep every file from both drafts, even if the combined draft needs trimming before retry.
+      setAttached((current) => addAll(failed.attached, current, Infinity))
+      setArtifacts((current) => addArtifacts(failed.artifacts, current))
+    }
+    window.addEventListener(RECOVER_CAPTAIN_DRAFT, recover)
+    return () => window.removeEventListener(RECOVER_CAPTAIN_DRAFT, recover)
+  }, [aim, id, setAttached])
 
   // The field grows upward with what you type, to 40% of the panel, then scrolls inside itself.
   useLayoutEffect(() => {
@@ -264,6 +296,10 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
       // A paste still saving goes with the message once it is saved.
       const files = await attach.settle()
       if (!body && !files.length && !notes.length && !artifacts.length) return
+      if (captain) {
+        if (!field.current) return
+        drafts.delete(id)
+      }
       setText('')
       setAttached([])
       setNotes([])
@@ -272,12 +308,7 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
       setRecall(null)
       const paths = files.map((a) => ({ path: a.path }))
       if (captain) {
-        const restore = () => {
-          toEnd.current = true
-          setText((d) => body && d ? `${body}\n${d}` : body || d)
-          setAttached((a) => addAll(files, a))
-          setArtifacts((a) => addArtifacts(artifacts, a))
-        }
+        const restore = () => recoverCaptainDraft(id, { text, attached: files, artifacts })
         try {
           if (!(await captain.say(body, paths, artifacts))) restore()
         } catch (e) {

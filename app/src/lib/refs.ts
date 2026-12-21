@@ -48,7 +48,7 @@ const TOKEN = new RegExp(
 )
 
 // Punctuation that ends a sentence rather than a URL.
-function trimUrl(url: string): string {
+export function trimUrl(url: string): string {
   let u = url.replace(/[.,;:!?*]+$/, '')
   // A closing bracket belongs to the URL only when it opened one.
   while (/[)\]]$/.test(u)) {
