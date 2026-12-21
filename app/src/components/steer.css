@@ -61,10 +61,10 @@
 .steer-dialog { position: absolute; inset: 0; outline: none; }
 .steer-fan { position: absolute; inset: 0; overflow: visible; }
 .steer-backdrop { fill: var(--ground); opacity: 0.92; }
-.steer-fan > path.steer-backdrop, .steer-ring, .steer-link {
+.steer-fan > path.steer-backdrop, .steer-ring, .steer-names, .steer-link {
   transform-origin: var(--cx) var(--cy); animation: steer-grow 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
-.steer-layer.closing :is(.steer-fan > path.steer-backdrop, .steer-ring, .steer-link) { animation: steer-shrink 140ms ease-in both; animation-delay: 0ms !important; }
+.steer-layer.closing :is(.steer-fan > path.steer-backdrop, .steer-ring, .steer-names, .steer-link) { animation: steer-shrink 140ms ease-in both; animation-delay: 0ms !important; }
 .steer-layer.closing :is(.steer-readout, .steer-hints, .steer-switch) { animation: steer-fade-out 140ms ease-in both; }
 @keyframes steer-grow { from { transform: scale(0); } to { transform: scale(1); } }
 @keyframes steer-shrink { from { transform: scale(1); } to { transform: scale(0); } }
@@ -76,13 +76,13 @@
 .steer-hub-group.held .steer-hub { stroke: var(--accent); }
 .steer-hub-group.held .steer-pip { fill: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
-  .steer-fan > path.steer-backdrop, .steer-ring, .steer-link { animation: steer-fade 100ms linear both !important; }
+  .steer-fan > path.steer-backdrop, .steer-ring, .steer-names, .steer-link { animation: steer-fade 100ms linear both !important; }
   /* Nothing moves: the halo, the reticle and the collapse fade; the spinner blinks; the sweep is a flash of the whole ring. */
   .steer-knob::after, .steer-reticle { scale: 1 !important; }
   .steer-knob[data-state='busy']::after { border-color: var(--accent); animation: steer-blink 600ms ease-in-out infinite alternate; }
   .steer-knob[data-state='set']::before { --steer-fill: 1; animation: steer-fade-out 400ms ease-out both; }
   .steer-line.collapsed { animation: steer-fade 200ms linear both !important; }
-  .steer-layer.closing :is(.steer-fan > path.steer-backdrop, .steer-ring, .steer-link, .steer-readout, .steer-hints, .steer-switch) { animation: steer-fade-out 100ms linear both !important; }
+  .steer-layer.closing :is(.steer-fan > path.steer-backdrop, .steer-ring, .steer-names, .steer-link, .steer-readout, .steer-hints, .steer-switch) { animation: steer-fade-out 100ms linear both !important; }
 }
 
 /* A ring in each of its states: hairlines, dashes 3 3, the candidate 3 px. */
@@ -109,6 +109,8 @@
 .steer-name.plated { fill: var(--ground); stroke: none; }
 .steer-plate { fill: var(--ink); }
 .steer-readout { fill: var(--ink); animation: steer-fade 120ms ease-out both; }
+/* The readout's own ground, where it reaches past the backdrop. */
+.steer-readout-ground { fill: var(--ground); opacity: 0.92; animation: steer-fade 120ms ease-out both; }
 .steer-readout [data-tone='dim'] { fill: var(--ink3); }
 
 /* The link while choosing: solid through what is set, dashed to the 12 px future knob. */

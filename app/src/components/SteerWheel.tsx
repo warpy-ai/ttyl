@@ -31,6 +31,7 @@ import {
   nearerEnd,
   nearOf,
   OPEN_BOUNDS,
+  PAD,
   PERMISSIONS,
   placeNames,
   placeOf,
@@ -490,6 +491,10 @@ export function SteerWheel(p: WheelProps) {
           )}
           {cx !== at.x && <path className="steer-tether" d={`M${f(at.x)} ${f(at.y)}L${f(cx)} ${f(cy)}`} />}
           <Hub cx={cx} cy={cy} held={held} />
+          {(() => {
+            const g = readoutBox(ro.x, ro.y, text)
+            return <rect className="steer-readout-ground" x={f(g.x)} y={f(g.y)} width={f(g.width)} height={f(g.height)} />
+          })()}
           <text className="steer-readout" x={f(ro.x)} y={f(ro.y)} textAnchor="middle" dominantBaseline="middle">
             {parts.map((x, i) => (
               <tspan key={i} data-tone={x.tone}>
@@ -561,6 +566,9 @@ function Hub({ cx, cy, held }: { cx: number; cy: number; held: boolean }) {
 export function Face({ cx, cy, R, ring, set, off, cand, names, choosable, fill, blocked = [], bounds }: { cx: number; cy: number; R: readonly number[]; ring: Ring; set: readonly boolean[]; off: readonly boolean[]; cand: readonly number[]; names: readonly (readonly string[])[]; choosable: readonly (readonly boolean[])[]; fill: number; blocked?: readonly Box[]; bounds?: { w: number; h: number } }) {
   const counts = names.map((x) => x.length)
   const stateOf = (i: Ring) => (i === ring ? 'active' : off[i] || !set[i] ? 'pending' : 'set')
+  // Names give way to the future knob too.
+  const fut = futureOf(cx, cy, R, ring, cand, counts)
+  const knob = { x: fut.x - FUTURE - PAD, y: fut.y - FUTURE - PAD, width: 2 * (FUTURE + PAD), height: 2 * (FUTURE + PAD) }
   const placed = placeNames(
     RINGS.flatMap((i) => {
       const k = cand[i]!
@@ -570,7 +578,7 @@ export function Face({ cx, cy, R, ring, set, off, cand, names, choosable, fill, 
     ring,
     cx,
     cy,
-    blocked,
+    [...blocked, knob],
     bounds,
   )
   return (
@@ -591,6 +599,16 @@ export function Face({ cx, cy, R, ring, set, off, cand, names, choosable, fill, 
               })()}
             {state === 'active' && <path className="steer-marks" d={marks(cx, cy, r, n)} />}
             {state === 'active' && k >= 0 && k < n && <path className="steer-sector" d={arc(cx, cy, r, edge(n, k), edge(n, k + 1))} />}
+          </g>
+        )
+      })}
+      <Link cx={cx} cy={cy} R={R} ring={ring} set={set} off={off} cand={cand} counts={counts} fill={fill} />
+      {/* The names last, over every arc, dot and the link. */}
+      {RINGS.map((i) => {
+        const state = stateOf(i)
+        const k = cand[i]!
+        return (
+          <g key={i} className={`steer-names ${state}`} data-ring={i} style={{ animationDelay: `${i * 30}ms` }}>
             {placed
               .filter((l) => l.ring === i)
               .map((l) => {
@@ -608,17 +626,18 @@ export function Face({ cx, cy, R, ring, set, off, cand, names, choosable, fill, 
           </g>
         )
       })}
-      <Link cx={cx} cy={cy} R={R} ring={ring} set={set} off={off} cand={cand} counts={counts} fill={fill} />
     </>
   )
 }
+
+/** The future knob's centre: inside the ring in play, on its candidate. */
+const futureOf = (cx: number, cy: number, R: readonly number[], ring: Ring, cand: readonly number[], counts: readonly number[]) => point(cx, cy, mid(counts[ring]!, Math.max(0, cand[ring]!)), R[ring]! - FUTURE_INSET)
 
 /** The link: solid from the knob through each set ring's dot, dashed to the candidate, ending in the 12 px future knob. */
 function Link({ cx, cy, R, ring, set, off, cand, counts, fill }: { cx: number; cy: number; R: readonly number[]; ring: Ring; set: readonly boolean[]; off: readonly boolean[]; cand: readonly number[]; counts: readonly number[]; fill: number }) {
   const pts = [{ x: cx, y: cy }]
   for (let i = 0; i < ring; i++) if (set[i] && !off[i]) pts.push(point(cx, cy, mid(counts[i]!, cand[i]!), R[i]!))
-  const k = Math.max(0, cand[ring]!)
-  const fut = point(cx, cy, mid(counts[ring]!, k), R[ring]! - FUTURE_INSET)
+  const fut = futureOf(cx, cy, R, ring, cand, counts)
   const last = pts.at(-1)!
   const solid = pts.length > 1 ? pts.map((q, j) => `${j ? 'L' : 'M'}${f(q.x)} ${f(q.y)}`).join('') : ''
   return (
@@ -795,7 +814,6 @@ function useCrew(start: Bounds | null, tiers: readonly Provider[], agents: reado
           {RINGS.map((i) => {
             const n = names[i]!.length
             const r = R[i]!
-            const focusK = focusOf(i)
             const range = ranges[i]
             return (
               <g key={i} className={`steer-ring range${i === ring ? ' focused' : ''}`} data-ring={i} style={{ animationDelay: `${i * 30}ms` }}>
@@ -807,24 +825,25 @@ function useCrew(start: Bounds | null, tiers: readonly Provider[], agents: reado
                     const q = point(cx, cy, a, r)
                     return <circle key={`h${j}`} className="steer-handle" cx={f(q.x)} cy={f(q.y)} r={3} />
                   })}
-                {placed
-                  .filter((l) => l.ring === i)
-                  .map((l) => {
-                    const box = l.k === focusK ? plateOf(l.x, l.y, names[i]![l.k]!, l.at) : null
-                    // A range's other end reads plainly; a set's neighbours are faint.
-                    const tone = box ? ' plated' : range && !(i === 0 && l.k > topMode) ? '' : ' faint'
-                    return (
-                      <g key={`n${l.k}`}>
-                        {box && <rect className="steer-plate" x={f(box.x)} y={f(box.y)} width={f(box.width)} height={f(box.height)} />}
-                        <text className={`steer-name${tone}`} x={f(l.x)} y={f(l.y)} textAnchor={l.at.anchor} dominantBaseline={svgBaseline(l.at.baseline)}>
-                          {names[i]![l.k]}
-                        </text>
-                      </g>
-                    )
-                  })}
               </g>
             )
           })}
+          {/* The names last, over every arc and handle: the ring in play's alone. */}
+          <g className="steer-names focused" data-ring={ring}>
+            {placed.map((l) => {
+              const box = l.k === focusOf(ring) ? plateOf(l.x, l.y, names[ring]![l.k]!, l.at) : null
+              // A range's other end reads plainly; a set's neighbours are faint.
+              const tone = box ? ' plated' : ranges[ring] && !(ring === 0 && l.k > topMode) ? '' : ' faint'
+              return (
+                <g key={l.k}>
+                  {box && <rect className="steer-plate" x={f(box.x)} y={f(box.y)} width={f(box.width)} height={f(box.height)} />}
+                  <text className={`steer-name${tone}`} x={f(l.x)} y={f(l.y)} textAnchor={l.at.anchor} dominantBaseline={svgBaseline(l.at.baseline)}>
+                    {names[ring]![l.k]}
+                  </text>
+                </g>
+              )
+            })}
+          </g>
         </>
       )
     },

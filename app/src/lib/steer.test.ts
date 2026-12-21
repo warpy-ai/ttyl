@@ -11,6 +11,7 @@ import {
   edge,
   EFFORT_RING,
   effortCells,
+  FUTURE_INSET,
   hit,
   mid,
   modeCells,
@@ -111,6 +112,31 @@ describe('the fan', () => {
         for (const l of shown) if (l.k !== k) expect(l.at.anchor).toBe(l.k < k ? 'end' : 'start')
         for (const a of shown) for (const b of shown) if (a !== b) expect(overlaps(a.box, b.box)).toBe(false)
       }
+  })
+
+  test('on a real list, every set ring keeps its word whichever ring is in play, at either edge, clear of the future knob, none touching', () => {
+    const tiers = tiersOf(DEMO_AGENTS, 'opus')
+    const perm = PERMISSIONS.map((x) => x.short)
+    const eff = EFFORT_RING.map((x) => x.short)
+    const prov = tiers.map((x) => x.name)
+    let lost = 0
+    for (const [pi, t] of tiers.entries()) {
+      const names = [perm, prov, t.models.map((m) => m.short), eff]
+      for (let p = 0; p < perm.length; p++)
+        for (let m = 0; m < names[2]!.length; m++)
+          for (let e = 0; e < eff.length; e++)
+            for (const active of [0, 1, 2, 3] as const)
+              for (const cx of [236.6, 1203.4]) {
+                const ks = [p, pi, m, e]
+                const rings = ([0, 1, 2, 3] as const).map((i) => ({ ring: i, names: names[i]!, r: RADII[i]!, selected: ks[i]!, ...(i === active ? { only: nearOf(names[i]!.length, ks[i]!) } : { only: [ks[i]!], set: true }) }))
+                // The future knob, as the wheel blocks it.
+                const fu = point(cx, 874, mid(names[active]!.length, ks[active]!), RADII[active]! - FUTURE_INSET)
+                const out = placeNames(rings, active, cx, 874, [{ x: fu.x - 9, y: fu.y - 9, width: 18, height: 18 }], { w: 1440, h: 900 })
+                if (out.filter((l) => l.set).length < 3) lost++
+                for (const a of out) for (const b of out) if (a !== b && overlaps(a.box, b.box)) lost++
+              }
+    }
+    expect(lost).toBe(0)
   })
 
   test('a name that would touch gives way, never the candidate; a set ring’s word places before neighbours', () => {

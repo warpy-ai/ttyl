@@ -61,10 +61,10 @@ const group = (label: string) => [...document.querySelectorAll('.steer-sr [role=
 const checked = (label: string) => group(label)?.querySelector('[aria-checked=true]')?.textContent
 const readout = () => document.querySelector('.steer-readout')!.textContent
 const active = () => document.querySelector('.steer-ring.active')
-const shown = () => [...document.querySelectorAll('.steer-ring.active .steer-name')].map((n) => n.textContent)
+const shown = () => [...document.querySelectorAll('.steer-names.active .steer-name')].map((n) => n.textContent)
 
 /** The names drawn on ring `i`, the set ring's word among them. */
-const namesOn = (i: number) => [...document.querySelectorAll(`.steer-ring[data-ring="${i}"] .steer-name`)].map((n) => n.textContent)
+const namesOn = (i: number) => [...document.querySelectorAll(`.steer-names[data-ring="${i}"] .steer-name`)].map((n) => n.textContent)
 const plated = () => document.querySelector('.steer-name.plated')?.textContent
 
 describe('the wheel for one mate', () => {
@@ -86,13 +86,13 @@ describe('the wheel for one mate', () => {
     const w = await open(eng)
     expect(shown()).toEqual(['ask first', 'accept edits', 'auto'])
     expect(plated()).toBe('accept edits')
-    expect(document.querySelectorAll('.steer-ring.active .steer-name.faint').length).toBe(2)
+    expect(document.querySelectorAll('.steer-names.active .steer-name.faint').length).toBe(2)
     expect([1, 2, 3].map(namesOn)).toEqual([[], [], []])
     // Every option still reaches a screen reader.
     expect(group('provider')!.querySelectorAll('[role=radio]').length).toBe(6)
     await w.press('↑')
     expect(namesOn(0)).toEqual(['accept edits'])
-    expect(document.querySelector('[data-ring="0"] .steer-name')!.classList.contains('steer-set-word')).toBe(true)
+    expect(document.querySelector('.steer-names[data-ring="0"] .steer-name')!.classList.contains('steer-set-word')).toBe(true)
     expect(shown()).toEqual(['claude', 'codex', 'gemini'])
     await w.press('←')
     // At the end of the ring, one neighbour.
@@ -134,7 +134,7 @@ describe('the wheel for one mate', () => {
     await w.press('↑')
     for (const c of 'gem') await w.typeKey(c)
     expect(checked('provider')).toBe('Gemini CLI')
-    expect(document.querySelectorAll('.steer-ring.active .steer-name[data-off]').length).toBe(2)
+    expect(document.querySelectorAll('.steer-names.active .steer-name[data-off]').length).toBe(2)
   })
 
   test('effort waits, skipped, where the provider takes none', async () => {

@@ -202,8 +202,9 @@ export const nearOf = (n: number, k: number) => Array.from({ length: 2 * NEIGHBO
  * candidate, then each set ring's word, nearest the ring in play first;
  * then the neighbours, each leaning away from the candidate. A name gives
  * way where its line would touch a name already placed, a blocked box (the
- * readout), or the window’s edge; a neighbour first tries a line or two further
- * out. Only the candidate never gives way.
+ * readout), or the window’s edge; first a neighbour tries a line or two
+ * further out, and a set ring's word inside its ring, then a line further
+ * out or in. Only the candidate never gives way.
  */
 export function placeNames(rings: readonly RingNames[], active: Ring, cx: number, cy: number, blocked: readonly Box[] = [], bounds?: { w: number; h: number }): PlacedName[] {
   const want = rings.flatMap((g) => {
@@ -215,8 +216,8 @@ export function placeNames(rings: readonly RingNames[], active: Ring, cx: number
       // On the ring in play, the names either side lean away from the candidate, so they sit clear of its plate.
       const at: Anchor = g.ring === active && !set && k !== g.selected ? { anchor: k < g.selected ? 'end' : 'start', baseline: 'middle' } : anchor(a)
       const far = Math.abs(k - Math.max(0, g.selected))
-      // A neighbour that would touch steps out a line, or two.
-      const gaps = set ? [SET_GAP] : far ? [LABEL_GAP, LABEL_GAP + LINE, LABEL_GAP + 2 * LINE] : [LABEL_GAP]
+      // A neighbour that would touch steps out a line, or two; a set ring's word tries inside its ring, then a line further out or in.
+      const gaps = set ? [SET_GAP, -LABEL_GAP, SET_GAP + LINE, -LABEL_GAP - LINE] : far ? [LABEL_GAP, LABEL_GAP + LINE, LABEL_GAP + 2 * LINE] : [LABEL_GAP]
       const tries = gaps.map((gap) => {
         const p = point(cx, cy, a, g.r + gap)
         return { x: p.x, y: p.y, box: plateOf(p.x, p.y, name, at, true, set ? SET_TEXT : TEXT) }
