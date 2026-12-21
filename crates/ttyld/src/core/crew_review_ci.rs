@@ -569,6 +569,7 @@ impl Core {
                 run: run.clone(),
                 task,
                 context,
+                source_claim_id: Some(claim.clone()),
                 // Keep successive intents distinct even within one clock tick.
                 at: now_ms().max(previous_at.map_or(0, |at| at + 1)),
             },
@@ -792,6 +793,7 @@ impl Core {
                 "The source claim changed before review.".into(),
             ));
         }
+        handoff.source_claim_id = Some(claim.to_owned());
         // Persist the reviewed head in the payload as well as the CI receipt.
         let context = handoff.context.get_or_insert_with(String::new);
         context.push_str(&format!("\n\nRequired CI: {summary}"));

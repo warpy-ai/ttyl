@@ -932,6 +932,11 @@ const MIGRATIONS: &[&str] = &[
     // The same list on a task the router queued from that say; the mate
     // that takes the task gets it on the delivered message.
     "ALTER TABLE crew_tasks ADD COLUMN attachments TEXT",
+    // The source lease at send time. NULL is legacy; an empty ID records
+    // that the sender did not hold a claim.
+    "ALTER TABLE crew_tasks ADD COLUMN source_claim_id TEXT",
+    "ALTER TABLE handoffs ADD COLUMN source_claim_id TEXT",
+    "ALTER TABLE routes ADD COLUMN source_claim_id TEXT",
     "CREATE INDEX IF NOT EXISTS router_chat_unsent ON router_chat(created_at) WHERE emitted = 0",
     // The model an ask (core/router.rs) picked for the mate it starts: a
     // routed message waiting for the router keeps it until it lands,

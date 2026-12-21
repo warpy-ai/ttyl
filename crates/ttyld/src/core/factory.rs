@@ -640,6 +640,7 @@ pub(super) struct Handing {
     pub run: String,
     pub task: String,
     pub context: Option<String>,
+    pub source_claim_id: Option<String>,
     /// When the sender handed it off.
     pub at: i64,
 }
@@ -651,7 +652,7 @@ pub(super) fn held_handoff(inner: &Inner, id: &str) -> rusqlite::Result<Option<H
         .db
         .query_row(
             "SELECT r.from_id, m.number, m.name, r.workspace, r.run, r.text, r.context,
-                    r.created_at
+                    r.created_at, r.source_claim_id
              FROM routes r LEFT JOIN mates m ON m.id = r.from_id
              WHERE r.id = ?1 AND r.from_id IS NOT NULL AND r.run IS NOT NULL",
             [id],
@@ -670,6 +671,7 @@ pub(super) fn held_handoff(inner: &Inner, id: &str) -> rusqlite::Result<Option<H
                     task: r.get(5)?,
                     context: r.get(6)?,
                     at: r.get(7)?,
+                    source_claim_id: r.get(8)?,
                 })
             },
         )
@@ -918,14 +920,32 @@ impl Core {
         if !live(&inner) {
             return None;
         }
+        let run = current_run(&inner, from);
+        if let Err(e) = crew_claims::fence(&inner.db, from, run.as_deref(), epoch, "handoff") {
+            return Some(Err(e));
+        }
+        let workspace = inner
+            .live
+            .get(from)
+            .map_or(1, |l| sessions::runs_in(&inner.db, &l.rec));
+        let source_claim_id = run
+            .as_ref()
+            .and_then(|run| {
+                inner.db.query_row(
+                "SELECT id FROM crew_claims WHERE workspace = ?1 AND run = ?2 AND mate_id = ?3
+                 AND state = 'claimed' AND (?4 IS NULL OR epoch = ?4)
+                 ORDER BY (stage = 'direct'), claimed_at DESC, rowid DESC LIMIT 1",
+                params![workspace, run, from, epoch],
+                |r| r.get(0),
+            ).optional().ok().flatten()
+            })
+            .unwrap_or_default();
         let h = Handing {
             from: from.to_owned(),
             from_label: inner.live.get(from).map(Live::label).unwrap_or_default(),
-            workspace: inner
-                .live
-                .get(from)
-                .map_or(1, |l| sessions::runs_in(&inner.db, &l.rec)),
-            run: current_run(&inner, from).unwrap_or_else(|| new_id("r")),
+            workspace,
+            run: run.unwrap_or_else(|| new_id("r")),
+            source_claim_id: Some(source_claim_id),
             task: truncate(task, MAX_TASK_CHARS),
             context: context
                 .map(str::trim)
@@ -1143,7 +1163,7 @@ impl Core {
         };
         inner.db.execute(
             &format!(
-                "INSERT INTO handoffs ({HANDOFF_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"
+                "INSERT INTO handoffs ({HANDOFF_COLUMNS}, source_claim_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
             ),
             params![
                 handoff.id,
@@ -1154,7 +1174,8 @@ impl Core {
                 handoff.to_label,
                 handoff.task,
                 handoff.msg_id,
-                handoff.created_at
+                handoff.created_at,
+                if stage.is_none() { h.source_claim_id.as_deref() } else { Some("") }
             ],
         )?;
         self.emit(StreamEvent::Message {
@@ -1208,8 +1229,8 @@ impl Core {
             };
             inner.db.execute(
                 "INSERT INTO routes (id, workspace, rule, decision, state, text, from_id, run,
-                                     context, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                                     context, created_at, source_claim_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     id,
                     h.workspace,
@@ -1220,7 +1241,8 @@ impl Core {
                     h.from,
                     h.run,
                     h.context,
-                    h.at
+                    h.at,
+                    h.source_claim_id
                 ],
             )?;
             self.hand_over_from(

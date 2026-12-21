@@ -336,6 +336,7 @@ async fn live_claim_and_its_leased_git_worktree_slot_stay_in_the_claim_workspace
     core.invite(1, &mate.id).unwrap();
     let home_before = core.crew_events(2, None, Some(0), 100).unwrap();
     let delivery = factory::Handing {
+        source_claim_id: None,
         from: "router".into(),
         from_label: "Router".into(),
         workspace: 1,

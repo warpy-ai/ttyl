@@ -9,6 +9,7 @@ const MIN: i64 = 60_000;
 
 fn handing(from: &str, run: &str, task: &str) -> Handing {
     Handing {
+        source_claim_id: None,
         from: from.into(),
         from_label: "#2 eng".into(),
         workspace: 1,

@@ -620,6 +620,7 @@ impl Core {
                     Ok((
                         r.get::<_, String>(0)?,
                         Handing {
+                            source_claim_id: Some(String::new()),
                             workspace: r.get(1)?,
                             run: r.get(4)?,
                             from: r.get(5)?,
@@ -746,6 +747,7 @@ impl Core {
                     Ok((
                         r.get::<_, String>(0)?,
                         Handing {
+                            source_claim_id: Some(String::new()),
                             workspace: r.get(1)?,
                             run: r.get(4)?,
                             from: r.get(5)?,

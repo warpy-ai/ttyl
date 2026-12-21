@@ -130,8 +130,8 @@ pub(super) fn create(
     let _ = db.execute(
         "INSERT INTO crew_tasks (id, workspace, run, stage, role, state, needs, block_kind,
                                  block_reason, from_id, from_label, task, context, handed_at,
-                                 created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                                 created_at, source_claim_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         params![
             id,
             h.workspace,
@@ -147,7 +147,8 @@ pub(super) fn create(
             h.task,
             h.context,
             h.at,
-            now_ms()
+            now_ms(),
+            h.source_claim_id
         ],
     );
 }
@@ -555,11 +556,11 @@ fn tasks_for_merge(
     type Correlation = (String, Option<String>, Option<String>, Option<String>);
     let rows: Vec<Correlation> = db
         .prepare(
-            "WITH outgoing(run, sender, task, at, stage, context) AS (
-                 SELECT run, from_id, task, handed_at, stage, context FROM crew_tasks
+            "WITH outgoing(run, sender, task, at, stage, context, source_claim_id) AS (
+                 SELECT run, from_id, task, handed_at, stage, context, source_claim_id FROM crew_tasks
                  WHERE workspace = ?1 AND stage = 'review' AND instr(task, ?3) > 0
                  UNION
-                 SELECT h.run, h.from_id, h.task, h.created_at, 'direct', m.text
+                 SELECT h.run, h.from_id, h.task, h.created_at, 'direct', m.text, h.source_claim_id
                  FROM handoffs h LEFT JOIN messages m ON m.id = h.msg_id
                  WHERE instr(h.task, ?3) > 0
              )
@@ -579,14 +580,20 @@ fn tasks_for_merge(
                AND c.workspace = ?1 AND c.task_id IS NOT NULL
                AND instr(r.text, '/pull/' || ?3) > 0
              UNION
-             SELECT c.task_id, h.task, h.stage, h.context FROM outgoing h JOIN crew_claims c ON c.id = (
+             SELECT c.task_id, h.task, h.stage, h.context FROM outgoing h JOIN crew_claims c ON c.id = COALESCE(h.source_claim_id, (
                  SELECT src.id FROM crew_claims src
                  WHERE src.workspace = ?1 AND src.run = h.run AND src.mate_id = h.sender
                    AND src.claimed_at <= h.at
-                   AND (src.ended_at IS NULL OR h.at <= src.ended_at)
+                   AND (src.ended_at IS NULL OR h.at < src.ended_at)
+                   AND NOT EXISTS (
+                     SELECT 1 FROM crew_claims boundary
+                     WHERE boundary.workspace = ?1 AND boundary.run = h.run
+                       AND boundary.mate_id = h.sender AND boundary.ended_at = h.at
+                   )
                  ORDER BY src.claimed_at DESC, src.rowid DESC LIMIT 1
-             )
-             WHERE c.task_id IS NOT NULL AND c.stage <> 'review'",
+             ))
+             WHERE c.workspace = ?1 AND c.run = h.run AND c.mate_id = h.sender
+               AND c.task_id IS NOT NULL AND c.stage <> 'review'",
         )
         .and_then(|mut s| {
             s.query_map(params![workspace, repo, number], |r| {

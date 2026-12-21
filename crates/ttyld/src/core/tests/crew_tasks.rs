@@ -921,6 +921,7 @@ async fn merged_reviews_stay_terminal_across_restarts_and_idle_sweeps() {
     let mut t = team();
     let now = now_ms();
     let handoff = |task: &str| Handing {
+        source_claim_id: None,
         workspace: 1,
         run: "shared-run".into(),
         from: t.pm.id.clone(),
@@ -1117,9 +1118,15 @@ async fn an_outgoing_review_ignores_a_source_claim_that_ended_before_it() {
         .unwrap();
     assert_ne!(state, "completed");
 
-    // Control: the claim was still held when the review went out.
+    // A legacy handoff cannot prove which side of an exact boundary it was on.
+    db.execute("UPDATE crew_claims SET ended_at = 300 WHERE id = 'ca'", [])
+        .unwrap();
+    crate::core::crew_tasks::drop_for_pr(db, 1, "o/r", 7, &[], true);
+    assert_eq!(live(db), 1, "legacy expiry boundary stays live");
+
+    // A recorded source can disambiguate that same timestamp.
     db.execute(
-        "UPDATE crew_claims SET ended_at = NULL, state = 'claimed' WHERE id = 'ca'",
+        "UPDATE crew_tasks SET source_claim_id = 'ca' WHERE id = 'tb'",
         [],
     )
     .unwrap();
@@ -1130,7 +1137,58 @@ async fn an_outgoing_review_ignores_a_source_claim_that_ended_before_it() {
         "same-numbered PR in another repo leaves the slice live"
     );
     crate::core::crew_tasks::drop_for_pr(db, 1, "o/r", 7, &[], true);
-    assert_eq!(live(db), 0, "held slice settles");
+    assert_eq!(live(db), 0, "only the captured source slice settles");
+}
+
+#[tokio::test]
+async fn review_handoffs_record_the_source_before_completing_it() {
+    use crate::core::factory::Handing;
+
+    let t = team();
+    for (run, target, table) in [
+        ("staged", "review".to_string(), "crew_tasks"),
+        ("direct", format!("#{}", t.rev1.number), "handoffs"),
+    ] {
+        let task = format!("Review o/r#7 ({run})");
+        let source = {
+            let inner = t.f.core.lock();
+            crew_claims::take(
+                &inner.db,
+                &Handing {
+                    from: t.eng.id.clone(),
+                    from_label: "eng".into(),
+                    workspace: 1,
+                    run: run.into(),
+                    task: "Implement".into(),
+                    context: None,
+                    source_claim_id: None,
+                    at: now_ms(),
+                },
+                "triage",
+                "pm",
+                &t.pm.id,
+                None,
+            )
+            .unwrap();
+            inner
+                .db
+                .query_row("SELECT id FROM crew_claims WHERE run = ?1", [run], |r| {
+                    r.get::<_, String>(0)
+                })
+                .unwrap()
+        };
+        handoff_needs(&t, &target, &task, &[]).unwrap();
+        let inner = t.f.core.lock();
+        let recorded: Option<String> = inner
+            .db
+            .query_row(
+                &format!("SELECT source_claim_id FROM {table} WHERE task = ?1"),
+                [&task],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(recorded.as_deref(), Some(source.as_str()));
+    }
 }
 
 fn claims_of(t: &Team, state: &str) -> Vec<String> {
