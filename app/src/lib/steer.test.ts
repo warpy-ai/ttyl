@@ -167,3 +167,23 @@ describe('the clamps', () => {
     expect(effortCells('low', 'xhigh')).toEqual([false, true, true, true, true, false])
   })
 })
+
+test('crew mode: an agent with every sector allowed goes by its id, a partial one by its models', async () => {
+  const { modelsOf, rimOf } = await import('./steer.ts')
+  const rim = rimOf(DEMO_AGENTS, null)
+  const all = rim.map(() => true)
+  expect(modelsOf(rim, all)).toEqual([...new Set(rim.map((m) => m.agent))])
+  const firstCodex = rim.findIndex((m) => m.agent === 'codex')
+  const someCodex = rim.map((m, i) => m.agent !== 'codex' || i === firstCodex)
+  expect(modelsOf(rim, someCodex)).toContain(rim[firstCodex]!.id!)
+  expect(modelsOf(rim, someCodex)).not.toContain('codex')
+})
+
+test('crew mode: a range end never crosses the other, and the nearer end moves', async () => {
+  const { moveEnd, nearerEnd, rangesOf, OPEN_BOUNDS } = await import('./steer.ts')
+  expect(moveEnd(1, 4, 'lo', 5, 1, 5)).toEqual([4, 4])
+  expect(moveEnd(2, 4, 'hi', 0, 1, 5)).toEqual([2, 2])
+  expect(nearerEnd(1, 4, 2)).toBe('lo')
+  expect(nearerEnd(1, 4, 3)).toBe('hi')
+  expect(rangesOf({ ...OPEN_BOUNDS, max_mode: 'accept_edits', effort_min: 'low', effort_max: 'xhigh' })).toEqual({ modeHi: 2, effLo: 1, effHi: 4 })
+})

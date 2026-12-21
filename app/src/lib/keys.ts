@@ -493,6 +493,9 @@ export function keySheet(): { note: string; groups: { title: string; rows: Sheet
           { id: 'wheel-option', caps: 2, text: t('Choose on the ring'), note: t('typing filters the models') },
           { id: 'wheel-set', text: t('Set all three') },
           { id: 'wheel-leave', text: t('Leave, nothing changes') },
+          { id: 'wheel-crew', text: t('The Captain’s chat or the crew'), note: t('on the Captain’s wheel') },
+          { id: 'wheel-far-end', caps: 2, text: t('Move the range’s other end'), note: t('crew mode') },
+          { id: 'wheel-toggle', caps: 2, text: t('Allow or drop a model'), note: t('with Shift, its provider') },
         ],
       },
       {

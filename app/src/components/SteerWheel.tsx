@@ -23,13 +23,21 @@ import {
   hit,
   LABEL_GAP,
   mid,
+  modelsOf,
+  moveEnd,
   nameBox,
+  nearerEnd,
+  OPEN_BOUNDS,
   NUMBER_ANGLE,
   PERMISSIONS,
   point,
+  providersOf,
   RADII,
+  rangesOf,
+  rimAllowed,
   rimMatches,
   rimOf,
+  SECTOR_GAP,
   SET_GAP,
   scaleFor,
   step,
@@ -41,8 +49,13 @@ import {
 } from '../lib/steer.ts'
 import './steer.css'
 
-/** Opens the wheel of a panel's line (its data-composer id), as Mod+; in the line asks. */
+/**
+ * Opens the wheel of a panel's line: its detail is the line's data-composer
+ * id, as Mod+; in the line asks, or `{id, crew}` to open the Captain's on the
+ * crew (`crew` the bounds to start from, or true for the current ones).
+ */
 export const STEER_EVENT = 'ttyl:steer'
+export type SteerAsk = string | { id: string; crew: Bounds | true }
 
 // ---- the knob ----
 
@@ -62,13 +75,13 @@ export const knobFill = (steer?: { by: string } | null) => (steer?.by ? 1 : 0)
  * The closed knob: a 16 px circle with four reticle ticks, filled a third
  * per ring set. A dot at its top right says the Captain last changed it.
  */
-export function KnobMark({ fill, r = 8, tick = 2, size = 34, dot = false }: { fill: number; r?: number; tick?: number; size?: number; dot?: boolean }) {
+export function KnobMark({ fill, r = 8, tick = 2, size = 34, dot = false, ticks = true }: { fill: number; r?: number; tick?: number; size?: number; dot?: boolean; ticks?: boolean }) {
   const h = size / 2
   return (
     <svg className="steer-knob-mark" width={size} height={size} viewBox={`${-h} ${-h} ${size} ${size}`} aria-hidden>
       <circle className="steer-hub" r={r} />
       <Fill r={r} fill={fill} />
-      {[0, 90, 180, 270].map((a) => {
+      {ticks && [0, 90, 180, 270].map((a) => {
         const p = point(0, 0, a, r + tick)
         const q = point(0, 0, a, r + tick + 4)
         return <path key={a} className="steer-ink-line" d={`M${f(p.x)} ${f(p.y)}L${f(q.x)} ${f(q.y)}`} />
@@ -91,7 +104,7 @@ function Fill({ r, fill, cx = 0, cy = 0 }: { r: number; fill: number; cx?: numbe
  * its line. `fill` is how much of it the owner set; `captain` marks a
  * mate the Captain last changed.
  */
-export function SteerKnob({ id, fill, captain = false, open, onOpen, label }: { id: string; fill: number; captain?: boolean; open: boolean; onOpen(at: { x: number; y: number }, drag: { x: number; y: number; pointerId: number } | null): void; label: string }) {
+export function SteerKnob({ id, fill, captain = false, open, onOpen, label }: { id: string; fill: number; captain?: boolean; open: boolean; onOpen(at: { x: number; y: number }, drag: { x: number; y: number; pointerId: number } | null, crew?: Bounds | true): void; label: string }) {
   const ref = useRef<HTMLButtonElement>(null)
   const centre = () => {
     const r = ref.current!.getBoundingClientRect()
@@ -99,7 +112,10 @@ export function SteerKnob({ id, fill, captain = false, open, onOpen, label }: { 
   }
   useEffect(() => {
     const on = (e: Event) => {
-      if ((e as CustomEvent<string>).detail === id && ref.current) onOpen(centre(), null)
+      const ask = (e as CustomEvent<SteerAsk>).detail
+      if (!ref.current) return
+      if (ask === id) onOpen(centre(), null)
+      else if (typeof ask === 'object' && ask.id === id) onOpen(centre(), null, ask.crew)
     }
     window.addEventListener(STEER_EVENT, on)
     return () => window.removeEventListener(STEER_EVENT, on)
@@ -148,6 +164,8 @@ export interface WheelProps {
   onClose(): void
   /** The Captain's wheel: tab switches between its own chat and the crew. */
   crew?: CrewProps
+  /** Rings this one can't take (the Captain's chat runs on a model alone): drawn, disabled, skipped. */
+  fixed?: { mode?: boolean; effort?: boolean }
 }
 
 export interface CrewProps {
@@ -170,14 +188,18 @@ export function SteerWheel(p: WheelProps) {
     Math.max(0, rim.findIndex((m) => m.id === (current.model ?? null))),
   ]
   const [cand, setCand] = useState<[number, number, number]>(initial)
-  const [ring, setRing] = useState<Ring>(0)
+  const modeOff = !!p.fixed?.mode
+  // The first ring this one can take; crew mode starts on ring 1, whose ranges every agent takes.
+  const firstRing = (): Ring => (!modeOff ? 0 : p.fixed?.effort || !agentView(agentOf(current.model).id)?.effort ? 2 : 1)
+  const [ring, setRing] = useState<Ring>(() => (p.crew?.start === 'crew' ? 0 : firstRing()))
   const [set, setSet] = useState<[boolean, boolean, boolean]>([false, false, false])
   const [typed, setTyped] = useState('')
   const [phase, setPhase] = useState<Phase>('opening')
   const [crewMode, setCrewMode] = useState(p.crew?.start === 'crew')
-  const crew = useCrew(p.crew?.bounds ?? null, rim)
+  const crew = useCrew(p.crew?.bounds ?? null, rim, agents)
   const dragging = useRef(p.drag)
   const moved = useRef(false)
+  const grab = useRef<Ring | null>(null)
   const dialog = useRef<HTMLDivElement>(null)
   const [view, setView] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }))
   useLayoutEffect(() => {
@@ -195,14 +217,15 @@ export function SteerWheel(p: WheelProps) {
   const cy = at.y
 
   const model = rim[cand[2]]
-  const effortOff = !agentView(model?.agent ?? agentOf(current.model).id)?.effort
+  const effortOff = !!p.fixed?.effort || !agentView(model?.agent ?? agentOf(current.model).id)?.effort
+  const off = (i: number) => (i === 0 ? modeOff : i === 1 ? effortOff : false)
   const lit = useMemo(() => rimMatches(rim, typed), [rim, typed])
   const choosable = useMemo(() => rim.map((m, i) => m.installed && lit[i]!), [rim, lit])
   const counts = [PERMISSIONS.length, EFFORT_RING.length, rim.length]
   const okOn = (r: Ring): boolean[] => (r === 2 ? choosable : new Array(counts[r]).fill(true))
 
   const settings = (): Settings => ({
-    mode: PERMISSIONS[cand[0]]!.id,
+    mode: modeOff ? current.mode : PERMISSIONS[cand[0]]!.id,
     effort: effortOff ? current.effort : EFFORT_RING[cand[1]]!.id,
     model: rim[cand[2]]?.id ?? current.model,
   })
@@ -221,21 +244,26 @@ export function SteerWheel(p: WheelProps) {
 
   // ↑ sets the ring you leave; effort is skipped where it doesn't reach the agent.
   const go = (to: number) => {
-    let r = Math.max(0, Math.min(2, to)) as Ring
-    if (r === 1 && effortOff) r = (to > ring ? 2 : 0) as Ring
-    if (r === ring) return
-    if (r > ring) setSet((s) => s.map((v, i) => v || (i >= ring && i < r && !(i === 1 && effortOff))) as [boolean, boolean, boolean])
-    setRing(r)
+    const dir = to > ring ? 1 : -1
+    let r = Math.max(0, Math.min(2, to))
+    while (off(r) && r + dir >= 0 && r + dir <= 2) r += dir
+    if (off(r) || r === ring) return
+    if (r > ring) setSet((s) => s.map((v, i) => v || (i >= ring && i < r && !off(i))) as [boolean, boolean, boolean])
+    setRing(r as Ring)
   }
   const choose = (r: Ring, k: number) => setCand((c) => (c[r] === k ? c : (c.map((v, i) => (i === r ? k : v)) as [number, number, number])))
 
   // The pointer: its angle picks the sector, its distance the ring. Out through a ring sets it.
-  const track = (x: number, y: number) => {
+  const track = (x: number, y: number, down = false) => {
     const h = hit(x - cx, y - cy, counts, scale)
     if (!h) return
-    if (crewMode) return crew.point(h.ring, h.sector)
+    if (crewMode) {
+      // A drag keeps to the ring it grabbed.
+      if (down) grab.current = h.ring
+      return crew.point(grab.current ?? h.ring, h.sector, down)
+    }
     go(h.ring)
-    const target = h.ring === 1 && effortOff ? null : h.ring
+    const target = off(h.ring) ? null : h.ring
     if (target === null) return
     if (okOn(target)[h.sector]) choose(target, h.sector)
   }
@@ -259,8 +287,9 @@ export function SteerWheel(p: WheelProps) {
       const d = dragging.current
       if (!d) return
       dragging.current = null
-      // A click on the knob only opens it; a drag commits where it lets go.
-      if (moved.current) release(e.clientX, e.clientY)
+      grab.current = null
+      // A click on the knob only opens it; a drag commits where it lets go. Crew mode waits for ↵.
+      if (moved.current && !crewMode) release(e.clientX, e.clientY)
       moved.current = false
     }
     window.addEventListener('pointermove', move)
@@ -272,7 +301,7 @@ export function SteerWheel(p: WheelProps) {
     if (e.nativeEvent.isComposing) return
     if (matches(e, 'wheel-leave')) return (e.preventDefault(), e.stopPropagation(), close())
     if (matches(e, 'wheel-set')) return (e.preventDefault(), e.stopPropagation(), commit())
-    if (p.crew && matches(e, 'wheel-crew')) return (e.preventDefault(), setCrewMode((c) => !c))
+    if (p.crew && matches(e, 'wheel-crew')) return (e.preventDefault(), setRing(crewMode ? firstRing() : 0), setCrewMode(!crewMode))
     if (crewMode) {
       if (crew.key(e, ring, (r) => setRing(r))) e.preventDefault()
       return
@@ -282,7 +311,7 @@ export function SteerWheel(p: WheelProps) {
     const opt = keyIndexOf(e, 'wheel-option')
     if (opt >= 0) {
       e.preventDefault()
-      if (ring === 1 && effortOff) return
+      if (off(ring)) return
       return choose(ring, step(okOn(ring), cand[ring], opt === 0 ? -1 : 1))
     }
     // Typing on the rim filters it; ← → then move among the matches.
@@ -307,7 +336,7 @@ export function SteerWheel(p: WheelProps) {
         ring: ringWord(ring),
         to: [PERMISSIONS[cand[0]]!.short, EFFORT_RING[cand[1]]!.short, model?.short ?? ''][ring]!,
         hint: [modeHint, effortHint, model?.agent ?? ''][ring]!,
-        all: [PERMISSIONS[cand[0]]!.short, effortOff ? null : EFFORT_RING[cand[1]]!.short, model?.short].filter(Boolean).join(' · '),
+        all: [modeOff ? null : PERMISSIONS[cand[0]]!.short, effortOff ? null : EFFORT_RING[cand[1]]!.short, model?.short].filter(Boolean).join(' · '),
       }
   const fill = crewMode ? 1 : set.filter(Boolean).length / 3
   const label = crewMode ? t('Crew bounds') : t('Steer {name}', { name: p.name })
@@ -324,14 +353,14 @@ export function SteerWheel(p: WheelProps) {
       if (!hit(e.clientX - cx, e.clientY - cy, counts, scale)) return close()
       dragging.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId }
       moved.current = true
-      track(e.clientX, e.clientY)
+      track(e.clientX, e.clientY, true)
     }}>
       <div className="steer-scrim" aria-hidden />
       <div ref={dialog} className="steer-dialog" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} onKeyDown={onKey}>
         <svg className="steer-fan" width={view.w} height={view.h} aria-hidden style={{ '--cx': `${cx}px`, '--cy': `${cy}px` } as CSSProperties}>
           <path className="steer-backdrop" d={wedge(cx, cy, (RADII[2] + BACKDROP_PAD) * scale)} />
-          {crewMode ? crew.draw(cx, cy, R) : RINGS3.map((i) => <RingDraw key={i} i={i} cx={cx} cy={cy} r={R[i]} state={i === ring ? 'active' : i === 1 && effortOff ? 'pending' : set[i] ? 'set' : 'pending'} k={cand[i]} rim={rim} lit={lit} />)}
-          {!crewMode && <Link cx={cx} cy={cy} R={R} ring={ring} set={set} cand={cand} counts={counts} effortOff={effortOff} />}
+          {crewMode ? crew.draw(cx, cy, R, ring) : RINGS3.map((i) => <RingDraw key={i} i={i} cx={cx} cy={cy} r={R[i]} state={i === ring ? 'active' : off(i) ? 'pending' : set[i] ? 'set' : 'pending'} k={cand[i]} rim={rim} lit={lit} />)}
+          {!crewMode && <Link cx={cx} cy={cy} R={R} ring={ring} set={set} cand={cand} counts={counts} off={[modeOff, effortOff, false]} />}
           {cx !== at.x && <path className="steer-tether" d={`M${f(at.x)} ${f(at.y)}L${f(cx)} ${f(cy)}`} />}
           <g className="steer-hub-group">
             <circle className="steer-hub" cx={cx} cy={cy} r={8} />
@@ -361,7 +390,7 @@ export function SteerWheel(p: WheelProps) {
             <span key={h}>{h}</span>
           ))}
         </p>
-        <Choices ring={ring} cand={cand} rim={rim} choosable={choosable} effortOff={effortOff} crewMode={crewMode} onPick={(r, k) => (go(r), choose(r, k))} />
+        {crewMode ? crew.choices() : <Choices ring={ring} cand={cand} rim={rim} choosable={choosable} off={[modeOff, effortOff, false]} onPick={(r, k) => (go(r), choose(r, k))} />}
       </div>
     </div>,
     document.body,
@@ -398,8 +427,7 @@ function RingDraw({ i, cx, cy, r, state, k, rim, lit }: { i: Ring; cx: number; c
       const q = point(cx, cy, a, r + LABEL_GAP)
       const faint = i === 2 && (!rim[j]!.installed || !lit[j])
       if (j === k) {
-        const box = nameBox(q.x, q.y, name, at)
-        body.push(<rect key={`b${j}`} className="steer-name-box" x={f(box.x)} y={f(box.y)} width={f(box.width)} height={box.height} />)
+        body.push(<rect key={`b${j}`} className="steer-name-box" {...boxOf(nameBox(q.x, q.y, name, at))} />)
       }
       body.push(
         <text key={j} className={`steer-name${j === k ? ' inverted' : faint ? ' faint' : ''}`} x={f(q.x)} y={f(q.y)} textAnchor={at.anchor} dominantBaseline={at.baseline}>
@@ -468,9 +496,9 @@ function Groups({ cx, cy, r, rim }: { cx: number; cy: number; r: number; rim: re
 }
 
 /** The link: solid from the knob through each set ring's dot, dashed to the candidate, ending in the future knob. */
-function Link({ cx, cy, R, ring, set, cand, counts, effortOff }: { cx: number; cy: number; R: readonly number[]; ring: Ring; set: readonly boolean[]; cand: readonly number[]; counts: readonly number[]; effortOff: boolean }) {
+function Link({ cx, cy, R, ring, set, cand, counts, off }: { cx: number; cy: number; R: readonly number[]; ring: Ring; set: readonly boolean[]; cand: readonly number[]; counts: readonly number[]; off: readonly boolean[] }) {
   const pts = [{ x: cx, y: cy }]
-  for (let i = 0; i < ring; i++) if (set[i] && !(i === 1 && effortOff)) pts.push(point(cx, cy, mid(counts[i]!, cand[i]!), R[i]!))
+  for (let i = 0; i < ring; i++) if (set[i] && !off[i]) pts.push(point(cx, cy, mid(counts[i]!, cand[i]!), R[i]!))
   const a = mid(counts[ring]!, cand[ring]!)
   const fut = point(cx, cy, a, R[ring]! - FUTURE_INSET)
   const last = pts.at(-1)!
@@ -489,15 +517,14 @@ function Link({ cx, cy, R, ring, set, cand, counts, effortOff }: { cx: number; c
  * The same choices as a visually hidden list (spec "Accessibility"): each
  * ring a radiogroup of its options by their full names.
  */
-function Choices({ ring, cand, rim, choosable, effortOff, crewMode, onPick }: { ring: Ring; cand: readonly number[]; rim: readonly RimModel[]; choosable: readonly boolean[]; effortOff: boolean; crewMode: boolean; onPick(r: Ring, k: number): void }) {
-  if (crewMode) return null
+function Choices({ ring, cand, rim, choosable, off, onPick }: { ring: Ring; cand: readonly number[]; rim: readonly RimModel[]; choosable: readonly boolean[]; off: readonly boolean[]; onPick(r: Ring, k: number): void }) {
   const full: string[][] = [PERMISSIONS.map((x) => MODES.find((m) => m.id === x.id)!.label), EFFORTS.map((e) => e.label), rim.map((m) => m.label)]
   return (
     <div className="steer-sr">
       {RINGS3.map((i) => (
-        <div key={i} role="radiogroup" aria-label={ringWord(i)} aria-disabled={(i === 1 && effortOff) || undefined} data-active={i === ring || undefined}>
+        <div key={i} role="radiogroup" aria-label={ringWord(i)} aria-disabled={off[i] || undefined} data-active={i === ring || undefined}>
           {full[i]!.map((name, k) => (
-            <button key={k} type="button" role="radio" aria-checked={cand[i] === k} disabled={(i === 2 && !choosable[k]) || (i === 1 && effortOff)} tabIndex={-1} onClick={() => onPick(i, k)}>
+            <button key={k} type="button" role="radio" aria-checked={cand[i] === k} disabled={(i === 2 && !choosable[k]) || off[i]} tabIndex={-1} onClick={() => onPick(i, k)}>
               {name}
             </button>
           ))}
@@ -509,17 +536,157 @@ function Choices({ ring, cand, rim, choosable, effortOff, crewMode, onPick }: { 
 
 // ---- crew mode (S6): each arc a range or a set ----
 
-/** Crew mode's state: a range on rings 1 and 2, a set on the rim. Filled in with the bounds. */
-function useCrew(start: Bounds | null, rim: readonly RimModel[]) {
-  const [b, setB] = useState<Bounds | null>(start)
+/**
+ * Crew mode's state: ranges on rings 1 and 2, a set on the rim. All three
+ * rings are live at once, so there is no link; the knob is full.
+ */
+function useCrew(start: Bounds | null, rim: readonly RimModel[], agents: readonly AgentView[]) {
+  const from = start ?? OPEN_BOUNDS
+  const r0 = rangesOf(from)
+  // With "ask me before auto" on, auto stays outside the bounds: its sector is drawn but can't be reached.
+  const topMode = from.rules.ask_before_auto ? PERMISSIONS.findIndex((x) => x.id === 'auto') - 1 : PERMISSIONS.length - 1
+  const [modeHi, setModeHiRaw] = useState(Math.min(r0.modeHi, topMode))
+  const setModeHi = (v: number | ((m: number) => number)) => setModeHiRaw((m) => Math.max(0, Math.min(topMode, typeof v === 'function' ? v(m) : v)))
+  const [eff, setEff] = useState<[number, number]>([r0.effLo, r0.effHi])
+  const [end, setEnd] = useState<'lo' | 'hi'>('hi')
+  // No bounds yet: every model the Mac has starts allowed.
+  const [allowed, setAllowed] = useState<boolean[]>(() => (from.models.length ? rimAllowed(rim, from.models) : rim.map((m) => m.installed)))
+  const [focus, setFocus] = useState(() => Math.max(0, rim.findIndex((m) => m.installed)))
+  const [focusShown, setFocusShown] = useState(false)
+
+  const models = modelsOf(rim, allowed)
+  const bounds: Bounds = { ...from, max_mode: PERMISSIONS[modeHi]!.id, effort_min: EFFORT_RING[eff[0]]!.id!, effort_max: EFFORT_RING[eff[1]]!.id!, models }
+  const moveEff = (which: 'lo' | 'hi', to: number) => setEff(([lo, hi]) => moveEnd(lo, hi, which, to, 1, EFFORT_RING.length - 1))
+  const toggle = (k: number, group: boolean) => {
+    if (!rim[k]?.installed) return
+    setAllowed((a) => {
+      const mine = rim.map((m, i) => (group ? m.agent === rim[k]!.agent && m.installed : i === k))
+      const on = !rim.every((_, i) => !mine[i] || a[i])
+      const next = a.map((v, i) => (mine[i] ? on : v))
+      // The set is never empty: the last allowed model stays.
+      return next.includes(true) ? next : a
+    })
+  }
+  const providers = providersOf(models, agents)
+    .filter((x) => x.allowed)
+    .map((x) => x.name)
+    .join(' ')
+
   return {
-    bounds: b!,
-    readout: { ring: t('crew'), to: '', hint: '', all: '' },
-    point: (_r: Ring, _k: number) => {},
-    key: (_e: React.KeyboardEvent, _ring: Ring, _setRing: (r: Ring) => void) => false,
-    draw: (_cx: number, _cy: number, _R: readonly number[]) => null as ReactNode,
-    set: setB,
-    rim,
+    bounds,
+    readout: {
+      ring: t('crew'),
+      to: `${t('up to {mode}', { mode: PERMISSIONS[modeHi]!.short })} · ${EFFORT_RING[eff[0]]!.short}–${EFFORT_RING[eff[1]]!.short}`,
+      hint: providers,
+      all: '',
+    },
+    /** The pointer on a ring: `down` grabs the nearer handle, or toggles a model on the rim. */
+    point(r: Ring, k: number, down: boolean) {
+      if (r === 0) setModeHi(k)
+      else if (r === 1) {
+        const which = down ? nearerEnd(eff[0], eff[1], k) : end
+        if (down) setEnd(which)
+        moveEff(which, k)
+      } else if (down) {
+        setFocus(k)
+        toggle(k, false)
+      }
+    },
+    key(e: React.KeyboardEvent, ring: Ring, setRing: (r: Ring) => void): boolean {
+      const ringStep = keyIndexOf(e, 'wheel-ring')
+      if (ringStep >= 0) return (setRing(Math.max(0, Math.min(2, ring + (ringStep === 0 ? 1 : -1))) as Ring), true)
+      const far = matches(e, 'wheel-far-end')
+      if (far || matches(e, 'wheel-option')) {
+        const dir = e.key === 'ArrowLeft' ? -1 : 1
+        if (ring === 0) setModeHi((m) => m + dir)
+        else if (ring === 1) {
+          const which = far ? (end === 'lo' ? 'hi' : 'lo') : end
+          moveEff(which, eff[which === 'lo' ? 0 : 1] + dir)
+        } else {
+          setFocusShown(true)
+          setFocus((k) => step(rim.map((m) => m.installed), k, dir))
+        }
+        return true
+      }
+      if (ring === 2 && matches(e, 'wheel-toggle')) return (setFocusShown(true), toggle(focus, e.shiftKey), true)
+      return false
+    },
+    draw(cx: number, cy: number, R: readonly number[], ring: Ring): ReactNode {
+      const ranges: [number, number][] = [
+        [0, modeHi],
+        [eff[0], eff[1]],
+      ]
+      return RINGS3.map((i) => {
+        const names = optionNames(i, rim)
+        const n = names.length
+        const on = (k: number) => (i === 2 ? allowed[k]! : k >= ranges[i]![0] && k <= ranges[i]![1])
+        const r = R[i]!
+        const num = point(cx, cy, NUMBER_ANGLE, r)
+        const ends = i === 2 ? [] : [ranges[i]![0], ranges[i]![1]]
+        const shownNames = i === 2 ? names.map((_, k) => k) : [...new Set(ends)]
+        return (
+          <g key={i} className={`steer-ring range${i === ring ? ' focused' : ''}`} data-ring={i} style={{ animationDelay: `${i * 30}ms` }}>
+            <path className="steer-arc" d={arc(cx, cy, r, -SWING, SWING)} />
+            <text className="steer-num" x={f(num.x)} y={f(num.y)} textAnchor="end" dominantBaseline="central">
+              {i + 1}
+            </text>
+            <path className="steer-ink-line" d={ticks(cx, cy, r, n)} />
+            {names.map((_, k) => on(k) && <path key={`s${k}`} className="steer-sector" d={arc(cx, cy, r, edge(n, k) + SECTOR_GAP, edge(n, k + 1) - SECTOR_GAP)} />)}
+            {i < 2 &&
+              [edge(n, ranges[i]![0]), edge(n, ranges[i]![1] + 1)].map((a, j) => {
+                const q = point(cx, cy, a, r)
+                return <circle key={`h${j}`} className="steer-handle" cx={f(q.x)} cy={f(q.y)} r={4.5} />
+              })}
+            {shownNames.map((k) => {
+              const a = mid(n, k)
+              const at = anchor(a)
+              const q = point(cx, cy, a, r + LABEL_GAP)
+              const focused = i === 2 && focusShown && k === focus
+              const out = i === 0 && k > topMode
+              return (
+                <g key={`n${k}`}>
+                  {focused && <rect className="steer-name-box" {...boxOf(nameBox(q.x, q.y, names[k]!, at))} />}
+                  <text className={`steer-name${focused ? ' inverted' : on(k) && !out ? '' : ' faint'}`} x={f(q.x)} y={f(q.y)} textAnchor={at.anchor} dominantBaseline={at.baseline}>
+                    {names[k]}
+                  </text>
+                </g>
+              )
+            })}
+          </g>
+        )
+      })
+    },
+    /** The same choices for a screen reader: the ranges' ends as radios, the rim as checkboxes. */
+    choices(): ReactNode {
+      return (
+        <div className="steer-sr">
+          <div role="radiogroup" aria-label={t('Highest permission')}>
+            {PERMISSIONS.map((x, k) => (
+              <button key={x.id} type="button" role="radio" aria-checked={k === modeHi} disabled={k > topMode} tabIndex={-1} onClick={() => setModeHi(k)}>
+                {MODES.find((m) => m.id === x.id)!.label}
+              </button>
+            ))}
+          </div>
+          {(['lo', 'hi'] as const).map((which) => (
+            <div key={which} role="radiogroup" aria-label={which === 'lo' ? t('Lowest effort') : t('Highest effort')}>
+              {EFFORT_RING.slice(1).map((x, j) => (
+                <button key={x.id} type="button" role="radio" aria-checked={eff[which === 'lo' ? 0 : 1] === j + 1} tabIndex={-1} onClick={() => moveEff(which, j + 1)}>
+                  {EFFORTS.find((e) => e.id === x.id)?.label ?? x.short}
+                </button>
+              ))}
+            </div>
+          ))}
+          <div role="group" aria-label={t('Allowed models')}>
+            {rim.map((m, k) => (
+              <button key={k} type="button" role="checkbox" aria-checked={allowed[k]} disabled={!m.installed} tabIndex={-1} onClick={() => toggle(k, false)}>
+                {m.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )
+    },
   }
 }
 
+const boxOf = (b: { x: number; y: number; width: number; height: number }) => ({ x: f(b.x), y: f(b.y), width: f(b.width), height: b.height })

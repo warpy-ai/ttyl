@@ -13,7 +13,7 @@ import { TYPE_EVENT, type TypeDetail } from '../lib/typing.ts'
 import { agentOf, agentView, loadAgents, routerAgents, useAgents } from '../lib/agents.ts'
 import { ModelPick } from '../components/ModelPick.tsx'
 import { knobFill, STEER_EVENT, SteerKnob, SteerWheel } from '../components/SteerWheel.tsx'
-import { patchOf, type Settings } from '../lib/steer.ts'
+import { OPEN_BOUNDS, patchOf, type Bounds, type Settings } from '../lib/steer.ts'
 import { useSlashMenu } from '../components/SlashMenu.tsx'
 import type { DaemonState } from '../lib/store.ts'
 import { useAttach } from '../lib/useAttach.tsx'
@@ -356,11 +356,11 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
  * A panel's bottom-right corner: the mic, then its mate's model, effort and mode, or the Captain's
  * model. No mic while the panel has no line (an approval card answers instead).
  */
-export function PanelCorner({ bridge, mate, returnFocus, mic = true }: { bridge: Bridge; mate: MateView | null; returnFocus(): void; mic?: boolean }) {
+export function PanelCorner({ bridge, mate, returnFocus, mic = true, crew }: { bridge: Bridge; mate: MateView | null; returnFocus(): void; mic?: boolean; crew?: CrewSteer }) {
   return (
     <span className="panel-corner">
       {mic && <PanelMic bridge={bridge} id={mate ? mate.id : CAPTAIN} />}
-      {mate ? <MateModel bridge={bridge} mate={mate} returnFocus={returnFocus} /> : <CaptainModel bridge={bridge} returnFocus={returnFocus} />}
+      {mate ? <MateModel bridge={bridge} mate={mate} returnFocus={returnFocus} /> : <CaptainModel bridge={bridge} returnFocus={returnFocus} crew={crew} />}
     </span>
   )
 }
@@ -479,12 +479,35 @@ export function useCaptainModel(bridge: Bridge) {
   return { agents: routerAgents(agents), view, error, setOpen, save }
 }
 
-/** The Captain's model: what the owner picked, else Auto's. */
-function CaptainModel({ bridge, returnFocus }: { bridge: Bridge; returnFocus(): void }) {
+/** The workspace's crew bounds, for the Captain's wheel: `set` is the PUT. */
+export type CrewSteer = { bounds: Bounds | null; set(b: Bounds): void }
+
+/**
+ * The Captain's model: what the owner picked, else Auto's. Its knob opens
+ * the wheel on this chat (the model alone: the Captain takes no mode or
+ * effort) or, with tab, on the crew's bounds.
+ */
+function CaptainModel({ bridge, returnFocus, crew }: { bridge: Bridge; returnFocus(): void; crew?: CrewSteer }) {
   const c = useCaptainModel(bridge)
+  const [wheel, setWheel] = useState<{ at: { x: number; y: number }; drag: { x: number; y: number; pointerId: number } | null; crew?: Bounds | true } | null>(null)
+  const current: Settings = { mode: 'ask', effort: null, model: pickModel(c.view?.pick) }
   return (
     <span className="model-corner" title={c.error ?? undefined}>
       <ModelPick defaultName={t('Fast model · Auto')} agents={c.agents} current={pickModel(c.view?.pick)} forNew={false} mate={null} onOpenChange={c.setOpen} onPick={(m) => c.save(modelPick(m))} onSettings={() => {}} returnFocus={returnFocus} />
+      {crew && <SteerKnob id={CAPTAIN} fill={crew.bounds ? 1 : 0} open={!!wheel} label={t('Steer the Captain')} onOpen={(at, drag, start) => setWheel({ at, drag, crew: start })} />}
+      {wheel && crew && (
+        <SteerWheel
+          at={wheel.at}
+          name={t('Captain')}
+          agents={c.agents}
+          current={current}
+          drag={wheel.drag}
+          fixed={{ mode: true, effort: true }}
+          crew={{ bounds: typeof wheel.crew === 'object' ? wheel.crew : (crew.bounds ?? OPEN_BOUNDS), start: wheel.crew ? 'crew' : 'chat', onSet: crew.set }}
+          onCommit={(next) => c.save(modelPick(next.model))}
+          onClose={() => (setWheel(null), returnFocus())}
+        />
+      )}
     </span>
   )
 }

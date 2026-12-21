@@ -10,6 +10,7 @@ use crate::agents::Agent;
 use super::*;
 
 pub(super) const OWNER: &str = "owner";
+pub(super) const CAPTAIN: &str = "captain";
 
 /// A change to a mate's settings; a field left `None` stays as it is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

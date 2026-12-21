@@ -186,7 +186,7 @@ impl Core {
             self.unsettle(&inner, &mate_id)?;
         }
         self.wake(&mut inner, &mate_id);
-        flush(&mut inner, &mate_id)?;
+        self.flush(&mut inner, &mate_id)?;
         self.refresh(&mut inner, &mate_id, false);
         Self::audit(
             &inner,

@@ -202,6 +202,10 @@ struct Live {
     timing: stats::Timing,
     /// Its prompt cache's clock and compactions (core/compact.rs).
     cache: compact::Cache,
+    /// The Captain gave it a new model (core/bounds.rs): the agent its
+    /// session still runs on. What waits for it is held until the tick
+    /// restarts it there, once it isn't mid-turn.
+    model_due: Option<&'static crate::agents::Agent>,
 }
 
 impl Live {
@@ -248,6 +252,7 @@ impl Live {
             starting: false,
             timing: stats::Timing::default(),
             cache: compact::Cache::default(),
+            model_due: None,
             closing: false,
             notified: Vec::new(),
             sent_context: None,
@@ -2381,7 +2386,7 @@ impl Core {
             self.wake(inner, id);
             self.revive(inner, id);
         }
-        flush(inner, id)?;
+        self.flush(inner, id)?;
         self.refresh(inner, id, false);
         Ok(msg)
     }
@@ -2798,7 +2803,7 @@ impl Core {
         }
         // The workspace's context goes first, before any queued message.
         workspaces::push_context(&mut inner, mate_id);
-        let _ = flush(&mut inner, mate_id);
+        let _ = self.flush(&mut inner, mate_id);
         self.refresh(&mut inner, mate_id, false);
         Some(conn)
     }
@@ -3739,7 +3744,7 @@ impl Core {
     pub fn send_now(&self, id: &str, msg_id: &str) -> Result<MateView> {
         let mut inner = self.lock();
         open_live(&inner, id)?;
-        if Self::release_held(&mut inner, id, Some(msg_id), now_ms())? {
+        if self.release_held(&mut inner, id, Some(msg_id), now_ms())? {
             self.wake(&mut inner, id);
             self.refresh(&mut inner, id, true);
             return Ok(Self::view(&inner, inner.live.get(id).unwrap()));
@@ -4247,6 +4252,7 @@ impl Core {
         self.drain_queues();
         self.flush_router_chat();
         self.switch_due(None);
+        self.restart_due();
         self.wake_due();
         // Before sleeping: a finished helper closes rather than sleeps.
         self.close_finished_helpers(now);
@@ -4632,124 +4638,138 @@ fn insert_message(
     Ok(msg)
 }
 
-/// Sends every undelivered owner message to the channel, oldest first.
-/// A message for another of the mate's sessions waits until the mate
-/// switches to it (`Core::switch_due`), and all of them wait while the
-/// mate wraps up a session.
-fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
-    let Some(l) = inner.live.get(mate_id) else {
-        return Ok(());
-    };
-    // A wrap-up holds the rest until it ends (core/wrap_up.rs).
-    if l.channel.is_none() || l.wrap_up.is_some() || inner.is_mate_budget_paused(l) {
-        return Ok(());
-    }
-    type Pending = (
-        String,
-        String,
-        String,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-    );
-    let pending: Vec<Pending> = {
-        let mut stmt = inner.db.prepare(
-            "SELECT id, kind, text, grp, recipients, from_label, run, attachments, tone FROM messages
-             WHERE mate_id = ?1 AND role = 'user' AND delivered_at IS NULL
-               AND (hold_until IS NULL OR hold_until <= ?2)
-               AND (session_id IS NULL OR session_id = (SELECT session_id FROM mates WHERE id = ?1))
-             ORDER BY seq",
-        )?;
-        let rows = stmt.query_map(params![mate_id, now_ms()], |r| {
-            Ok((
-                r.get(0)?,
-                r.get(1)?,
-                r.get(2)?,
-                r.get(3)?,
-                r.get(4)?,
-                r.get(5)?,
-                r.get(6)?,
-                r.get(7)?,
-                r.get(8)?,
-            ))
-        })?;
-        rows.collect::<rusqlite::Result<_>>()?
-    };
-    let now = now_ms();
-    let mut withdrawn = untold_withdrawals(&inner.db, mate_id)?;
-    // The Crew Feed's digest rides with one turn, once (#667).
-    let mut fed = false;
-    for (id, kind, text, group, recipients, from, run, attached, tone) in pending {
-        let attachments: Vec<Attachment> = attached
-            .and_then(|a| serde_json::from_str(&a).ok())
-            .unwrap_or_default();
-        let kind = match kind.as_str() {
-            "routine" => EventKind::Routine,
-            "system" | "memory_pass" => EventKind::System,
-            "handoff" => EventKind::Handoff,
-            _ => EventKind::Chat,
+impl Core {
+    /// Sends every undelivered owner message to the channel, oldest first.
+    /// A message for another of the mate's sessions waits until the mate
+    /// switches to it (`Core::switch_due`), and all of them wait while the
+    /// mate wraps up a session. When they start its next turn, the Captain
+    /// first moves it inside the crew's bounds (core/bounds.rs).
+    fn flush(&self, inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
+        let Some(l) = inner.live.get(mate_id) else {
+            return Ok(());
         };
-        let sender = match kind {
-            EventKind::Handoff => "mate",
-            EventKind::System => "ttyld",
-            _ => "owner",
-        };
-        // The owner's slash command must reach Claude Code as typed, so a
-        // withdrawal note waits for the message after it.
-        let command = kind == EventKind::Chat && text.trim_start().starts_with('/');
-        let told = if command { &[][..] } else { &withdrawn[..] };
-        let mut content = with_attachment_list(&text, &attachments);
-        if let Some(note) = tone.as_deref().and_then(call::tone_note) {
-            content = format!("{note}\n\n{content}");
+        // A wrap-up holds the rest until it ends (core/wrap_up.rs), and a new
+        // model from the Captain until the session restarts on it.
+        if l.channel.is_none()
+            || l.wrap_up.is_some()
+            || l.model_due.is_some()
+            || inner.is_mate_budget_paused(l)
+        {
+            return Ok(());
         }
-        let mut content = with_withdrawals(told, content);
-        // After the message, so what precedes it stays as the cache has it.
-        let mut digest = None;
-        if !fed && !command && matches!(kind, EventKind::Chat | EventKind::Handoff) {
-            digest = crew_feed::digest_for(&inner.db, mate_id);
-            if let Some((text, _, _)) = &digest {
-                content.push_str(text);
+        type Pending = (
+            String,
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        );
+        let pending: Vec<Pending> = {
+            let mut stmt = inner.db.prepare(
+                "SELECT id, kind, text, grp, recipients, from_label, run, attachments, tone FROM messages
+                 WHERE mate_id = ?1 AND role = 'user' AND delivered_at IS NULL
+                   AND (hold_until IS NULL OR hold_until <= ?2)
+                   AND (session_id IS NULL OR session_id = (SELECT session_id FROM mates WHERE id = ?1))
+                 ORDER BY seq",
+            )?;
+            let rows = stmt.query_map(params![mate_id, now_ms()], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
+                    r.get(8)?,
+                ))
+            })?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        // They start its next turn: the Captain steers it first.
+        let starts = !pending.is_empty() && !sessions::mid_turn(inner, l);
+        if starts && self.steer_at_turn(inner, mate_id) {
+            return Ok(());
+        }
+        let l = &inner.live[mate_id];
+        let now = now_ms();
+        let mut withdrawn = untold_withdrawals(&inner.db, mate_id)?;
+        // The Crew Feed's digest rides with one turn, once (#667).
+        let mut fed = false;
+        for (id, kind, text, group, recipients, from, run, attached, tone) in pending {
+            let attachments: Vec<Attachment> = attached
+                .and_then(|a| serde_json::from_str(&a).ok())
+                .unwrap_or_default();
+            let kind = match kind.as_str() {
+                "routine" => EventKind::Routine,
+                "system" | "memory_pass" => EventKind::System,
+                "handoff" => EventKind::Handoff,
+                _ => EventKind::Chat,
+            };
+            let sender = match kind {
+                EventKind::Handoff => "mate",
+                EventKind::System => "ttyld",
+                _ => "owner",
+            };
+            // The owner's slash command must reach Claude Code as typed, so a
+            // withdrawal note waits for the message after it.
+            let command = kind == EventKind::Chat && text.trim_start().starts_with('/');
+            let told = if command { &[][..] } else { &withdrawn[..] };
+            let mut content = with_attachment_list(&text, &attachments);
+            if let Some(note) = tone.as_deref().and_then(call::tone_note) {
+                content = format!("{note}\n\n{content}");
+            }
+            let mut content = with_withdrawals(told, content);
+            // After the message, so what precedes it stays as the cache has it.
+            let mut digest = None;
+            if !fed && !command && matches!(kind, EventKind::Chat | EventKind::Handoff) {
+                digest = crew_feed::digest_for(&inner.db, mate_id);
+                if let Some((text, _, _)) = &digest {
+                    content.push_str(text);
+                }
+            }
+            let epoch = run
+                .as_deref()
+                .and_then(|r| crew_claims::epoch_for(&inner.db, mate_id, r))
+                .map(|e| e.to_string());
+            let sent = l.send(DaemonFrame::Event {
+                attachments,
+                content,
+                meta: EventMeta {
+                    mate_id: mate_id.into(),
+                    msg_id: id.clone(),
+                    kind,
+                    sender: sender.into(),
+                    group,
+                    recipients,
+                    from,
+                    run,
+                    epoch,
+                },
+            });
+            if !sent {
+                break;
+            }
+            inner.db.execute(
+                "UPDATE messages SET delivered_at = ?2 WHERE id = ?1",
+                params![id, now],
+            )?;
+            if let Some((text, n, seqs)) = digest {
+                crew_feed::delivered(&inner.db, n, mate_id, &seqs, &text);
+                fed = true;
+            }
+            if !told.is_empty() {
+                mark_told(&inner.db, told, now)?;
+                withdrawn.clear();
             }
         }
-        let epoch = run
-            .as_deref()
-            .and_then(|r| crew_claims::epoch_for(&inner.db, mate_id, r))
-            .map(|e| e.to_string());
-        let sent = l.send(DaemonFrame::Event {
-            attachments,
-            content,
-            meta: EventMeta {
-                mate_id: mate_id.into(),
-                msg_id: id.clone(),
-                kind,
-                sender: sender.into(),
-                group,
-                recipients,
-                from,
-                run,
-                epoch,
-            },
-        });
-        if !sent {
-            break;
-        }
-        inner.db.execute(
-            "UPDATE messages SET delivered_at = ?2 WHERE id = ?1",
-            params![id, now],
-        )?;
-        if let Some((text, n, seqs)) = digest {
-            crew_feed::delivered(&inner.db, n, mate_id, &seqs, &text);
-            fed = true;
-        }
-        if !told.is_empty() {
-            mark_told(&inner.db, told, now)?;
-            withdrawn.clear();
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Messages the owner took back after mate `mate_id`'s turn took them
@@ -5366,6 +5386,7 @@ mod artifacts;
 mod attention;
 mod background;
 pub mod backlog;
+mod bounds;
 mod browse;
 mod budget;
 mod builds;

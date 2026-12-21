@@ -966,6 +966,19 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE mates ADD COLUMN steer_by TEXT",
     "ALTER TABLE mates ADD COLUMN steer_at INTEGER",
     "ALTER TABLE mates ADD COLUMN steer_pinned INTEGER NOT NULL DEFAULT 0",
+    // A workspace's crew bounds (core/bounds.rs), as JSON (`Bounds`); NULL
+    // is none. `previous` is what an undo puts back, `set_line` the router
+    // chat line of the last set.
+    "CREATE TABLE IF NOT EXISTS crew_bounds (
+        workspace  INTEGER PRIMARY KEY,
+        bounds     TEXT,
+        previous   TEXT,
+        can_undo   INTEGER NOT NULL DEFAULT 0,
+        set_line   TEXT
+    )",
+    // A `bounds` card's or line's bounds, and a `steer` line's change (JSON).
+    "ALTER TABLE router_chat ADD COLUMN bounds TEXT",
+    "ALTER TABLE router_chat ADD COLUMN steer TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

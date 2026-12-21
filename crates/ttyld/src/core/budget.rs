@@ -17,7 +17,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use ttyl_api::api::{BudgetCap, BudgetLine, BudgetView};
 
-use super::{flush, now_ms, router_chat, Core, CoreError, Inner, Result};
+use super::{now_ms, router_chat, Core, CoreError, Inner, Result};
 
 const DAY_MS: i64 = 86_400_000;
 const SCOPES: [&str; 3] = ["profile", "workspace", "mate"];
@@ -174,7 +174,7 @@ impl Core {
             self.wake(inner, id);
             self.revive(inner, id);
         }
-        let _ = flush(inner, id);
+        let _ = self.flush(inner, id);
         self.refresh(inner, id, true);
     }
 

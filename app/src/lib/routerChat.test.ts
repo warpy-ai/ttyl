@@ -66,3 +66,8 @@ test('a stuck or proposal note does not finish its run', () => {
   expect(routerRows(lines).map((r) => (r.kind === 'delegation' ? 'delegation' : `${r.kind}:${r.line.id}`))).toEqual(['delegation', 'note:n1', 'note:n2'])
   expect(watching([...lines, line('s', 4, { kind: 'status', run: 'r1', state: 'done' })])).toBe(0)
 })
+
+test('routerRows: bounds and steer lines are rows of their own (docs/CREW-STEERING.md)', () => {
+  const rows = routerRows([line('b', 1, { kind: 'bounds', state: 'proposed', options: ['Set bounds', 'Not now'] }), line('s', 2, { kind: 'steer', state: 'done' })])
+  expect(rows.map((r) => (r.kind === 'delegation' ? r.id : `${r.kind}:${r.line.id}`))).toEqual(['bounds:b', 'steer:s'])
+})

@@ -303,7 +303,7 @@ impl Core {
         self.emit(StreamEvent::Message {
             message: msg.clone(),
         });
-        let _ = flush(inner, to);
+        let _ = self.flush(inner, to);
         self.refresh(inner, to, false);
         Ok(msg)
     }

@@ -353,3 +353,44 @@ export const effortCells = (min: string, max: string) =>
 
 export const EFFORTS_ORDER = EFFORT_LEVELS
 export const MODES_ORDER = MODE_RANK
+
+// ---- crew mode: the bounds on the wheel (S6) ----
+
+/** The rim's sectors the bounds allow. */
+export const rimAllowed = (rim: readonly RimModel[], models: readonly string[]) => rim.map((m) => allowedModel(m.id, models))
+
+/**
+ * The bounds' `models` from the rim's allowed sectors: an agent with all of
+ * its sectors allowed goes by its id alone, so its models the Mac gets later
+ * are allowed too; otherwise each allowed model by name.
+ */
+export function modelsOf(rim: readonly RimModel[], allowed: readonly boolean[]): string[] {
+  const out: string[] = []
+  for (const agent of [...new Set(rim.map((m) => m.agent))]) {
+    const own = rim.map((m, i) => ({ m, on: allowed[i]! })).filter((x) => x.m.agent === agent)
+    if (own.every((x) => x.on)) out.push(agent)
+    else for (const x of own) if (x.on) out.push(x.m.id ?? agent)
+  }
+  return out
+}
+
+/** Bounds to start crew mode from when none are set: the rules' defaults, nothing narrowed. */
+export const OPEN_BOUNDS: Bounds = { max_mode: 'accept_edits', effort_min: 'low', effort_max: 'max', models: [], rules: DEFAULT_RULES, set_at: 0 }
+
+/** The crew's ranges as wheel indexes: ring 1's top, ring 2's two ends (1..5: 0 is the model's own). */
+export function rangesOf(b: Bounds): { modeHi: number; effLo: number; effHi: number } {
+  return {
+    modeHi: Math.max(0, MODE_RANK.indexOf(b.max_mode)),
+    effLo: Math.max(1, EFFORT_RING.findIndex((e) => e.id === b.effort_min)),
+    effHi: Math.max(1, EFFORT_RING.findIndex((e) => e.id === b.effort_max)),
+  }
+}
+
+/** Moves one end of a range to `to`, keeping the other on its side: a range is never empty. */
+export function moveEnd(lo: number, hi: number, end: 'lo' | 'hi', to: number, min: number, max: number): [number, number] {
+  const k = Math.max(min, Math.min(max, to))
+  return end === 'lo' ? [Math.min(k, hi), hi] : [lo, Math.max(k, lo)]
+}
+
+/** The end of a range nearer `k`; a tie goes to the top. */
+export const nearerEnd = (lo: number, hi: number, k: number): 'lo' | 'hi' => (Math.abs(k - lo) < Math.abs(k - hi) ? 'lo' : 'hi')

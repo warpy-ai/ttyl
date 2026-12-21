@@ -6,6 +6,7 @@ import { createDemoTerms } from './demo-terms.ts'
 import { createDemoBrowser } from './demo-browser.ts'
 import { createDemoImport } from './demo-import.ts'
 import { createDemoCrewMap } from './demo-crewmap.ts'
+import { createDemoBounds } from './demo-bounds.ts'
 import { demoCrewFeed } from './demo-crewfeed.ts'
 import { createDemoCall } from './demo-call.ts'
 import type { Shell } from './bridge.ts'
@@ -2481,6 +2482,9 @@ export function createDemoBridge(): Shell {
   // The import sheet (docs/PROJECTS-PHASE-5.md, 5.5).
   // Each workspace's crew map, its proposal and its editor's checks (H8, C9).
   const demoCrewMap = createDemoCrewMap()
+  // `?crew&captain=s3|s6`: the Steering frames' Captain chat (docs/CREW-STEERING.md).
+  const steerStory = () => (typeof location !== 'undefined' && crewOn() && captainOn() ? new URLSearchParams(location.search).get('captain') : null)
+  const demoBounds = createDemoBounds((e) => events.emit(e), steerStory)
 
   const demoImport = createDemoImport({
     emit: (ev) => events.emit(ev),
@@ -2531,6 +2535,7 @@ export function createDemoBridge(): Shell {
       return { ok: true } as T
     }
     if (story && inStory && sub === 'crew' && parts[4] === 'map' && !parts[5] && method === 'GET') return story.map(Number(rid)) as T
+    if (res === 'workspaces' && ((sub === 'crew' && parts[4] === 'bounds') || (sub === 'router' && parts[4] === 'bounds'))) return demoBounds.api(method, Number(rid), parts, body) as T
     if (res === 'workspaces' && sub === 'crew' && parts[4] === 'map') return demoCrewMap.api(method, Number(rid), parts[5] ?? '', body) as T
     if (res === 'workspaces' && sub === 'router' && parts[4] === 'map' && parts[5]) return demoCrewMap.api(method, Number(rid), 'answer', body) as T
     if (story && res === 'crew' && story.owns(Number(new URLSearchParams(path.split('?')[1] ?? '').get('workspace') ?? 1))) {
@@ -2612,6 +2617,7 @@ export function createDemoBridge(): Shell {
       }
       const seeded = (): RouterChatLine[] => {
         // `?crew` alone: C7's bounce card, LIN-57 back in implement with code, perf free to take it.
+        if (!team && n === 1 && (steerStory() === 's3' || steerStory() === 's6')) return demoBounds.story(now())
         if (!team && n === 1 && crewOn() && captainOn()) return new URLSearchParams(location.search).get('captain') === 'r3' ? captainR3((name) => mate(name)?.id) : captainR1((name) => mate(name)?.id)
         if (!team && n === 1 && crewOn()) return [{ ...crewBounce, mate_id: mate('code')?.id }]
         if (!team || n !== 1) return []
@@ -2634,7 +2640,7 @@ export function createDemoBridge(): Shell {
           { id: id('rcr'), role: 'router', text: attachments.length ? `Got it, with ${attachments.length === 1 ? 'the file' : `${attachments.length} files`}.` : 'Got it.', tasks: [], created_at: t + 1 },
         )
       }
-      if (method === 'GET' || method === 'POST') return { workspace: n, messages: [...seeded(), ...(n === 1 ? routerSaid : [])] } as T
+      if (method === 'GET' || method === 'POST') return { workspace: n, messages: [...seeded(), ...(n === 1 ? routerSaid : []), ...demoBounds.said(n)].sort((a, b) => a.created_at - b.created_at) } as T
     }
     // A project's sessions, `?state=backlog` for its backlog (docs/PROJECTS-PHASE-5.md, 5.4).
     if (res === 'workspaces' && sub === 'routes' && method === 'GET') {

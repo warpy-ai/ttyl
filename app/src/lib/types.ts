@@ -836,6 +836,8 @@ export type StreamEvent =
   | { type: 'merge_removed'; id: string }
   /** A router chat line is new, or a task line's state changed (same `id`: replace it). */
   | { type: 'router_chat'; workspace: number; message: RouterChatLine }
+  /** A workspace's crew bounds changed (docs/CREW-STEERING.md): read them again. */
+  | { type: 'crew_bounds'; workspace: number }
   /** A mate consulted another, read its box or searched memory (R4). */
   | { type: 'talk'; talk: TalkView }
   /** A consult, box read or handoff between mates started or ended (same `id`: replace it; #874). */

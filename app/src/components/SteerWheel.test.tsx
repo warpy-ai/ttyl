@@ -5,9 +5,10 @@ import { createRoot, type Root } from 'react-dom/client'
 import { setAgents } from '../lib/agents.ts'
 import { DEMO_AGENTS } from '../lib/demo-agents.ts'
 import { pressOf } from '../lib/keys.ts'
-import type { Settings } from '../lib/steer.ts'
+import { S3_BOUNDS } from '../lib/demo-bounds.ts'
+import type { Bounds, Settings } from '../lib/steer.ts'
 import { isolate } from '../lib/testing.ts'
-import { SteerWheel } from './SteerWheel.tsx'
+import { SteerWheel, type WheelProps } from './SteerWheel.tsx'
 
 isolate()
 
@@ -28,13 +29,13 @@ afterEach(async () => {
 const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)))
 
 /** Opens a mate's wheel at a knob mid-window; what it commits and whether it closed. */
-async function open(current: Settings) {
+async function open(current: Settings, extra: Partial<WheelProps> = {}) {
   const sent: Settings[] = []
   let closed = 0
   const host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
-  await act(async () => root!.render(<SteerWheel at={{ x: 700, y: 800 }} name="eng" agents={DEMO_AGENTS} current={current} drag={null} onCommit={(s) => void sent.push(s)} onClose={() => void closed++} />))
+  await act(async () => root!.render(<SteerWheel at={{ x: 700, y: 800 }} name="eng" agents={DEMO_AGENTS} current={current} drag={null} onCommit={(s) => void sent.push(s)} onClose={() => void closed++} {...extra} />))
   const dialog = document.querySelector<HTMLElement>('.steer-dialog')!
   const press = async (k: string) => {
     const p = pressOf(k)
@@ -105,4 +106,71 @@ describe('the wheel for one mate', () => {
     await w.press('→')
     expect(checked(2)).toBe('gemini-2.5-pro')
   })
+})
+
+describe('the Captain’s wheel', () => {
+  const captain: Settings = { mode: 'ask', effort: null, model: null }
+
+  test('this chat steers the model alone: permission and effort are drawn, disabled and skipped', async () => {
+    const set: Bounds[] = []
+    const w = await open(captain, { fixed: { mode: true, effort: true }, crew: { bounds: S3_BOUNDS, start: 'chat', onSet: (b) => void set.push(b) } })
+    expect(document.querySelector('.steer-ring.active')?.getAttribute('data-ring')).toBe('2')
+    expect(['0', '1'].map((r) => document.querySelector(`[data-ring="${r}"]`)!.classList.contains('pending'))).toEqual([true, true])
+    expect([...document.querySelectorAll('.steer-sr [role=radiogroup]')].slice(0, 2).map((g) => g.getAttribute('aria-disabled'))).toEqual(['true', 'true'])
+    await w.press('↓')
+    expect(document.querySelector('.steer-ring.active')?.getAttribute('data-ring')).toBe('2')
+    expect(document.querySelector('.steer-switch .on')?.textContent).toBe('this chat')
+  })
+
+  test('tab flips to the crew; the ranges and the rim set make the bounds ↵ posts', async () => {
+    const set: Bounds[] = []
+    const w = await open(captain, { fixed: { mode: true, effort: true }, crew: { bounds: S3_BOUNDS, start: 'chat', onSet: (b) => void set.push(b) } })
+    await w.press('Tab')
+    expect(document.querySelector('.steer-switch .on')?.textContent).toBe('the crew')
+    expect(document.querySelector('.steer-ring.focused')?.getAttribute('data-ring')).toBe('0')
+    expect(w.dialog.getAttribute('aria-label')).toBe('Crew bounds')
+    expect(document.querySelector('.steer-line1')!.textContent).toBe('crew → up to accept edits · low–xhigh claude codex gemini')
+    expect(document.querySelectorAll('.steer-handle').length).toBe(4)
+    await w.press('←')
+    expect(document.querySelector('.steer-line1')!.textContent).toContain('up to ask first')
+    await w.press('↑')
+    await w.press('Shift+→')
+    await w.press('→')
+    expect(document.querySelector('.steer-line1')!.textContent).toContain('medium–max')
+    await w.press('↑')
+    // Shift+space drops the focused model's whole provider: the rim starts on Claude.
+    await w.press('Shift+Space')
+    expect(document.querySelector('.steer-line1')!.textContent).toContain('codex gemini')
+    expect(document.querySelector('.steer-line1')!.textContent).not.toContain('claude')
+    await w.press('Enter')
+    await wait(200)
+    expect(w.sent).toEqual([])
+    expect(set).toHaveLength(1)
+    expect(set[0]).toMatchObject({ max_mode: 'ask', effort_min: 'medium', effort_max: 'max', rules: S3_BOUNDS.rules })
+    expect(set[0]!.models.some((m) => m === 'claude' || m.startsWith('claude'))).toBe(false)
+  })
+
+  test('the set is never empty: the last allowed model stays', async () => {
+    const set: Bounds[] = []
+    const w = await open(captain, { fixed: { mode: true, effort: true }, crew: { bounds: { ...S3_BOUNDS, models: ['gemini'] }, start: 'crew', onSet: (b) => void set.push(b) } })
+    await w.press('↑')
+    await w.press('↑')
+    for (let i = 0; i < 12; i++) await w.press('Shift+Space')
+    await w.press('Enter')
+    await wait(200)
+    expect(set[0]!.models.length).toBeGreaterThan(0)
+  })
+})
+
+test('with “ask me before auto” on, crew mode can’t reach auto: it is drawn faint and its radio disabled', async () => {
+  const set: Bounds[] = []
+  const w = await open({ mode: 'ask', effort: null, model: null }, { fixed: { mode: true, effort: true }, crew: { bounds: S3_BOUNDS, start: 'crew', onSet: (b) => void set.push(b) } })
+  await w.press('→')
+  await w.press('→')
+  expect(document.querySelector('.steer-line1')!.textContent).toContain('up to accept edits')
+  const auto = [...document.querySelectorAll('.steer-sr [role=radiogroup]')][0]!.querySelectorAll('button')[3]!
+  expect(auto.disabled).toBe(true)
+  await w.press('Enter')
+  await wait(200)
+  expect(set[0]!.max_mode).toBe('accept_edits')
 })
