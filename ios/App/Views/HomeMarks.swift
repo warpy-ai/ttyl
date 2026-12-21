@@ -33,9 +33,9 @@ struct PathIcon: Shape {
 
     // ---- the canvas's icons ------------------------------------------------
 
-    static let menu = "M4 7h16M4 12h10M4 17h16"
     static let search = "M11 4a7 7 0 1 0 0 14 7 7 0 1 0 0-14M20 20l-4-4"
     static let plus = "M12 5v14M5 12h14"
+    static let compose = "M11 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"
     static let cube = "M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10"
     static let projects = "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"
     static let inbox = "M4 13l2.5-8h11L20 13v6H4zM4 13h5l1 2h4l1-2h5"

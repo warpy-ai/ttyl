@@ -1,16 +1,6 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    ", resets {time}": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ", renova às {time}"
-          }
-        }
-      }
-    },
     "1 asks you": {
       "localizations": {
         "pt-BR": {
@@ -811,16 +801,6 @@
         }
       }
     },
-    "Compose": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Escrever"
-          }
-        }
-      }
-    },
     "Connect to your Mac": {
       "localizations": {
         "pt-BR": {
@@ -1617,16 +1597,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Médio"
-          }
-        }
-      }
-    },
-    "Menu": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Menu"
           }
         }
       }
@@ -3201,6 +3171,16 @@
         }
       }
     },
+    "Settings, {status}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes, {status}"
+          }
+        }
+      }
+    },
     "Settle": {
       "localizations": {
         "pt-BR": {
@@ -4037,16 +4017,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Atualizado pra v{n}"
-          }
-        }
-      }
-    },
-    "Usage {n}%": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uso {n}%"
           }
         }
       }

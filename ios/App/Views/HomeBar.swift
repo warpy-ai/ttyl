@@ -8,25 +8,21 @@ enum StartMode: Equatable {
     case ask, newMate, mate(String), backlog
 }
 
-/// The bottom of Home: New project, and the composer it gives way to. The composer is one card: typing opens the field's
+/// The bottom of Home: the composer, which opens from compose in the top
+/// bar, a project's Start a mate or an empty Home. It is one card: typing opens the field's
 /// tools and the Send to row above it: each workspace, where ttyld routes
 /// the message to a mate, its mates, its backlog, or a new mate, with a
 /// line that says where it will go. The agents and their models are the
-/// ones the Mac has (`GET /v1/agents`). After an ask, a strip above New
-/// project says where it went, with Undo and Reassign.
+/// ones the Mac has (`GET /v1/agents`). After an ask, a strip over the tab
+/// bar says where it went, with Undo and Reassign.
 struct HomeBar: View {
-    /// New project and its gap, over the tab bar.
-    static let dock: CGFloat = Theme.Metric.composer + 8
-    /// What a page keeps clear at its bottom for the docked bar.
-    static let clearance: CGFloat = dock + 20
-
     /// What opens the composer from elsewhere on Home.
     enum Opening: Equatable {
         /// As it was left: the draft and the picks it had.
         case compose
         /// A new mate in project `n`.
         case newMate(Int)
-        /// A new mate in a new project: the phone's New project.
+        /// A new mate in a new project: compose in the top bar.
         case newProject
     }
 
@@ -99,7 +95,7 @@ struct HomeBar: View {
             VStack(alignment: .leading, spacing: 0) {
                 AttachTray(files: files)
                 if voice.isIdle {
-                    if open { field } else { dock }
+                    if open { field }
                 } else {
                     VoiceRow(voice: voice, lead: mode == .ask ? model.board.roster(of: project).first : nil,
                              sendLabel: sendLabel, send: send(voice:))
@@ -108,7 +104,6 @@ struct HomeBar: View {
             }
             .padding(open ? EdgeInsets(top: 10, leading: 8, bottom: 8, trailing: 8) : EdgeInsets())
             .background {
-                // The docked bar is its own pieces; only the composer is a card.
                 if open || !voice.isIdle { Color.clear.glass(RoundedRectangle(cornerRadius: 24, style: .continuous)) }
             }
         }
@@ -117,14 +112,14 @@ struct HomeBar: View {
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: open)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: asked?.id)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: voice.isIdle)
-        // Only the composer floats; New project lies flat.
+        // Only the composer floats.
         .shadow(color: .black.opacity(open || !voice.isIdle ? 0.18 : 0), radius: 18, y: 8)
         .sensoryFeedback(.selection, trigger: picked)
         .sensoryFeedback(.selection, trigger: workspace)
         .sensoryFeedback(.success, trigger: started)
         .attachPickers(files) { expand() }
         .onChange(of: composing.wrappedValue) { _, focused in
-            // Losing focus puts the dock back and keeps the draft, as before.
+            // Losing focus closes the card and keeps the draft, as before.
             if !focused { expanded = false }
         }
         .onChange(of: open) { _, isOpen in
@@ -177,25 +172,6 @@ struct HomeBar: View {
                 expand()
             }
         }
-    }
-
-    /// New project opens the composer on a new mate in a new project, as
-    /// the route line's New workspace does. With the tab bar's own top, it
-    /// sits 16 pt over the tabs.
-    private var dock: some View {
-        Button { opening = .newProject } label: {
-            HStack(spacing: 10) {
-                PathIcon(d: PathIcon.plus).stroke(Theme.onAccent, size: 20, width: 2)
-                Text(t("New project")).type(.row)
-            }
-            .foregroundStyle(Theme.onAccent)
-            .frame(maxWidth: .infinity)
-            .frame(height: Theme.Metric.composer)
-            .background(Theme.accent, in: Capsule())
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .padding(.bottom, 8)
     }
 
     /// The composer's text, over its tools.
