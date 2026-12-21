@@ -154,21 +154,23 @@ pub(super) fn crew_status(inner: &Inner, mate_id: &str) -> Result<String, String
                 l.label(),
                 if busy { "busy" } else { "idle" }
             ));
-            if busy {
-                let run: Option<(String, String)> = inner
-                    .db
-                    .query_row(
-                        "SELECT run, task FROM handoffs WHERE to_id = ?1
-                         ORDER BY created_at DESC LIMIT 1",
-                        [&l.rec.id],
-                        |r| Ok((r.get(0)?, r.get(1)?)),
-                    )
-                    .optional()
-                    .ok()
-                    .flatten();
-                if let Some((run, task)) = run {
-                    out.push_str(&format!(", run {run}: {}", truncate(&task, 80)));
-                }
+            let claim: Option<(String, String)> = inner
+                .db
+                .query_row(
+                    "SELECT run, task FROM crew_claims
+                     WHERE mate_id = ?1 AND workspace = ?2 AND state = 'claimed'
+                     ORDER BY (stage = ?3) DESC, (stage = ?4), claimed_at DESC, rowid DESC LIMIT 1",
+                    params![l.rec.id, n, s.name, super::crew_claims::DIRECT],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .ok()
+                .flatten();
+            if let Some((run, task)) = claim {
+                out.push_str(&format!(
+                    ", run {run}: {}",
+                    truncate(&first_line(&task), 80)
+                ));
             }
             out.push('\n');
         }
@@ -1265,7 +1267,8 @@ impl Core {
             )
             .optional()
             .map_err(|e| e.to_string())?;
-        let run = current_run(inner, mate_id);
+        let run = Self::review_claim_run(inner, mate_id, &repo, number)
+            .or_else(|| current_run(inner, mate_id));
         let id = match existing {
             Some(id) => {
                 inner
@@ -1326,29 +1329,7 @@ impl Core {
     /// End the review claim `mate_id` holds on `repo#number`. A claim on
     /// another pull request goes on.
     fn end_review_claim(inner: &Inner, mate_id: &str, repo: &str, number: u64, why: &str) {
-        let Some((_, run, stage)) = super::crew_claims::held(&inner.db, mate_id) else {
-            return;
-        };
-        let task: Option<String> = inner
-            .db
-            .query_row(
-                "SELECT task FROM crew_claims WHERE mate_id = ?1 AND run = ?2 AND state = 'claimed'",
-                params![mate_id, run],
-                |r| r.get(0),
-            )
-            .optional()
-            .ok()
-            .flatten();
-        // The facts row is empty on a first card (`fetch_merge_facts` runs
-        // after), so the task's own closing issues count too: `Review PR
-        // #942 (closes #920)` is about #942.
-        let mut closes = super::crew_tasks::closes_of(&inner.db, repo, number);
-        if let Some(t) = &task {
-            closes.extend(super::crew_tasks::closing_issues(t));
-        }
-        if stage == "review"
-            && task.is_some_and(|t| super::crew_tasks::names_only(&t, repo, number, &closes))
-        {
+        if let Some(run) = Self::review_claim_run(inner, mate_id, repo, number) {
             super::crew_claims::complete(
                 &inner.db,
                 mate_id,
@@ -1357,6 +1338,24 @@ impl Core {
                 why,
             );
         }
+    }
+
+    fn review_claim_run(inner: &Inner, mate_id: &str, repo: &str, number: u64) -> Option<String> {
+        let closes = super::crew_tasks::closes_of(&inner.db, repo, number);
+        let mut stmt = inner
+            .db
+            .prepare(
+                "SELECT run, task FROM crew_claims
+             WHERE mate_id = ?1 AND state = 'claimed' AND stage = 'review'
+             ORDER BY claimed_at DESC, rowid DESC",
+            )
+            .ok()?;
+        let rows = stmt
+            .query_map([mate_id], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))
+            .ok()?;
+        rows.flatten().find_map(|(run, task)| {
+            super::crew_tasks::settled_task("review", &task, repo, number, &closes).then_some(run)
+        })
     }
 
     pub(super) fn merge_row(inner: &Inner, id: &str) -> Option<MergeView> {

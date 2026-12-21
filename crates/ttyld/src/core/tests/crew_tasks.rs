@@ -814,3 +814,147 @@ async fn request_merge_ends_a_claim_whose_task_names_the_closing_issue() {
     assert!(crew_claims::held(&t.f.core.lock().db, &mate).is_none());
     assert_eq!(state(&t, task).0, "completed");
 }
+
+#[tokio::test]
+async fn merged_reviews_stay_terminal_across_restarts_and_idle_sweeps() {
+    use crate::core::factory::Handing;
+
+    let mut t = team();
+    let now = now_ms();
+    let handoff = |task: &str| Handing {
+        workspace: 1,
+        run: "shared-run".into(),
+        from: t.pm.id.clone(),
+        from_label: "pm".into(),
+        task: task.into(),
+        context: None,
+        at: now,
+    };
+    let active = "Review o/r#1027 (closes #1007)\nCoordinate with #3.";
+    let ready = "Implement Captain artifact references";
+    let revised = "Re-review o/r#1028 at revised head";
+    let next = "Review o/r#1029";
+    let follow_up = "Update the release notes for o/r#1027";
+    {
+        let inner = t.f.core.lock();
+        let db = &inner.db;
+        crew_claims::take_direct(db, &handoff("Review o/r#1019"), "review", &t.rev1.id).unwrap();
+        for (id, task, task_state) in [
+            ("active", active, "ready"),
+            ("ready", ready, "ready"),
+            ("revised", revised, "ready"),
+            ("next", next, "ready"),
+            ("blocked", "Re-review o/r#1030 after fixes", "blocked"),
+        ] {
+            let (stage, role) = if id == "ready" {
+                ("app", "eng")
+            } else {
+                ("review", "review")
+            };
+            super::super::crew_tasks::create(
+                db,
+                id,
+                &handoff(task),
+                stage,
+                role,
+                &[],
+                task_state,
+                None,
+            );
+        }
+        crew_claims::take(
+            db,
+            &handoff(active),
+            "review",
+            "review",
+            &t.rev1.id,
+            Some("active"),
+        )
+        .unwrap();
+        crew_claims::take(db, &handoff(ready), "app", "eng", &t.eng.id, Some("ready")).unwrap();
+        db.execute(
+            "UPDATE crew_claims SET state = 'canceled', claimed_at = ?1, ended_at = ?2
+             WHERE task_id = 'ready'",
+            params![now - 2, now + 2],
+        )
+        .unwrap();
+        super::super::crew_tasks::set_state(db, "ready", "ready");
+        crew_claims::take_direct(db, &handoff(follow_up), "eng", &t.eng.id).unwrap();
+        for id in ["ready", "revised", "next"] {
+            assert!(super::super::crew_tasks::enqueue(db, id, 0, None));
+        }
+        let status = super::super::factory::crew_status(&inner, &t.pm.id).unwrap();
+        assert!(status.contains("shared-run: Review o/r#1027"), "{status}");
+        assert!(!status.contains("shared-run: Review o/r#1019"), "{status}");
+
+        // A linked PR polled from GitHub and an already-settled merge card.
+        // Persist both before restarting, as if the daemon stopped before cleanup.
+        db.execute(
+            "INSERT INTO mate_prs (mate_id, repo, number, state, created_at)
+             VALUES (?1, 'o/r', 1027, 'merged', ?2)",
+            params![t.pm.id, now],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO merges (id, mate_id, run, repo, number, summary, state, created_at)
+             VALUES ('merged', ?1, 'shared-run', 'o/r', 1020, 'merged', 'merged', ?2)",
+            params![t.eng.id, now],
+        )
+        .unwrap();
+        db.execute(
+            "UPDATE crew_claims SET renewed_at = 0, lease_until = 0 WHERE task_id = 'active'",
+            [],
+        )
+        .unwrap();
+    }
+    let cfg = t.f.core.config().clone();
+    let path = t.f._dir.path().join("restart.db");
+    t.f.core
+        .lock()
+        .db
+        .execute("VACUUM INTO ?1", [path.to_str().unwrap()])
+        .unwrap();
+    for offset in [0, 10_000] {
+        t.f.core = Core::new(
+            cfg.clone(),
+            Arc::new(ManualEngine),
+            crate::db::open(&path).unwrap(),
+        )
+        .unwrap();
+        t.f.core.tick_claims(now + offset);
+        t.f.core.tick_claims(now + offset + 5_000);
+        assert_eq!(state(&t, active).0, "completed");
+        assert_eq!(state(&t, ready).0, "completed");
+        assert_eq!(state(&t, "Re-review o/r#1030 after fixes").0, "blocked");
+        let board = t.f.core.crew_debug(1, 30).unwrap();
+        assert_eq!(board.leases.len(), 1);
+        assert_eq!(board.leases[0].task, follow_up);
+        assert_eq!(
+            board
+                .queue
+                .iter()
+                .map(|q| q.task.as_str())
+                .collect::<Vec<_>>(),
+            [revised, next]
+        );
+        assert!(!kinds(&t).iter().any(|kind| kind == "requeue"));
+    }
+    t.f.core
+        .set_hub_url("ws://127.0.0.1:1/channel".into())
+        .unwrap();
+    t.f.core
+        .set_secrets(Arc::new(crate::secrets::MemoryStore::default()));
+    t.f.core.drain_queues();
+    let board = t.f.core.crew_debug(1, 30).unwrap();
+    let reviews = board
+        .leases
+        .iter()
+        .filter(|l| l.stage == "review")
+        .collect::<Vec<_>>();
+    assert_eq!(reviews.len(), 2);
+    assert_ne!(reviews[0].mate_id, reviews[1].mate_id);
+    assert_eq!(
+        reviews.iter().map(|l| l.task.as_str()).collect::<Vec<_>>(),
+        [revised, next]
+    );
+}

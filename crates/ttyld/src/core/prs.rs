@@ -398,6 +398,9 @@ impl Core {
                         already_done as i64
                     ],
                 );
+                if state == PrState::Merged {
+                    Self::drop_settled_tasks(&inner, mate_id, repo, number, true);
+                }
                 before != Some((state.as_str().to_owned(), title))
             }
             PullCheck::Unchanged | PullCheck::Missing | PullCheck::Unknown => {

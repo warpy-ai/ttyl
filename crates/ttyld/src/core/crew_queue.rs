@@ -1034,20 +1034,17 @@ impl Core {
                 .into_iter()
                 .map(|l| {
                     let busy = l.derived.status != Status::Waiting;
-                    let run = busy
-                        .then(|| {
-                            inner
-                                .db
-                                .query_row(
-                                    "SELECT run FROM handoffs WHERE to_id = ?1
-                                     ORDER BY created_at DESC LIMIT 1",
-                                    [&l.rec.id],
-                                    |r| r.get(0),
-                                )
-                                .optional()
-                                .ok()
-                                .flatten()
-                        })
+                    let run = inner
+                        .db
+                        .query_row(
+                            "SELECT run FROM crew_claims WHERE workspace = ?1 AND mate_id = ?2
+                             AND stage = ?3 AND state = 'claimed'
+                             ORDER BY claimed_at DESC, rowid DESC LIMIT 1",
+                            params![n, l.rec.id, s.name],
+                            |r| r.get(0),
+                        )
+                        .optional()
+                        .ok()
                         .flatten();
                     CrewStageMate {
                         mate_id: l.rec.id.clone(),

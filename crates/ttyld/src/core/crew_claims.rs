@@ -569,6 +569,7 @@ impl Core {
     /// the whole team's work change hands.
     pub(super) fn tick_claims(&self, now: i64) {
         let mut inner = self.lock();
+        crew_tasks::reconcile_merged(&inner.db);
         let last: Option<i64> = inner
             .db
             .query_row("SELECT value FROM meta WHERE key = ?1", [TICK_KEY], |r| {
@@ -774,7 +775,9 @@ impl Core {
             .db
             .query_row(
                 "SELECT from_id, from_label, task, context, handed_at, task_id
-                 FROM crew_claims WHERE id = ?1",
+                 FROM crew_claims c WHERE c.id = ?1 AND NOT EXISTS (
+                     SELECT 1 FROM crew_tasks t WHERE t.id = c.task_id AND t.state <> 'claimed'
+                 )",
                 [id],
                 |r| {
                     Ok((

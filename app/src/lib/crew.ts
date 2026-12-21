@@ -921,7 +921,7 @@ export function lanesCoverFrom(events: CrewEvent[], since: number): number | nul
  * stretch starts). Stretches wholly before `since` are dropped, the rest
  * clipped to it.
  */
-export function buildLanes(events: CrewEvent[], mates: string[], since: number, now: number, idleSince?: Map<string, number>): Lane[] {
+export function buildLanes(events: CrewEvent[], mates: string[], since: number, now: number, idleSince?: Map<string, number>, leases: CrewLease[] = []): Lane[] {
   const slots = claimSlots(events)
   // Claims of a stage the run had already been through, by event: rework.
   const again = new Set<number>()
@@ -987,6 +987,10 @@ export function buildLanes(events: CrewEvent[], mates: string[], since: number, 
         const stage = CLAIM.exec(e.detail)?.[1] ?? null
         unpark(e.at)
         const rework = again.has(e.seq)
+        // A fresh epoch can replace a direct claim on the same run.
+        if (epoch !== null && open.some((o) => o.run === e.run && o.epoch !== null && o.epoch !== epoch)) {
+          close(e.at, 'done', e.run)
+        }
         const into = open.find((o) => o.run === e.run) ?? open.find((o) => o.run === null)
         if (into) {
           if (into.run === null) Object.assign(into, { run: e.run, stage, rework })
@@ -1015,6 +1019,8 @@ export function buildLanes(events: CrewEvent[], mates: string[], since: number, 
     }
     const idle = idleSince?.get(mate)
     for (const o of open) {
+      const lease = leases.find((l) => l.mate_id === mate && l.run === o.run && l.stage === o.stage && l.epoch === o.epoch)
+      if (lease?.task) o.label = lease.task.split('\n', 1)[0]!.trim() || o.label
       if (o.state === 'running' && o.run === null && idle !== undefined && idle >= o.from) {
         o.to = idle
         o.state = 'done'
@@ -1679,8 +1685,8 @@ export interface CrewFlow {
 }
 
 const ROUTED = /^router to stage ([^,:\s]+)/
-/** `claim_done` lines that are not a result handed back: a mate moving on, a direct handoff's session ending (ttyld's `DIRECT_ENDED`). */
-const NOT_A_RESULT = new Set(['moved on to new work', 'direct handoff ended with its session'])
+/** `claim_done` lines without a result handed back by the mate. */
+const NOT_A_RESULT = new Set(['moved on to new work', 'direct handoff ended with its session', 'its pull request is settled'])
 /** How long a line keeps pulsing after something moved along it. */
 export const LIVE_MS = 10 * 60_000
 
