@@ -48,6 +48,7 @@ import {
   tierMatches,
   tiersOf,
   wedge,
+  widthOf,
   type Bounds,
   type Provider,
   type Ring,
@@ -473,7 +474,10 @@ export function SteerWheel(p: WheelProps) {
   const label = crewMode ? t('Crew bounds') : t('Steer {name}', { name: p.name })
   const activeR = R[ring]
   // Crew mode has every ring live at once, so its readout sits beyond the rim.
-  const ro = readoutAt(cx, cy, crewMode ? R[2] : activeR)
+  const at0 = readoutAt(cx, cy, crewMode ? R[2] : activeR)
+  // A long readout slides along its line to stay in the window, as the hub does.
+  const half = widthOf(parts.map((x) => x.text).join(' ')) / 2
+  const ro = { ...at0, x: Math.min(Math.max(at0.x, half + 8), Math.max(half + 8, view.w - half - 8)) }
 
   // Hints sit right of the knob, or left of it where the window ends.
   const keys = { set: hint('wheel-set') ?? '' }

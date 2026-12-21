@@ -484,7 +484,8 @@ export function providersOf(models: readonly string[], agents: readonly AgentVie
   const rest = shown.filter((a) => !named.includes(a))
   const on = (a: AgentView) => models.includes(a.id) || a.models.some((m) => m.id !== null && models.includes(m.id)) || (a.id === 'claude' && models.some((m) => agentOf(m).id === 'claude'))
   return [
-    ...named.map((a) => ({ name: a.id === 'claude' || a.id === 'codex' ? a.id : a.label.split(/\s+/)[0]!.toLowerCase(), allowed: on(a) })),
+    // The rim's own name for each provider (tiersOf), so the bar, the card and the wheel read alike.
+    ...named.map((a) => ({ name: a.id.split('-')[0]!, allowed: on(a) })),
     ...(rest.length ? [{ name: 'acp', allowed: rest.some(on) }] : []),
   ]
 }
