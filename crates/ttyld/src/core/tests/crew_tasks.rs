@@ -945,11 +945,121 @@ async fn a_merge_in_another_workspace_settles_nothing_here() {
         .unwrap();
     let inner = t.f.core.lock();
     assert_eq!(
-        crate::core::crew_tasks::settled_pr(&inner.db, 1, "Review #42 at aaa"),
+        crate::core::crew_tasks::settled_pr(&inner.db, 1, "Review #42 at aaa", None),
         Some(("b/two".to_string(), 42))
     );
     assert_eq!(
-        crate::core::crew_tasks::settled_pr(&inner.db, 2, "Review #42 at aaa"),
+        crate::core::crew_tasks::settled_pr(&inner.db, 2, "Review #42 at aaa", None),
         Some(("a/one".to_string(), 42))
     );
+}
+
+fn handoff_ctx(t: &Team, to: &str, task: &str, context: &str, needs: &[&str]) -> String {
+    match t.f.core.channel_frame(
+        &t.pm.id,
+        t.pc,
+        ChannelFrame::Handoff {
+            req: 9,
+            to: to.into(),
+            task: task.into(),
+            context: Some(context.into()),
+            needs: needs.iter().map(|n| n.to_string()).collect(),
+            epoch: None,
+            cwd: None,
+        },
+    ) {
+        Some(DaemonFrame::Answer { text, .. }) => text,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// One workspace, two repositories, both with a #42. A task that says `#42`
+/// and carries `b/two`'s URL in its context is about `b/two#42` only: the
+/// merge of `a/one#42` leaves it queued, claimed and its dependent blocked;
+/// the merge of `b/two#42` settles it. A bare `#42` with no context is
+/// ambiguous and stays live for both.
+#[tokio::test]
+async fn context_qualifies_a_bare_ref_when_two_repos_share_a_number() {
+    let t = team();
+    {
+        let inner = t.f.core.lock();
+        for (id, repo) in [("ma", "a/one"), ("mb", "b/two")] {
+            inner
+                .db
+                .execute(
+                    "INSERT INTO merges (id, mate_id, run, repo, number, summary, state, created_at)
+                     VALUES (?1, ?2, NULL, ?3, 42, 's', 'merged', 0)",
+                    rusqlite::params![id, t.rev1.id, repo],
+                )
+                .unwrap();
+        }
+    }
+    let url = "https://github.com/b/two/pull/42";
+    // Both reviewers busy: the first task queues; a dependent waits on it.
+    for id in [&t.rev1.id, &t.rev2.id] {
+        t.f.core.send(to(&[id], "busy")).unwrap();
+    }
+    handoff_ctx(&t, "review", "Review #42 at aaa", url, &[]);
+    let first = task_id(&t, "Review #42 at aaa");
+    handoff_ctx(&t, "review", "Review #42 at bbb", url, &[&first]);
+
+    {
+        let db = &t.f.core.lock().db;
+        let gone = |db: &rusqlite::Connection| -> Vec<String> {
+            let mut s = db
+                .prepare("SELECT task FROM crew_queue ORDER BY task")
+                .unwrap();
+            s.query_map([], |r| r.get(0)).unwrap().flatten().collect()
+        };
+        crate::core::crew_tasks::drop_for_pr(db, 1, "a/one", 42, &[], true);
+        let left = gone(db);
+        let st = |task: &str| -> String {
+            db.query_row(
+                "SELECT state FROM crew_tasks WHERE task = ?1",
+                [task],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        assert_ne!(st("Review #42 at aaa"), "completed");
+        assert_eq!(st("Review #42 at bbb"), "waiting");
+        assert!(left.contains(&"Review #42 at aaa".to_string()), "{left:?}");
+        crate::core::crew_tasks::drop_for_pr(db, 1, "b/two", 42, &[], true);
+        let left = gone(db);
+        assert!(!left.contains(&"Review #42 at aaa".to_string()), "{left:?}");
+        assert_eq!(st("Review #42 at aaa"), "completed");
+        // The bare, context-free ref is ambiguous: neither merge takes it.
+        db.execute(
+            "INSERT INTO crew_queue (id, workspace, stage, role, run, from_id, from_label,
+                                     task, context, priority, prefer_until, enqueued_at, handed_at)
+             SELECT 'qc', workspace, stage, role, run, from_id, from_label,
+                    'Review #42 at ccc', NULL, priority, 0, enqueued_at, handed_at
+             FROM crew_queue LIMIT 1",
+            [],
+        )
+        .unwrap();
+        let _ = left;
+        for repo in ["a/one", "b/two"] {
+            crate::core::crew_tasks::drop_for_pr(db, 1, repo, 42, &[], true);
+        }
+        let left = gone(db);
+        assert!(left.contains(&"Review #42 at ccc".to_string()), "{left:?}");
+        assert_eq!(
+            crate::core::crew_tasks::settled_pr(db, 1, "Review #42 at ccc", None),
+            None
+        );
+        assert_eq!(
+            crate::core::crew_tasks::settled_pr(db, 1, "Review #42 at aaa", Some(url)),
+            Some(("b/two".to_string(), 42))
+        );
+        assert_eq!(
+            crate::core::crew_tasks::settled_pr(
+                db,
+                1,
+                "Review #42 at aaa",
+                Some("https://github.com/a/one/pull/42")
+            ),
+            Some(("a/one".to_string(), 42))
+        );
+    }
 }

@@ -833,7 +833,7 @@ impl Core {
         );
         if let Some((from_id, from_label, task, context, handed_at, task_id)) = task {
             // Work whose pull request merged meanwhile is done, not rework.
-            if crew_tasks::settled_pr(&inner.db, ws, &task).is_some() {
+            if crew_tasks::settled_pr(&inner.db, ws, &task, context.as_deref()).is_some() {
                 if let Some(t) = &task_id {
                     crew_tasks::ended(&inner.db, ws, t, "completed", "its pull request is settled");
                 }
