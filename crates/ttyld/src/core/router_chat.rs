@@ -1794,12 +1794,12 @@ impl Core {
             .to_string(),
             Err(e) => format!("I couldn't scan the workspace: {e}"),
         };
-        {
+        let reply_id = {
             let inner = self.lock();
-            store(&inner.db, n, "router", &reply, &[], now_ms())?;
-        }
+            store(&inner.db, n, "router", &reply, &[], now_ms())?
+        };
         self.flush_router_chat();
-        self.router_chat(n)
+        self.router_chat_reply(n, reply_id)
     }
 
     /// Workspace `n`'s router chat, the latest lines oldest first.
@@ -1809,7 +1809,14 @@ impl Core {
         Ok(RouterChat {
             workspace: n,
             messages: messages(&inner.db, n, KEEP, false)?,
+            reply_id: None,
         })
+    }
+
+    fn router_chat_reply(&self, n: u32, reply_id: String) -> Result<RouterChat> {
+        let mut chat = self.router_chat(n)?;
+        chat.reply_id = Some(reply_id);
+        Ok(chat)
     }
 
     /// The owner says `say` to workspace `n`'s router. It answers in the
@@ -1829,6 +1836,19 @@ impl Core {
         attached: &[AttachIn],
         artifacts: &[RouterArtifactIn],
     ) -> Result<RouterChat> {
+        self.router_say_turn(n, say, attached, artifacts, None)
+            .await
+    }
+
+    pub(crate) async fn router_say_turn(
+        &self,
+        n: u32,
+        say: &str,
+        attached: &[AttachIn],
+        artifacts: &[RouterArtifactIn],
+        client_turn: Option<&str>,
+    ) -> Result<RouterChat> {
+        let client_turn = client_turn.filter(|id| id.len() <= 64 && !id.is_empty());
         workspaces::check_n(n)?;
         let say = say.trim();
         let mut attachments = check_attachments(attached)?;
@@ -1929,7 +1949,7 @@ impl Core {
                 let mut a = parse(&raw);
                 if !a.consults.is_empty() {
                     let pick = pick.as_ref().expect("a router answer ran a call");
-                    let heard = self.consult_mates(n, &a.consults).await;
+                    let heard = self.consult_mates(n, &a.consults, client_turn).await;
                     let queued_already = if a.tasks.is_empty() {
                         String::new()
                     } else {
@@ -2015,7 +2035,7 @@ impl Core {
                 Vec::new(),
             ),
         };
-        let queued = {
+        let (queued, reply_id) = {
             let mut inner = self.lock();
             let queued = self.queue_router_tasks(&mut inner, n, &wanted, &attachments);
             let mut reply = if reply.is_empty() {
@@ -2028,7 +2048,7 @@ impl Core {
                 reply.push_str(&format!("\n(Only queued {} of {asked}.)", queued.len()));
             }
             let at = now_ms();
-            store_as(
+            let reply_id = store_as(
                 &inner.db,
                 n,
                 "router",
@@ -2072,13 +2092,13 @@ impl Core {
                 })
                 .to_string(),
             );
-            queued
+            (queued, reply_id)
         };
         self.flush_router_chat();
         if !queued.is_empty() {
             self.drain_queues();
         }
-        self.router_chat(n)
+        self.router_chat_reply(n, reply_id)
     }
 
     /// What the mates know about `say`, for the router's prompt: the
@@ -2143,7 +2163,12 @@ impl Core {
     /// answers under the mate that gave them, or why there is none. A
     /// consulted mate gets a line in its box and nothing else: it stays
     /// asleep and takes on no work.
-    async fn consult_mates(&self, n: u32, asks: &[(String, String)]) -> String {
+    async fn consult_mates(
+        &self,
+        n: u32,
+        asks: &[(String, String)],
+        client_turn: Option<&str>,
+    ) -> String {
         let mut out = String::new();
         for (want, question) in asks {
             let call = {
@@ -2155,7 +2180,14 @@ impl Core {
                 Ok((to, label, call)) => {
                     let (id, stop) = {
                         let mut inner = self.lock();
-                        let id = self.open_router_consult(&mut inner, n, &to, &label, question);
+                        let id = self.open_router_consult(
+                            &mut inner,
+                            n,
+                            &to,
+                            &label,
+                            question,
+                            client_turn,
+                        );
                         let (tx, rx) = tokio::sync::oneshot::channel();
                         inner.consult_stops.insert(
                             id.clone(),

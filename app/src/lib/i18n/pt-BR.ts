@@ -2406,7 +2406,6 @@ const ptBR: Record<string, string> = {
   '{n} steps ·': '{n} passos ·',
   '1 file': '1 arquivo',
   // The router chat (components/RouterChat.tsx).
-  'The Captain is thinking…': 'O Capitão está pensando…',
   // components/TalkIcon.tsx
   'Delegated': 'Delegado',
   'Consult': 'Consulta',
@@ -2984,7 +2983,6 @@ const ptBR: Record<string, string> = {
   'this chat': 'este chat',
   'the crew': 'o crew',
   // components/ModelPick.tsx (steering: pinned and Captain marks)
-  'pinned by you': 'fixado por você',
   'The Captain last changed this mate. Steer it to take it back.': 'O Capitão mudou este parça por último. Pilote-o pra retomar.',
   'Unpin': 'Soltar',
   'The Captain may steer it again, inside the crew’s bounds': 'O Capitão pode pilotá-lo de novo, dentro dos limites do crew',

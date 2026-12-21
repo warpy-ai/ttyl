@@ -83,6 +83,7 @@ test("Captain replies open workspace mates, the newest matching artifact and exa
 
 test('says a line: shows it at once, then the router answer', async () => {
   let answer!: (v: unknown) => void
+  const sent = Date.now()
   const calls: [string, string, unknown][] = []
   const bridge = {
     api: (m: string, path: string, body?: unknown) => {
@@ -95,22 +96,23 @@ test('says a line: shows it at once, then the router answer', async () => {
   expect(el.textContent).toContain('Ask the Captain for work')
   type(el, '  where is the dock fix? ')
   await act(async () => void enter(el))
-  expect(calls.filter((c) => c[0] === 'POST')).toEqual([['POST', '/v1/workspaces/2/router/chat', { text: 'where is the dock fix?' }]])
+  expect(calls.filter((c) => c[0] === 'POST')).toEqual([['POST', '/v1/workspaces/2/router/chat', { text: 'where is the dock fix?', client_turn: expect.any(String) }]])
   expect(texts(el)).toEqual(['where is the dock fix?'])
-  expect(el.textContent).toContain('The Captain is thinking…')
+  expect(el.querySelectorAll('[data-state=thinking]')).toHaveLength(1)
   expect(el.querySelector('textarea')!.value).toBe('')
   await act(async () =>
     answer({
       workspace: 2,
       messages: [
-        { id: 'a', role: 'owner', text: 'where is the dock fix?', tasks: [], created_at: 1 },
-        { id: 'b', role: 'router', text: 'r_x is in review.', tasks: [], created_at: 2 },
+        { id: 'a', role: 'owner', text: 'where is the dock fix?', tasks: [], created_at: sent },
+        { id: 'b', role: 'router', text: 'r_x is in review.', tasks: [], created_at: sent + 1 },
       ],
     }),
   )
   await tick()
   expect(texts(el)).toEqual(['where is the dock fix?', 'r_x is in review.'])
-  expect(el.textContent).not.toContain('thinking')
+  expect(el.querySelector('[data-state=thinking]')).toBeNull()
+  expect(el.querySelector('[data-state=done]')?.textContent).toMatch(/^Worked for \d+s$/)
   await done()
 })
 
@@ -124,6 +126,7 @@ test('a failed call shows the error and gives the words back', async () => {
   await tick()
   expect(el.querySelector('.router-error')!.textContent).toBe('workspace 2 has no crew')
   expect(el.querySelector('textarea')!.value).toBe('ship it')
+  expect(el.querySelector('[data-slot=ai-status]')).toBeNull()
   expect(texts(el)).toEqual([])
   await done()
 })
@@ -210,7 +213,7 @@ test('the owner line ttyld streams while the router thinks shows once', async ()
   await act(async () => void enter(el))
   await act(async () => emit({ type: 'router_chat', workspace: 2, message: { id: 'o', role: 'owner', text: 'ship it', tasks: [], created_at: Date.now() } }))
   expect(texts(el)).toEqual(['ship it'])
-  expect(el.textContent).toContain('The Captain is thinking…')
+  expect(el.querySelectorAll('[data-state=thinking]')).toHaveLength(1)
   await done()
 })
 

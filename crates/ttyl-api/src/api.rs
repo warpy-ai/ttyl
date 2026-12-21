@@ -2075,6 +2075,9 @@ pub struct LiveTalk {
     /// `run` as a person reads it (see `RouterChatMessage.run_tag`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_tag: Option<String>,
+    /// The desktop Captain turn that started this consult.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_turn: Option<String>,
     pub started_at: i64,
     /// When it ended; none while it is in flight.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5475,6 +5478,9 @@ pub struct RouterConsultCancelled {
 pub struct RouterChat {
     pub workspace: u32,
     pub messages: Vec<RouterChatMessage>,
+    /// A POST identifies its own reply in the transcript.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_id: Option<String>,
 }
 
 /// `POST /v1/workspaces/{n}/router/proposals/{id}` (#660): the owner's answer
@@ -5522,6 +5528,9 @@ pub struct RouterChatSay {
     /// Each artifact goes as its selected version's file, named by its title.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub artifacts: Vec<RouterArtifactIn>,
+    /// An opaque desktop turn id, echoed on consults started by this request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_turn: Option<String>,
 }
 
 /// ID-only callers use the latest version. A picker pins the version it showed.

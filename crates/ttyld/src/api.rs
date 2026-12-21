@@ -998,8 +998,14 @@ async fn router_say(
     Json(req): Json<ttyl_api::api::RouterChatSay>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(
-        core.router_say_with(n, &req.text, &req.attachments, &req.artifacts)
-            .await?,
+        core.router_say_turn(
+            n,
+            &req.text,
+            &req.attachments,
+            &req.artifacts,
+            req.client_turn.as_deref(),
+        )
+        .await?,
     ))
 }
 

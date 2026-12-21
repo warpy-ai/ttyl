@@ -136,7 +136,6 @@
 }
 
 /* The chip's quieter marks: a lock on a pinned mate, a Captain tag on one it changed. */
-.mp-pinned-by { color: var(--text-dim); font-size: 11px; }
 .mp-captain-tag { display: inline-flex; align-items: center; gap: 4px; color: var(--text-dim); font-size: 11px; }
 .steer-error { color: var(--error); font-size: 12px; }
 

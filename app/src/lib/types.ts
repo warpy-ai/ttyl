@@ -604,6 +604,8 @@ export interface LiveTalk {
   summary: string
   run?: string
   run_tag?: string
+  /** The desktop Captain turn that started this consult. */
+  client_turn?: string
   started_at: number
   /** Absent while it is in flight. */
   ended_at?: number

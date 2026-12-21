@@ -618,6 +618,9 @@ input, textarea, [contenteditable] { caret-color: var(--cursor); }
 /* Rare UI's AI status line, sized for a reply's "Worked for" line. */
 .mate-status { height: 22px; font: 500 12px/16px var(--font); color: var(--text); }
 .mate-status [data-slot='ai-status-detail'] span:last-child { max-width: 200px; }
+.captain-working { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.captain-working .mate-status { min-width: 0; }
+.captain-working .working-stop { flex: none; }
 /* A turn's steps (components/TurnSteps.tsx): live at the foot of the
    conversation while the mate works, and unfolded from a reply's "Worked
    for" line. The mate's words stay in the open, each run of tools folds to
@@ -4277,7 +4280,8 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .home-captain p { margin: 0; }
 .home-captain-head { display: flex; align-items: center; gap: 8px; font: var(--t-small) var(--font); }
 .home-captain-head b { font-weight: 600; color: var(--text); }
-.home-captain-text { font: var(--t-body) var(--font); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.home-captain-text, .home-captain-owner { font: var(--t-body) var(--font); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.home-captain-owner { font-weight: 600; }
 .home-captain-error { color: var(--error); }
 .home-captain-links { display: flex; gap: 6px; }
 .home-captain-links .btn { height: 26px; padding: 0 11px; border-radius: 999px; }

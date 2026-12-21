@@ -39,6 +39,7 @@ fn say(text: &str) -> RouterChatSay {
         text: text.into(),
         attachments: vec![],
         artifacts: vec![],
+        client_turn: None,
     }
 }
 
