@@ -4247,6 +4247,7 @@ impl Core {
         self.tick_crew_maps(now);
         self.tick_crew_drift(now);
         self.tick_budget(now);
+        self.tick_steer_timers(now);
         self.tick_mem_caps(now);
         self.feed_tick();
         self.drain_queues();
@@ -5451,6 +5452,7 @@ mod sleep;
 mod sources;
 mod stats;
 mod steer;
+mod steer_rules;
 mod subagents;
 mod switch;
 mod talks;

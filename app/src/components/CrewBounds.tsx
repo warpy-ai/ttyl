@@ -6,13 +6,15 @@
 import { useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { useAgents, type AgentView } from '../lib/agents.ts'
-import { boundsCardPath } from '../lib/crewBounds.ts'
+import { boundsCardPath, steerUndoPath } from '../lib/crewBounds.ts'
 import { t } from '../lib/i18n/index.ts'
 import { hint } from '../lib/keys.ts'
 import type { RouterChatLine } from '../lib/routerChat.ts'
 import { EFFORT_RING, effortCells, modeCells, PERMISSIONS, providersOf, rimAllowed, rimOf, type Bounds, type BoundsRules } from '../lib/steer.ts'
 import { CAPTAIN } from '../views/InlineComposer.tsx'
-import { KnobMark, STEER_EVENT } from './SteerWheel.tsx'
+import type { MateView } from '../lib/types.ts'
+import { KnobMark, STEER_EVENT, SteerGlyph } from './SteerWheel.tsx'
+import { Tile } from './Tile.tsx'
 import './steer.css'
 
 
@@ -190,6 +192,104 @@ export function BoundsLine({ line, time, undo }: { line: RouterChatLine; time: s
         </button>
       )}
     </li>
+  )
+}
+
+// ---- the Captain steering inside the bounds (S4) ----
+
+/** A Captain change stays a card for an hour, while it is the mate's newest and stands; then it is a line. */
+export const STEER_CARD_MS = 60 * 60_000
+
+/** The model a timer change goes back to, by its picker name: `Gemini` in "Keep Gemini, wait". */
+const backTo = (agents: readonly AgentView[], from: string) => {
+  const agent = agents.find((a) => a.id === from || a.models.some((m) => m.id === from))
+  return agent?.label.split(/\s+/)[0] ?? from
+}
+
+/**
+ * One change the Captain made to a mate (`kind: steer`): the mate, from → to,
+ * why, the time, and Undo with Pin {mate}, or Keep {model}, wait for a change
+ * on a timer. Older, or undone, it is one quiet line.
+ */
+export function SteerCard({ bridge, workspace, line, mate, card, time }: { bridge: Bridge; workspace: number; line: RouterChatLine; mate?: MateView; card: boolean; time: string }) {
+  const agents = useAgents()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const name = mate?.name ?? line.to_label ?? ''
+  const undone = line.state === 'undone'
+  const act = async (call: () => Promise<unknown>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await call()
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const undo = () => act(() => bridge.api('POST', steerUndoPath(workspace, line.id)))
+  const pin = () => act(() => bridge.api('PATCH', `/v1/mates/${line.mate_id}`, { pinned: true }))
+  const s = line.steer
+  if (!card || undone || !s)
+    return (
+      <li className={`steer-line${undone ? ' undone' : ''}`} title={line.text}>
+        <SteerGlyph />
+        <span className="steer-line-text">
+          <b>{name}</b> {line.from_label} → {line.to_label}
+          {line.text && <span> · {line.text}</span>}
+        </span>
+        <span className="steer-line-time">{undone ? t('undone') : time}</span>
+      </li>
+    )
+  const pinned = !!mate?.steer?.pinned
+  return (
+    <li className="steer-card">
+      <p className="steer-card-head">
+        <SteerGlyph />
+        {mate && <Tile mate={mate} emoji={false} />}
+        <b>{name}</b>
+        <span className="dim">{line.from_label}</span>
+        <span className="dim" aria-label={t('to')}>
+          →
+        </span>
+        <span className="steer-card-to">{line.to_label}</span>
+        <span className="steer-card-time">{time}</span>
+      </p>
+      {line.text && <p className="steer-card-why">{line.text}</p>}
+      <p className="router-actions">
+        <button type="button" className="router-pill" disabled={busy} onClick={() => void undo()}>
+          {t('Undo')}
+        </button>
+        {s.timer ? (
+          <button type="button" className="router-pill" disabled={busy} title={t('Back to it now; it waits for its budget to reset')} onClick={() => void undo()}>
+            {t('Keep {model}, wait', { model: backTo(agents, s.from) })}
+          </button>
+        ) : (
+          !pinned && (
+            <button type="button" className="router-pill" disabled={busy} title={t('The Captain leaves it alone from now on')} onClick={() => void pin()}>
+              {t('Pin {mate}', { mate: name })}
+            </button>
+          )
+        )}
+      </p>
+      {error && <span className="router-result err">{error}</span>}
+    </li>
+  )
+}
+
+/** A Captain change as the mate's own box shows it: "Captain raised effort High → XHigh · bounced twice". */
+export const isSteerNote = (text: string) => /^Captain (raised|lowered|switched) /.test(text)
+
+export function SteerNote({ text, time }: { text: string; time: string }) {
+  return (
+    <div className="msg steer-note" title={time}>
+      <SteerGlyph />
+      <span>
+        <b>{t('Captain')}</b> {text.replace(/^Captain /, '')}
+      </span>
+      <span className="steer-line-time">{time}</span>
+    </div>
   )
 }
 

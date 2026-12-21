@@ -1267,6 +1267,98 @@ pub(super) fn set_state(db: &Connection, id: &str, state: &str) {
     answer_proposal(db, id, state);
 }
 
+/// The Captain asks the owner, as mate `mate_id`, to allow what the bounds
+/// keep from it for `run`: an `ask` in state `open` whose `steer` is the
+/// change allowing it makes (core/steer_rules.rs).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn post_steer_ask(
+    db: &Connection,
+    n: u32,
+    mate_id: &str,
+    label: &str,
+    run: &str,
+    text: &str,
+    options: &[String],
+    steer: &RouterSteer,
+) -> rusqlite::Result<String> {
+    store_as(
+        db,
+        n,
+        "router",
+        text,
+        &[],
+        now_ms(),
+        Extra {
+            kind: Some(RouterMessageKind::Ask),
+            run: Some(run),
+            state: Some("open"),
+            from_label: Some(label),
+            ask_mate: Some(mate_id),
+            options: Some(options),
+            steer: Some(steer),
+            ..Default::default()
+        },
+    )
+}
+
+/// Ask `id`'s change and options, when the Captain posted it to allow one.
+pub(super) fn ask_steer(db: &Connection, id: &str) -> Option<(RouterSteer, Vec<String>)> {
+    let (steer, options): (Option<String>, Option<String>) = db
+        .query_row(
+            "SELECT steer, options FROM router_chat WHERE id = ?1 AND kind = 'ask'",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .ok()?;
+    let steer = serde_json::from_str(&steer?).ok()?;
+    let options = options
+        .and_then(|o| serde_json::from_str(&o).ok())
+        .unwrap_or_default();
+    Some((steer, options))
+}
+
+/// The `steer` line `id` of workspace `n` while it stands: the mate it
+/// changed and the change.
+pub(super) fn open_steer(db: &Connection, n: u32, id: &str) -> Result<(String, RouterSteer)> {
+    let row: Option<(Option<String>, Option<String>, Option<String>)> = db
+        .query_row(
+            "SELECT ask_mate, state, steer FROM router_chat
+             WHERE id = ?1 AND workspace = ?2 AND kind = 'steer'",
+            params![id, n],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    match row {
+        None => Err(CoreError::NotFound(format!(
+            "no Captain change `{id}` in workspace {n}"
+        ))),
+        Some((Some(mate), Some(state), Some(steer))) if state == "done" => {
+            let steer = serde_json::from_str(&steer)
+                .map_err(|e| CoreError::Internal(anyhow::anyhow!("change `{id}`: {e}")))?;
+            Ok((mate, steer))
+        }
+        Some(_) => Err(CoreError::Conflict(format!(
+            "change `{id}` is already undone"
+        ))),
+    }
+}
+
+/// A `steer` line's timer ran out or no longer applies; it goes out again.
+pub(super) fn end_timer(db: &Connection, id: &str) {
+    if let Err(e) = db.execute(
+        "UPDATE router_chat SET steer = json_set(steer, '$.timer', json('false')), emitted = 0
+         WHERE id = ?1",
+        [id],
+    ) {
+        tracing::warn!("couldn't end the timer of {id}: {e}");
+    }
+}
+
+/// One line as the chat shows it.
+pub(super) fn line(db: &Connection, id: &str) -> rusqlite::Result<RouterChatMessage> {
+    load(db, id)
+}
+
 /// A line the router posts on its own, such as a routine aimed at the router
 /// (#661).
 pub(super) fn post_text(db: &Connection, n: u32, text: &str, at: i64) {

@@ -979,6 +979,17 @@ const MIGRATIONS: &[&str] = &[
     // A `bounds` card's or line's bounds, and a `steer` line's change (JSON).
     "ALTER TABLE router_chat ADD COLUMN bounds TEXT",
     "ALTER TABLE router_chat ADD COLUMN steer TEXT",
+    // What a Captain rule already acted on (core/steer_rules.rs), such as a
+    // bounce line it raised effort for, so it acts once.
+    "CREATE TABLE IF NOT EXISTS captain_steers (
+        cause    TEXT PRIMARY KEY,
+        mate_id  TEXT NOT NULL,
+        at       INTEGER NOT NULL
+    )",
+    // A mate's Captain changes and asks, read when its turn starts.
+    "CREATE INDEX IF NOT EXISTS router_chat_mate ON router_chat(ask_mate, kind)
+     WHERE ask_mate IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS router_chat_run ON router_chat(run, kind) WHERE run IS NOT NULL",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

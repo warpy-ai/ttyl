@@ -3002,6 +3002,12 @@ const ptBR: Record<string, string> = {
   'crew mode': 'modo crew',
   'Allow or drop a model': 'Permitir ou tirar um modelo',
   'with Shift, its provider': 'com Shift, o provedor inteiro',
+  // components/CrewBounds.tsx, components/RouterChat.tsx (the Captain steering inside the bounds)
+  'needs {mode} · outside the crew’s bounds': 'precisa de {mode} · fora dos limites do crew',
+  'Back to it now; it waits for its budget to reset': 'Volta agora; espera o orçamento zerar',
+  'Keep {model}, wait': 'Manter {model}, esperar',
+  'The Captain leaves it alone from now on': 'O Capitão não mexe mais nele',
+  'Pin {mate}': 'Fixar {mate}',
 }
 
 export default ptBR

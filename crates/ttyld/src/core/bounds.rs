@@ -24,11 +24,11 @@ const MODES: [PermissionMode; 4] = [
 /// A proposed card's buttons.
 const CARD_OPTIONS: [&str; 2] = ["Set bounds", "Not now"];
 
-fn mode_rank(m: PermissionMode) -> usize {
+pub(super) fn mode_rank(m: PermissionMode) -> usize {
     MODES.iter().position(|x| *x == m).unwrap_or(0)
 }
 
-fn effort_rank(e: &str) -> Option<usize> {
+pub(super) fn effort_rank(e: &str) -> Option<usize> {
     EFFORT_LEVELS.iter().position(|l| *l == e)
 }
 
@@ -150,12 +150,23 @@ pub(super) fn nearest_model(
 }
 
 /// What moves `rec` inside `b`, one field per change; empty when it is
-/// inside. `agents` is read only when its model is outside.
-fn clamp(b: &Bounds, rec: &Record, agents: impl FnOnce() -> Vec<AgentView>) -> Vec<Settings> {
+/// inside. `auto` is Auto the owner allowed for the run it holds.
+/// `agents` is read only when its model is outside.
+fn clamp(
+    b: &Bounds,
+    rec: &Record,
+    auto: bool,
+    agents: impl FnOnce() -> Vec<AgentView>,
+) -> Vec<Settings> {
     let mut out = Vec::new();
-    if mode_rank(rec.permission_mode) > mode_rank(b.max_mode) {
+    let max_mode = if auto {
+        PermissionMode::Auto
+    } else {
+        b.max_mode
+    };
+    if mode_rank(rec.permission_mode) > mode_rank(max_mode) {
         out.push(Settings {
-            mode: Some(b.max_mode),
+            mode: Some(max_mode),
             ..Default::default()
         });
     }
@@ -455,14 +466,19 @@ impl Core {
         for l in mates {
             let rec = &l.rec;
             let now = model_label(rec.model.as_deref(), rec.effort.as_deref(), &catalog);
-            let changes = clamp(b, rec, || catalog.clone());
+            let changes = clamp(b, rec, false, || catalog.clone());
             if changes.is_empty() {
                 said.push(format!("{} stays on {now}", name(rec)));
             } else if rec.steer.pinned {
                 said.push(format!("{} is pinned, so it stays on {now}", name(rec)));
             } else {
                 for s in changes {
-                    let (from, to, verb) = labels(rec, &s, &catalog);
+                    let (from, to, up) = labels(rec, &s, &catalog);
+                    let verb = match up {
+                        Some(true) => "goes up to",
+                        Some(false) => "drops to",
+                        None => "moves to",
+                    };
                     said.push(format!(
                         "{} was on {from}, so it {verb} {to} at its next turn",
                         name(rec)
@@ -474,8 +490,9 @@ impl Core {
     }
 
     /// When mate `id`'s next turn starts: the Captain moves it inside its
-    /// workspace's bounds. `true` while its session has to restart on a new
-    /// model first, so what starts the turn waits for that.
+    /// workspace's bounds, then applies the bounds' rules
+    /// (core/steer_rules.rs). `true` while its session has to restart on a
+    /// new model first, so what starts the turn waits for that.
     pub(super) fn steer_at_turn(&self, inner: &mut Inner, id: &str) -> bool {
         let Some(l) = inner.live.get(id) else {
             return false;
@@ -483,33 +500,53 @@ impl Core {
         if l.rec.steer.pinned {
             return false;
         }
-        let n = sessions::runs_in(&inner.db, &l.rec);
+        let claim = crew_claims::held(&inner.db, id).map(|(_, run, stage)| (run, stage));
+        if !claim
+            .as_ref()
+            .is_some_and(|(_, stage)| steer_rules::easy(stage))
+        {
+            self.end_easy(inner, id);
+        }
+        let rec = inner.live[id].rec.clone();
+        let n = sessions::runs_in(&inner.db, &rec);
         let Some(b) = current(&inner.db, n) else {
             return false;
         };
-        let changes = clamp(&b, &l.rec, || self.agents.list());
+        let auto = claim
+            .as_ref()
+            .is_some_and(|(run, _)| steer_rules::auto_allowed(&inner.db, id, run));
+        let changes = clamp(&b, &rec, auto, || self.agents.list());
+        // Auto it was given by hand, not the Captain's for an earlier run.
+        let needs_auto = b.rules.ask_before_auto
+            && rec.permission_mode == PermissionMode::Auto
+            && rec.steer.by != CAPTAIN
+            && changes.iter().any(|s| s.mode.is_some());
         for s in changes {
-            let why = outside_why(&b, &s);
-            if let Err(e) = self.captain_steer(inner, id, s, &why, None) {
+            let why = Why::outside(&b, &s);
+            if let Err(e) = self.captain_steer(inner, id, s, why) {
                 tracing::warn!("the Captain couldn't steer {id}: {e}");
             }
+        }
+        if let Some((run, stage)) = &claim {
+            if needs_auto {
+                self.ask_for_auto(inner, id, n, run);
+            }
+            self.steer_by_rules(inner, id, &b, run, stage);
         }
         inner.live.get(id).is_some_and(|l| l.model_due.is_some())
     }
 
     /// One change the Captain makes to mate `id`, `s` holding one field:
-    /// written as an owner's `PATCH` writes it but unpinned, and posted to
-    /// its workspace's Captain chat as a `steer` line saying `why`. A new
-    /// model waits for its session to restart (see [`Core::restart_due`]).
-    /// `until` marks a change the Captain takes back on its own then.
-    /// Returns the line's id.
+    /// written as an owner's `PATCH` writes it but unpinned, posted to its
+    /// workspace's Captain chat as a `steer` line, and said in the mate's
+    /// own box. A new model waits for its session to restart (see
+    /// [`Core::restart_due`]). Returns the line's id.
     pub(super) fn captain_steer(
         &self,
         inner: &mut Inner,
         id: &str,
         s: Settings,
-        why: &str,
-        until: Option<i64>,
+        why: Why,
     ) -> Result<String> {
         let catalog = if s.model.is_some() {
             self.agents.list()
@@ -517,7 +554,7 @@ impl Core {
             Vec::new()
         };
         let rec = inner.live[id].rec.clone();
-        let (from_label, to_label, _) = labels(&rec, &s, &catalog);
+        let (from_label, to_label, up) = labels(&rec, &s, &catalog);
         let (field, from, to) = raw(&rec, &s);
         let steer = Steer {
             by: CAPTAIN.into(),
@@ -525,13 +562,7 @@ impl Core {
             pinned: false,
         };
         let moved = self.write_settings(inner, id, &s, steer)?;
-        let l = inner.live.get_mut(id).unwrap();
-        if let Some(m) = moved {
-            if l.asleep.is_none() {
-                // The agent its session still runs on.
-                l.model_due = Some(l.model_due.unwrap_or(m.from));
-            }
-        }
+        restart_later(inner, id, moved);
         let n = sessions::runs_in(&inner.db, &rec);
         let run = crew_claims::held(&inner.db, id).map(|(_, run, _)| run);
         let line = router_chat::post_steer(
@@ -541,15 +572,51 @@ impl Core {
             run.as_deref(),
             &from_label,
             &to_label,
-            why,
+            &why.text,
             &RouterSteer {
                 field: field.into(),
                 from,
                 to,
-                timer: until.is_some(),
-                until,
+                timer: why.timer || why.until.is_some(),
+                until: why.until,
             },
         )?;
+        // The mate's side: "Captain raised effort High → XHigh · bounced
+        // twice". Shown in its box, never sent to its session.
+        let (verb, word) = match (field, up) {
+            ("model", _) => ("switched", "model"),
+            (f, Some(true)) => (
+                "raised",
+                if f == "effort" {
+                    "effort"
+                } else {
+                    "permission"
+                },
+            ),
+            (f, _) => (
+                "lowered",
+                if f == "effort" {
+                    "effort"
+                } else {
+                    "permission"
+                },
+            ),
+        };
+        let said = format!(
+            "Captain {verb} {word} {from_label} → {to_label} · {}",
+            why.short
+        );
+        let msg = insert_message(
+            inner,
+            id,
+            Role::System,
+            EventKind::Chat,
+            &said,
+            None,
+            None,
+            None,
+        )?;
+        self.emit(StreamEvent::Message { message: msg });
         let view = Self::view(inner, &inner.live[id]);
         self.emit(StreamEvent::Mate { mate: view });
         Ok(line)
@@ -590,8 +657,21 @@ impl Core {
     }
 }
 
+/// A new model for mate `id` waits for the tick to restart its session on
+/// it ([`Core::restart_due`]); one asleep wakes on it.
+pub(super) fn restart_later(inner: &mut Inner, id: &str, moved: Option<steer::Moved>) {
+    let Some(m) = moved else {
+        return;
+    };
+    let l = inner.live.get_mut(id).unwrap();
+    if l.asleep.is_none() {
+        // The agent its session still runs on.
+        l.model_due = Some(l.model_due.unwrap_or(m.from));
+    }
+}
+
 /// The field `s` changes on `rec`, and its raw values before and after.
-fn raw(rec: &Record, s: &Settings) -> (&'static str, String, String) {
+pub(super) fn raw(rec: &Record, s: &Settings) -> (&'static str, String, String) {
     let opt = |v: &Option<String>| v.clone().unwrap_or_default();
     if let Some(m) = &s.model {
         ("model", opt(&rec.model), opt(m))
@@ -607,51 +687,73 @@ fn raw(rec: &Record, s: &Settings) -> (&'static str, String, String) {
     }
 }
 
-/// `s`'s change on `rec` as a person reads it: from, to, and the verb a
-/// line says it with.
-fn labels(rec: &Record, s: &Settings, agents: &[AgentView]) -> (String, String, &'static str) {
+/// `s`'s change on `rec` as a person reads it: from, to, and whether it
+/// goes up (`None` for a model).
+fn labels(rec: &Record, s: &Settings, agents: &[AgentView]) -> (String, String, Option<bool>) {
     if let Some(m) = &s.model {
         (
             model_label(rec.model.as_deref(), rec.effort.as_deref(), agents),
             model_label(m.as_deref(), rec.effort.as_deref(), agents),
-            "moves to",
+            None,
         )
     } else if let Some(e) = &s.effort {
+        // The model's own default counts as high.
         let up = effort_rank(e.as_deref().unwrap_or("high"))
             > effort_rank(rec.effort.as_deref().unwrap_or("high"));
         (
             effort_label(rec.effort.as_deref()),
             effort_label(e.as_deref()),
-            if up { "goes up to" } else { "drops to" },
+            Some(up),
         )
     } else {
         let to = s.mode.unwrap_or(rec.permission_mode);
-        let up = mode_rank(to) > mode_rank(rec.permission_mode);
         (
             mode_label(rec.permission_mode).into(),
             mode_label(to).into(),
-            if up { "goes up to" } else { "drops to" },
+            Some(mode_rank(to) > mode_rank(rec.permission_mode)),
         )
     }
 }
 
-/// Why the clamp makes change `s`.
-fn outside_why(b: &Bounds, s: &Settings) -> String {
-    if s.model.is_some() {
-        format!(
-            "Its model is outside the crew's bounds ({}).",
-            b.models.join(", ")
-        )
-    } else if s.effort.is_some() {
-        format!(
-            "Its effort is outside the crew's bounds ({} to {}).",
-            effort_label(Some(&b.effort_min)),
-            effort_label(Some(&b.effort_max))
-        )
-    } else {
-        format!(
-            "Its permission is above the crew's bounds (up to {}).",
-            mode_label(b.max_mode)
-        )
+/// Why the Captain makes a change: `text` for its chat, `short` after the
+/// change in the mate's box, and whether it takes it back on its own
+/// (`until` a time, or `timer` alone for a moment it watches for).
+pub(super) struct Why {
+    pub text: String,
+    pub short: String,
+    pub timer: bool,
+    pub until: Option<i64>,
+}
+
+impl Why {
+    pub(super) fn new(text: impl Into<String>, short: impl Into<String>) -> Self {
+        Why {
+            text: text.into(),
+            short: short.into(),
+            timer: false,
+            until: None,
+        }
+    }
+
+    /// Why the clamp makes change `s`.
+    fn outside(b: &Bounds, s: &Settings) -> Self {
+        let text = if s.model.is_some() {
+            format!(
+                "Its model is outside the crew's bounds ({}).",
+                b.models.join(", ")
+            )
+        } else if s.effort.is_some() {
+            format!(
+                "Its effort is outside the crew's bounds ({} to {}).",
+                effort_label(Some(&b.effort_min)),
+                effort_label(Some(&b.effort_max))
+            )
+        } else {
+            format!(
+                "Its permission is above the crew's bounds (up to {}).",
+                mode_label(b.max_mode)
+            )
+        };
+        Why::new(text, "outside the crew's bounds")
     }
 }

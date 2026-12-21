@@ -8,7 +8,8 @@ import { S3_BOUNDS, summary } from '../lib/demo-bounds.ts'
 import { DEMO_AGENTS } from '../lib/demo-agents.ts'
 import type { RouterChatLine } from '../lib/routerChat.ts'
 import { isolate } from '../lib/testing.ts'
-import { BoundsBar, BoundsCard, BoundsLine } from './CrewBounds.tsx'
+import type { MateView } from '../lib/types.ts'
+import { BoundsBar, BoundsCard, BoundsLine, isSteerNote, SteerCard, SteerNote } from './CrewBounds.tsx'
 import { STEER_EVENT } from './SteerWheel.tsx'
 
 isolate()
@@ -86,4 +87,42 @@ test('a set line leads with what happened and offers Undo only where it is given
   await act(async () => a!.querySelector<HTMLButtonElement>('button')!.click())
   expect(undone).toBe(1)
   expect([b!.classList.contains('undone'), b!.querySelector('button'), b!.querySelector('.bounds-line-time')!.textContent]).toEqual([true, null, 'undone'])
+})
+
+const eng = { id: 'm_eng', name: 'eng', number: 1, profile: 'eng', steer: { by: 'captain', at: 1, pinned: false } } as unknown as MateView
+const steer = (x: Partial<RouterChatLine>): RouterChatLine => ({ id: 's1', role: 'router', tasks: [], created_at: 0, kind: 'steer', state: 'done', mate_id: 'm_eng', from_label: 'High', to_label: 'XHigh', text: 'LIN-73 came back from review twice.', steer: { field: 'effort', from: 'high', to: 'xhigh' }, ...x })
+
+test('a Captain change is a card with Undo and Pin {mate}; Undo posts to its line, Pin pins the mate', async () => {
+  calls.length = 0
+  await render(<SteerCard bridge={bridge} workspace={2} line={steer({})} mate={eng} card time="14:52" />)
+  expect(document.querySelector('.steer-card-head')!.textContent).toContain('engHigh→XHigh14:52')
+  expect([...document.querySelectorAll('.steer-card button')].map((b) => b.textContent)).toEqual(['Undo', 'Pin eng'])
+  await act(async () => pill('Undo').click())
+  await act(async () => pill('Pin eng').click())
+  expect(calls).toEqual([
+    ['POST', '/v1/workspaces/2/router/steer/s1/undo', undefined],
+    ['PATCH', '/v1/mates/m_eng', { pinned: true }],
+  ])
+})
+
+test('a change on a timer offers Keep {model}, wait in place of Pin; an undone or older one is a line', async () => {
+  await render(
+    <>
+      <SteerCard bridge={bridge} workspace={1} line={steer({ id: 's2', from_label: 'Gemini 2.5 Pro', to_label: 'GPT-5.5 · High', steer: { field: 'model', from: 'gemini/gemini-2.5-pro', to: 'codex/gpt-5.5', timer: true } })} mate={eng} card time="14:55" />
+      <SteerCard bridge={bridge} workspace={1} line={steer({ id: 's3', state: 'undone' })} mate={eng} card time="14:50" />
+      <SteerCard bridge={bridge} workspace={1} line={steer({ id: 's4' })} mate={eng} card={false} time="13:40" />
+    </>,
+  )
+  expect([...document.querySelectorAll('.steer-card button')].map((b) => b.textContent)).toEqual(['Undo', 'Keep Gemini, wait'])
+  expect([...document.querySelectorAll('.steer-line')].map((l) => [l.classList.contains('undone'), l.querySelector('.steer-line-time')!.textContent])).toEqual([
+    [true, 'undone'],
+    [false, '13:40'],
+  ])
+})
+
+test('the mate’s box shows the Captain’s change as its own note', async () => {
+  expect([isSteerNote('Captain raised effort High → XHigh · bounced twice'), isSteerNote('Captain says hi')]).toEqual([true, false])
+  await render(<SteerNote text="Captain raised effort High → XHigh · bounced twice" time="14:52" />)
+  expect(document.querySelector('.steer-note b')!.textContent).toBe('Captain')
+  expect(document.querySelector('.steer-note')!.textContent).toBe('Captain raised effort High → XHigh · bounced twice14:52')
 })

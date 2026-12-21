@@ -2482,9 +2482,37 @@ export function createDemoBridge(): Shell {
   // The import sheet (docs/PROJECTS-PHASE-5.md, 5.5).
   // Each workspace's crew map, its proposal and its editor's checks (H8, C9).
   const demoCrewMap = createDemoCrewMap()
-  // `?crew&captain=s3|s6`: the Steering frames' Captain chat (docs/CREW-STEERING.md).
+  // `?crew&captain=s3|s4|s6`: the Steering frames' Captain chat (docs/CREW-STEERING.md).
   const steerStory = () => (typeof location !== 'undefined' && crewOn() && captainOn() ? new URLSearchParams(location.search).get('captain') : null)
-  const demoBounds = createDemoBounds((e) => events.emit(e), steerStory)
+  const demoBounds = createDemoBounds((e) => events.emit(e), steerStory, {
+    who: (name) => mate(name)?.id,
+    undo(mateId, steer) {
+      const c = mates.get(mateId)
+      if (!c) return
+      if (steer.field === 'model') c.model = steer.from || null
+      else if (steer.field === 'effort') c.effort = steer.from || null
+      else c.permission_mode = steer.from as MateView['permission_mode']
+      c.steer = { by: 'owner', at: Date.now(), pinned: true }
+      emitMate(c)
+    },
+  })
+  /** S4's mates (`?crew&captain=s4`): eng (code) and review (inbox) as the Captain left them, pm (research) pinned by you. */
+  let s4Done = false
+  const steerS4 = () => {
+    if (s4Done || steerStory() !== 's4') return
+    const code = mate('code')
+    const inbox = mate('inbox')
+    const research = mate('research')
+    if (!code || !inbox || !research) return
+    s4Done = true
+    const t = now()
+    Object.assign(code, { effort: 'xhigh', steer: { by: 'captain', at: t - 3 * 60_000, pinned: false } })
+    Object.assign(inbox, { model: 'codex/gpt-5.5', effort: 'high', steer: { by: 'captain', at: t - 2 * 60_000, pinned: false } })
+    Object.assign(research, { steer: { by: 'owner', at: t - 50 * 60_000, pinned: true } })
+    const note = (c: MateView, ago: number, text: string): MessageView => ({ id: `s4n${c.id}`, mate_id: c.id, role: 'system', text, group: null, recipients: null, reply_to: null, file: null, created_at: t - ago * 60_000 })
+    messages.set(code.id, [...(messages.get(code.id) ?? []), note(code, 3, 'Captain raised effort High → XHigh · bounced twice')])
+    messages.set(inbox.id, [...(messages.get(inbox.id) ?? []), note(inbox, 2, 'Captain switched model Gemini 2.5 Pro → GPT-5.5 · Gemini at its cap')])
+  }
 
   const demoImport = createDemoImport({
     emit: (ev) => events.emit(ev),
@@ -2535,6 +2563,7 @@ export function createDemoBridge(): Shell {
       return { ok: true } as T
     }
     if (story && inStory && sub === 'crew' && parts[4] === 'map' && !parts[5] && method === 'GET') return story.map(Number(rid)) as T
+    if (res === 'workspaces' && sub === 'router' && (parts[4] === 'steer' || (parts[4] === 'asks' && steerStory() === 's4'))) return demoBounds.api(method, Number(rid), parts, body) as T
     if (res === 'workspaces' && ((sub === 'crew' && parts[4] === 'bounds') || (sub === 'router' && parts[4] === 'bounds'))) return demoBounds.api(method, Number(rid), parts, body) as T
     if (res === 'workspaces' && sub === 'crew' && parts[4] === 'map') return demoCrewMap.api(method, Number(rid), parts[5] ?? '', body) as T
     if (res === 'workspaces' && sub === 'router' && parts[4] === 'map' && parts[5]) return demoCrewMap.api(method, Number(rid), 'answer', body) as T
@@ -2618,6 +2647,7 @@ export function createDemoBridge(): Shell {
       const seeded = (): RouterChatLine[] => {
         // `?crew` alone: C7's bounce card, LIN-57 back in implement with code, perf free to take it.
         if (!team && n === 1 && (steerStory() === 's3' || steerStory() === 's6')) return demoBounds.story(now())
+        if (!team && n === 1 && steerStory() === 's4') return demoBounds.steers(now())
         if (!team && n === 1 && crewOn() && captainOn()) return new URLSearchParams(location.search).get('captain') === 'r3' ? captainR3((name) => mate(name)?.id) : captainR1((name) => mate(name)?.id)
         if (!team && n === 1 && crewOn()) return [{ ...crewBounce, mate_id: mate('code')?.id }]
         if (!team || n !== 1) return []
@@ -2794,6 +2824,7 @@ export function createDemoBridge(): Shell {
       return reassignSession(run.active?.id ?? fail(`no run \`${rid}\``)!, body) as T
     }
     if (res === 'archived' && method === 'GET') return archivedMates.filter((c) => !mates.has(c.id)) as T
+    if (res === 'mates' && !rid && method === 'GET') steerS4()
     if (res === 'mates' && !rid && method === 'GET')
       return [...mates.values()].sort((a, b) => a.number - b.number) as T
     if (res === 'mates' && !rid && method === 'POST')

@@ -9326,6 +9326,7 @@ mod router;
 mod router_chat;
 mod routes;
 mod steer;
+mod steer_rules;
 mod team;
 mod turn_changes;
 mod turn_marks;

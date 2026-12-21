@@ -117,6 +117,16 @@ impl Core {
             inner.budget_ws_paused.insert(n, (day, card));
         }
         if let (Some((cap, spent)), false) = (mate_over, mate_ok) {
+            // Inside bounds that allow it, the Captain moves it to another
+            // agent until tomorrow instead (core/steer_rules.rs), and the
+            // budget doesn't hold it again today.
+            let said = format!("{} of {}", usd(spent), usd(cap));
+            if self.switch_on_cap(inner, mate_id, (day + 1) * DAY_MS, &said) {
+                if let Some(l) = inner.live.get_mut(mate_id) {
+                    l.budget_resumed_day = Some(day);
+                }
+                return;
+            }
             let label = inner
                 .live
                 .get(mate_id)

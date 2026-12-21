@@ -147,3 +147,24 @@
 .bounds-line.undone .bounds-line-text { text-decoration: line-through; text-decoration-color: var(--ink4); }
 .steer-ring.range.focused .steer-num { fill: var(--ink); }
 
+/* The Captain's changes (S4): a card while it is new, then a line; the mate's own note. */
+.steer-card {
+  list-style: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--p-raised);
+}
+.steer-card p { margin: 0; }
+.steer-card-head { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px; }
+.steer-card-head .mate-tile { --size: 16px; }
+.steer-card-head b { font-weight: 600; }
+.steer-card-to { font-weight: 500; }
+.steer-card-time, .steer-line-time { margin-left: auto; flex: none; font: 400 11px var(--mono); color: var(--text-dim); }
+.steer-card-why { font-size: 12px; line-height: 18px; color: var(--text-dim); }
+.steer-card .router-actions { gap: 6px; }
+.steer-card .steer-glyph, .steer-note .steer-glyph { color: var(--working); flex: none; }
+.steer-line { list-style: none; display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px; color: var(--text-dim); }
+.steer-line .steer-glyph { color: var(--text-dim); flex: none; }
+.steer-line b { color: var(--text); font-weight: 500; }
+.steer-line-text { min-width: 0; }
+.steer-line.undone .steer-line-text { text-decoration: line-through; text-decoration-color: var(--ink4); }
+.steer-note { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px; color: var(--text-dim); }
+.steer-note b { color: var(--text); font-weight: 600; }
+

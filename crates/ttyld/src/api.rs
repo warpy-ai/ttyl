@@ -115,6 +115,10 @@ pub fn router(core: Arc<Core>) -> Router {
             post(answer_bounds_card),
         )
         .route(
+            "/v1/workspaces/{n}/router/steer/{id}/undo",
+            post(undo_steer),
+        )
+        .route(
             "/v1/workspaces/{n}/router/consults/{id}/cancel",
             post(cancel_consult),
         )
@@ -1115,6 +1119,17 @@ async fn answer_bounds_card(
     Json(req): Json<ttyl_api::api::BoundsDecision>,
 ) -> ApiResult<impl IntoResponse> {
     let out = tokio::task::spawn_blocking(move || core.answer_bounds_card(n, &id, req.answer))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
+}
+
+/// The owner takes back one change the Captain made to a mate.
+async fn undo_steer(
+    State(core): State<Arc<Core>>,
+    Path((n, id)): Path<(u32, String)>,
+) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.undo_steer(n, &id))
         .await
         .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
     Ok(Json(out))
