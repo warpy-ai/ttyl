@@ -75,6 +75,7 @@ import {
   type LaneSeg,
   type MapProblem,
 } from '../lib/crew.ts'
+import { fitScale } from '../lib/crewPanes.ts'
 import { label, type DaemonState } from '../lib/store.ts'
 import type { FeedItem, MateView, RouterView } from '../lib/types.ts'
 import { tintVar } from '../lib/glyphs.tsx'
@@ -1087,6 +1088,20 @@ export function useWidth<T extends HTMLElement>(fallback: number): [React.RefObj
   return [ref, width]
 }
 
+/** `useWidth` with the height too, for a graph that scales to fit its box. */
+export function useBox<T extends HTMLElement>(fallback: number): [React.RefObject<T | null>, number, number] {
+  const ref = useRef<T>(null)
+  const [size, setSize] = useState({ w: fallback, h: 0 })
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(([e]) => e && e.contentRect.width > 0 && setSize({ w: e.contentRect.width, h: e.contentRect.height }))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, size.w, size.h]
+}
+
 /** The mates graph's key: what each line carries. H7 writes it capitalised in the head, C1 under the drawer's graph. */
 export function FlowLegend({ caps = false, extra }: { caps?: boolean; extra?: ReactNode }) {
   const word = (k: EdgeKind) => (!caps ? edgeWord(k) : k === 'route' ? t('Route') : k === 'handoff' ? t('Handoff') : k === 'result' ? t('Result') : k === 'bounce' ? t('Bounce') : t('Asks you'))
@@ -1138,6 +1153,7 @@ export function MatesGraph({
   mateOf,
   stale = false,
   width: fallback,
+  fitBox = false,
   mate,
   run,
   hops = [],
@@ -1152,6 +1168,8 @@ export function MatesGraph({
   stale?: boolean
   /** The width to lay out at until the graph's box is measured. */
   width: number
+  /** Scale the graph down (to `FIT_MIN`) so it shows whole in its box, whose height it measures: the box is the flex space the parent gives it (#1024). */
+  fitBox?: boolean
   /** The mate picked, ringed. */
   mate?: string | null
   /** The selected run: its lanes are drawn as its path (C2). */
@@ -1160,7 +1178,7 @@ export function MatesGraph({
   hops?: string[]
   onMate?(id: string): void
 }) {
-  const [box, width] = useWidth<HTMLDivElement>(fallback)
+  const [box, width, height] = useBox<HTMLDivElement>(fallback)
   const model = useCaptainModel(bridge)
   const now = Date.now()
   const mates = crewMates(board, asking)
@@ -1185,7 +1203,17 @@ export function MatesGraph({
     const text = Math.max(textWidth(name(id), wide ? '500 13px var(--font)' : '500 12px var(--font)', 7.4), textWidth(sub, wide ? '400 11px var(--mono)' : '400 10px var(--mono)', wide ? 6.7 : 6.1))
     return text + (wide ? 52 : 43) + 2
   }
-  const g = layoutFlow(mates, lanes, width, { moves: moves.handoffs + moves.bounces > 0, fit })
+  const layout = (w: number) => layoutFlow(mates, lanes, w, { moves: moves.handoffs + moves.bounces > 0, fit })
+  // Fitting: lay out at the width the box has; too tall for it, lay out again wider by the scale it needs and shrink the whole, so the text stays as legible as the box allows.
+  let g = layout(width)
+  let scale = 1
+  if (fitBox && height > 0) {
+    const first = fitScale({ w: width, h: height }, { w: g.width, h: g.height })
+    if (first < 1) {
+      g = layout(width / first)
+      scale = fitScale({ w: width, h: height }, { w: g.width, h: g.height })
+    }
+  }
   // C2: the run's own lanes, and those between the mates it went through one after another (from the Captain to the first).
   const legs = new Set(run ? [CAPTAIN, ...hops].flatMap((m, i, all) => (i && all[i - 1] !== m ? [`${all[i - 1]}>${m}`] : [])) : [])
   const onPath = (l: FlowLine) => !!run && (l.run === run || legs.has(`${l.from}>${l.to}`))
@@ -1250,8 +1278,9 @@ export function MatesGraph({
     )
   }
   return (
-    <div className={`crew-flow${g.wide ? ' wide' : ''}${stale ? ' stale' : ''}`} ref={box} role="group" aria-label={t('Crew graph')}>
-      <div className="crew-flow-canvas" style={{ height: g.height }}>
+    <div className={`crew-flow${g.wide ? ' wide' : ''}${stale ? ' stale' : ''}${fitBox ? ' fit' : ''}`} ref={box} role="group" aria-label={t('Crew graph')} data-scale={scale.toFixed(2)}>
+      <div className="crew-flow-fit" style={scale < 1 ? { width: g.width * scale, height: g.height * scale } : undefined}>
+      <div className="crew-flow-canvas" style={scale < 1 ? { height: g.height, width: g.width, transform: `scale(${scale})`, transformOrigin: '0 0' } : { height: g.height }}>
         <svg className="crew-flow-lines" width={g.width} height={g.height} aria-hidden>
           {g.lines.map((l, i) => (
             <g key={l.key} className={`crew-lane ${l.kind}`}>
@@ -1288,6 +1317,7 @@ export function MatesGraph({
             {[t('handoffs {n}', { n: moves.handoffs }), ...(moves.bounces ? [t('bounce {n}', { n: moves.bounces })] : [])].join(' · ')}
           </span>
         )}
+      </div>
       </div>
     </div>
   )

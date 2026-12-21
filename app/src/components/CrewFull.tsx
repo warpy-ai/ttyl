@@ -46,6 +46,7 @@ import { label, type DaemonState } from '../lib/store.ts'
 import { modelLabel, railModel } from '../lib/agents.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { hint } from '../lib/keys.ts'
+import { PANE_DEFAULT, RUNS_MIN, SIDE_MIN, clampRuns, clampSide, usePanes, type CrewPanes } from '../lib/crewPanes.ts'
 import { statusLabel } from '../lib/status.ts'
 import type { MateView } from '../lib/types.ts'
 import { CrewOff, Feed, FlowLegend, Graph, GraphLegend, Lanes, MatesGraph, Stream, Unreachable, codeSpans, edgeWord, mateAvatar, nodeName, when } from './Crew.tsx'
@@ -541,8 +542,143 @@ function RunDetail({ bridge, workspace, repos, tag, j, x }: { bridge: Bridge; wo
 /** `2nd pass`: how many times the run has been at its stage. */
 const ORD = (n: number) => (n === 2 ? t('2nd pass') : n === 3 ? t('3rd pass') : t('pass {n}', { n }))
 
+/**
+ * A draggable divider between two panes (#1024). `axis` is the way it moves: `x`
+ * for the vertical line before the Inspected pane, `y` for the horizontal one
+ * above Runs. `value` is the size of the pane after it; a drag or the arrow keys
+ * (Shift for bigger steps, Home/End for the limits) hand a new size to `onSize`,
+ * a double-click resets it.
+ */
+function Splitter({ axis, value, min, max, label, onSize, reset, span }: { axis: 'x' | 'y'; value: number; min: number; max: number; label: string; onSize(v: number): void; reset(): void; span: React.CSSProperties }) {
+  const down = (e: React.PointerEvent<HTMLDivElement>) => {
+    const box = e.currentTarget.parentElement?.getBoundingClientRect()
+    if (!box || e.button !== 0) return
+    e.preventDefault()
+    const el = e.currentTarget
+    el.setPointerCapture?.(e.pointerId)
+    const move = (m: PointerEvent) => onSize(axis === 'x' ? box.right - m.clientX : box.bottom - m.clientY)
+    const up = () => {
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', up)
+      el.removeEventListener('pointercancel', up)
+    }
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', up)
+    el.addEventListener('pointercancel', up)
+  }
+  const key = (e: React.KeyboardEvent) => {
+    const step = e.shiftKey ? 64 : 16
+    // Left/Up move the line toward the graph: the pane after it grows.
+    const grow = axis === 'x' ? 'ArrowLeft' : 'ArrowUp'
+    const shrink = axis === 'x' ? 'ArrowRight' : 'ArrowDown'
+    const next = e.key === grow ? value + step : e.key === shrink ? value - step : e.key === 'Home' ? min : e.key === 'End' ? max : null
+    if (next === null) return
+    e.preventDefault()
+    onSize(Math.max(min, Math.min(max, next)))
+  }
+  return (
+    <div
+      className={`crew-pane-sep ${axis}`}
+      role="separator"
+      aria-orientation={axis === 'x' ? 'vertical' : 'horizontal'}
+      aria-label={label}
+      aria-valuenow={Math.round(value)}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      tabIndex={0}
+      title={t('Drag to resize. Double-click to reset.')}
+      style={span}
+      onPointerDown={down}
+      onDoubleClick={reset}
+      onKeyDown={key}
+    />
+  )
+}
+
+/** The × in a pane's head that closes it; the Crew head's chip opens it again. */
+function PaneClose({ pane, close }: { pane: string; close(): void }) {
+  return (
+    <button type="button" className="icon-btn crew-pane-close" title={t('Close {pane}', { pane })} aria-label={t('Close {pane}', { pane })} onClick={close}>
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+        <path d="M6 6l12 12M18 6L6 18" />
+      </svg>
+    </button>
+  )
+}
+
+/** The Crew head's chips that bring back a closed Inspected or Runs pane. */
+function PaneOpeners({ panes, setPanes, runs }: { panes: CrewPanes; setPanes(p: Partial<CrewPanes>): void; runs: boolean }) {
+  if (panes.sideOpen && (panes.runsOpen || !runs)) return null
+  return (
+    <span className="crew-pane-openers">
+      {!panes.sideOpen && (
+        <button type="button" className="btn crew-pane-open" onClick={() => setPanes({ sideOpen: true })}>
+          {t('Show Inspected')}
+        </button>
+      )}
+      {!panes.runsOpen && runs && (
+        <button type="button" className="btn crew-pane-open" onClick={() => setPanes({ runsOpen: true })}>
+          {t('Show Runs')}
+        </button>
+      )}
+    </span>
+  )
+}
+
+/**
+ * The flow body: the Crew graph, the Inspected pane beside it and the Runs
+ * strip under both, with a divider between each pair and either pane closable
+ * (#1024). While a run is selected, Inspected runs the full height beside the
+ * graph and the strip, as before.
+ */
+function FlowBody({ ref, run, panes, setPanes, strip, stripView, main, side }: { ref: React.Ref<HTMLDivElement>; run: boolean; panes: CrewPanes; setPanes(p: Partial<CrewPanes>): void; strip: StripRow[]; stripView(rows: StripRow[], close: () => void): ReactNode; main: ReactNode; side: ReactNode }) {
+  const own = useRef<HTMLDivElement | null>(null)
+  const box = () => own.current?.getBoundingClientRect()
+  const showRuns = panes.runsOpen && strip.length > 0
+  const cols: React.CSSProperties = run ? { gridColumn: 1 } : { gridColumn: '1 / -1' }
+  return (
+    <div
+      className={`crew-full-body flow${run ? ' run' : ''}${panes.sideOpen ? '' : ' side-closed'}${showRuns ? '' : ' runs-closed'}`}
+      style={{ '--side': `${panes.side}px`, '--runs': `${panes.runs}px` } as React.CSSProperties}
+      ref={(el) => {
+        own.current = el
+        if (typeof ref === 'function') ref(el)
+        else if (ref) (ref as React.RefObject<HTMLDivElement | null>).current = el
+      }}
+    >
+      {main}
+      {panes.sideOpen && (
+        <Splitter
+          axis="x"
+          value={panes.side}
+          min={SIDE_MIN}
+          max={clampSide(9999, box()?.width)}
+          label={t('Resize Inspected')}
+          onSize={(v) => setPanes({ side: clampSide(v, box()?.width) })}
+          reset={() => setPanes({ side: PANE_DEFAULT.side })}
+          span={run ? { gridColumn: 2, gridRow: '1 / -1' } : { gridColumn: 2, gridRow: 1 }}
+        />
+      )}
+      {panes.sideOpen && side}
+      {showRuns && (
+        <Splitter
+          axis="y"
+          value={panes.runs}
+          min={RUNS_MIN}
+          max={clampRuns(9999, box()?.height)}
+          label={t('Resize Runs')}
+          onSize={(v) => setPanes({ runs: clampRuns(v, box()?.height) })}
+          reset={() => setPanes({ runs: PANE_DEFAULT.runs })}
+          span={{ ...cols, gridRow: 2 }}
+        />
+      )}
+      {showRuns && stripView(strip, () => setPanes({ runsOpen: false }))}
+    </div>
+  )
+}
+
 /** H7's Runs: each open run's place in the map and two-minute cells, each in the colour of the mate who held the run then; grey between stages. */
-function RunsStrip({ rows, who, view, asking, pick }: { rows: StripRow[]; who: (id: string) => string; view: (id: string) => MateView | undefined; asking: string[]; pick(run: string): void }) {
+function RunsStrip({ rows, who, view, asking, pick, close }: { close?(): void; rows: StripRow[]; who: (id: string) => string; view: (id: string) => MateView | undefined; asking: string[]; pick(run: string): void }) {
   if (rows.length === 0) return null
   const tint = (id: string | null) => {
     const v = id ? view(id) : undefined
@@ -571,6 +707,7 @@ function RunsStrip({ rows, who, view, asking, pick }: { rows: StripRow[]; who: (
             })}
           </span>
         )}
+        {close && <PaneClose pane={t('Runs')} close={close} />}
       </h4>
       <ol>
         {rows.map((r) => {
@@ -739,6 +876,9 @@ export function CrewFull({
   // The graph lays out for the width its column has (lib/crew.ts fullGraphAt).
   const main = useRef<HTMLElement>(null)
   const [mainWidth, setMainWidth] = useState(860)
+  // The flow body's panes: sizes and open state, kept per workspace (#1024).
+  const [panes, setPanes] = usePanes(workspace)
+  const body = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = main.current
     if (!el || typeof ResizeObserver === 'undefined') return
@@ -790,11 +930,13 @@ export function CrewFull({
   const flows = board?.crew ? crewFlows(events, board) : []
   const asking = (state.approvals ?? []).map((a) => a.mate_id)
   const setPicked = (r: string | null) => (onPick ? onPick(r, r ? runTag(board, r) : null) : setOwnPick(r))
-  const pickRun = (r: string) => (setMate(null), setPicked(r))
+  // Picking a run or a mate opens Inspected again if it was closed: it is where the pick shows.
+  const showSide = () => panes.sideOpen || setPanes({ sideOpen: true })
+  const pickRun = (r: string) => (setMate(null), setPicked(r), showSide())
   // H7 opens on the mate holding the most runs, its inspector on the side; a run picked shows its path instead (C2).
   const busiest = board?.crew ? (crewMates(board, asking).reduce<{ id: string; n: number } | null>((b, m) => (m.runs.length > (b?.n ?? 0) ? { id: m.id, n: m.runs.length } : b), null)?.id ?? null) : null
   const flowMate = mate ?? (picked ? null : busiest)
-  const pickMate = (id: string) => (setMate(id), picked && setPicked(null))
+  const pickMate = (id: string) => (setMate(id), picked && setPicked(null), showSide())
   const retry = () => (retryEvents(), retryBoard())
   const close = () => void bridge.hideCrew().then(() => bridge.focusBar())
   const back = () => void bridge.showCrew(null)
@@ -865,52 +1007,67 @@ export function CrewFull({
               <p className="dim crew-empty">{events.length ? t('{run} has no events in the last {n} the view keeps.', { run, n: events.length }) : t('Loading…')}</p>
             )
           ) : tab === 'graph' && graph === 'mates' ? (
-            <div className={`crew-full-body flow${flowMate || !selected ? '' : ' run'}`}>
-              <section className="crew-full-main" ref={main}>
-                {flowMate || !selected ? (
-                  <div className="crew-flow-head">
-                    <b>{t('Crew')}</b>
-                    <span className="dim">{flowCounts(board)}</span>
-                    <FlowLegend caps />
-                  </div>
-                ) : (
-                  <>
+            <FlowBody
+              ref={body}
+              run={!(flowMate || !selected)}
+              panes={panes}
+              setPanes={setPanes}
+              strip={board?.crew ? runStrip(board, events, Date.now()) : []}
+              stripView={(rows, close) => <RunsStrip rows={rows} who={handle} view={(id) => all.get(id)} asking={asking} pick={pickRun} close={close} />}
+              main={
+                <section className="crew-full-main" ref={main}>
+                  {flowMate || !selected ? (
                     <div className="crew-flow-head">
-                      <h4 className="crew-full-cap">{t('Crew · live')}</h4>
-                      <span className="dim">{t('Every line is a run moving between the Captain and a mate. Pulses go the way the work goes.')}</span>
+                      <b>{t('Crew')}</b>
+                      <span className="dim">{flowCounts(board)}</span>
+                      <FlowLegend caps />
+                      <PaneOpeners panes={panes} setPanes={setPanes} runs={!!board?.crew && runStrip(board, events, Date.now()).length > 0} />
                     </div>
-                    <FlowLegend
-                      extra={
-                        <span>
-                          <i className="line path" aria-hidden />
-                          {t("{run}'s path", { run: runTag(board, selected) })}
-                        </span>
-                      }
-                    />
-                  </>
-                )}
-                {board?.crew ? (
-                  <MatesGraph bridge={bridge} board={board} flows={flows} asking={asking} who={handle} mateOf={(id) => all.get(id)} stale={boardError} width={mainWidth - 44} mate={flowMate} run={flowMate ? null : selected} hops={journey?.steps.flatMap((st) => (st.mate ? [st.mate] : [])) ?? []} onMate={pickMate} />
-                ) : (
-                  !boardError && <p className="dim crew-empty">{t('Loading…')}</p>
-                )}
-              </section>
-              <aside className="crew-full-side">
-                {flowMate && board?.crew ? (
-                  <MateInspector id={flowMate} view={all.get(flowMate)} board={board} flows={flows} who={handle} avatar={avatar} open={() => openMate(flowMate)} />
-                ) : (
-                  <>
-                    <h4 className="crew-full-cap">{t('Selected run')}</h4>
-                    {journey ? (
-                      <SelectedRun j={journey} x={x} tag={runTag(board, journey.run)} open={() => openRun(journey.run)} openMate={openMate} />
-                    ) : (
-                      <p className="dim">{runs.length ? t('Click a run on the map.') : t('No runs yet')}</p>
-                    )}
-                  </>
-                )}
-              </aside>
-              {board?.crew && <RunsStrip rows={runStrip(board, events, Date.now())} who={handle} view={(id) => all.get(id)} asking={asking} pick={pickRun} />}
-            </div>
+                  ) : (
+                    <>
+                      <div className="crew-flow-head">
+                        <h4 className="crew-full-cap">{t('Crew · live')}</h4>
+                        <span className="dim">{t('Every line is a run moving between the Captain and a mate. Pulses go the way the work goes.')}</span>
+                        <PaneOpeners panes={panes} setPanes={setPanes} runs={!!board?.crew && runStrip(board, events, Date.now()).length > 0} />
+                      </div>
+                      <FlowLegend
+                        extra={
+                          <span>
+                            <i className="line path" aria-hidden />
+                            {t("{run}'s path", { run: runTag(board, selected) })}
+                          </span>
+                        }
+                      />
+                    </>
+                  )}
+                  {board?.crew ? (
+                    <MatesGraph bridge={bridge} board={board} flows={flows} asking={asking} who={handle} mateOf={(id) => all.get(id)} stale={boardError} width={mainWidth - 44} fitBox mate={flowMate} run={flowMate ? null : selected} hops={journey?.steps.flatMap((st) => (st.mate ? [st.mate] : [])) ?? []} onMate={pickMate} />
+                  ) : (
+                    !boardError && <p className="dim crew-empty">{t('Loading…')}</p>
+                  )}
+                </section>
+              }
+              side={
+                <aside className="crew-full-side">
+                  <div className="crew-pane-bar">
+                    <span className="dim">{t('Inspected')}</span>
+                    <PaneClose pane={t('Inspected')} close={() => setPanes({ sideOpen: false })} />
+                  </div>
+                  {flowMate && board?.crew ? (
+                    <MateInspector id={flowMate} view={all.get(flowMate)} board={board} flows={flows} who={handle} avatar={avatar} open={() => openMate(flowMate)} />
+                  ) : (
+                    <>
+                      <h4 className="crew-full-cap">{t('Selected run')}</h4>
+                      {journey ? (
+                        <SelectedRun j={journey} x={x} tag={runTag(board, journey.run)} open={() => openRun(journey.run)} openMate={openMate} />
+                      ) : (
+                        <p className="dim">{runs.length ? t('Click a run on the map.') : t('No runs yet')}</p>
+                      )}
+                    </>
+                  )}
+                </aside>
+              }
+            />
           ) : tab === 'graph' ? (
             <div className="crew-full-body">
               <section className="crew-full-main" ref={main}>
