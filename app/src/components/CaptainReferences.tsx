@@ -132,7 +132,7 @@ export function CaptainReply({ bridge, text, mates, artifacts, onOpen }: {
       if (mate && onOpen) return <button key={i} type="button" className="ref-link" title={t('Open {name}', { name: label(mate) })} onClick={() => onOpen(mate.id)}>{seg.s}</button>
     }
     if (seg.t === 'code') {
-      const artifact = artifacts.byName.get(seg.s.toLowerCase())
+      const artifact = seg.published ? artifacts.byName.get(seg.s.toLowerCase()) : undefined
       if (!artifact) return <code key={i}>{seg.s}</code>
       return <button key={i} type="button" className="ref-link" title={t('Open {name}', { name: artifact.title || artifact.name })} onClick={() => {
         void bridge.openArtifact(artifact.mate_id, { id: artifact.id, title: artifact.title, kind: artifact.kind, version: artifact.latest }).catch(() => {})

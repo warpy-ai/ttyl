@@ -54,7 +54,7 @@ test("Captain replies open workspace mates, the newest matching artifact and exa
   const diagram = { ...artifact, id: 'diagram', kind: 'diagram', name: 'flow.mmd' }
   const pdf = { ...artifact, id: 'pdf', kind: 'code', name: 'Launch plan (draft).pdf' }
   const url = 'https://example.com/doc?tab=risks%20only#ready'
-  const text = `Ask #34 or #35 about plan.md, SALES.CSV, flow.mmd, and Launch plan (draft).pdf. Missing: missing.md, missing.csv, sales.csv.bak. See “${url}” or ‘${url}’.`
+  const text = `Ask #34 or #35 about plan.md, SALES.CSV, flow.mmd, and Launch plan (draft).pdf. Missing: missing.md, missing.csv, sales.csv.bak, plan.md.bak. See “${url}” or ‘${url}’.`
   const bridge = {
     api: async (_method: string, path: string) => path === '/v1/artifacts?workspace=2'
       ? [artifact, { ...artifact, id: 'a2', latest: 8, updated_at: 3 }, { ...artifact, id: 'outside', workspace_id: 3, updated_at: 9 }, table, diagram, pdf]

@@ -5,8 +5,8 @@
 
 export type Segment =
   | { t: 'text'; s: string }
-  /** A path, file name, flag or identifier the mate left without backticks. */
-  | { t: 'code'; s: string }
+  /** Unmarked code. Only an exact published filename match sets `published`. */
+  | { t: 'code'; s: string; published?: true }
   | { t: 'url'; s: string; url: string }
   /** `#12` or `owner/repo#12`: a mate, a helper, a pull request or an issue. */
   | { t: 'hash'; s: string; n: number; repo?: string }
@@ -106,6 +106,8 @@ function splitReferences(text: string, token: RegExp): Segment[] {
       seg = { t: 'hash', s: raw, n: Number(m[3]), repo: m[2] }
     } else if (m[4]) {
       seg = { t: 'hash', s: raw, n: Number(m[4]) }
+    } else if (m[5]) {
+      seg = { t: 'code', s: raw, published: true }
     } else if (m[6]) {
       // A trailing full stop ends the sentence, not the path.
       raw = m[6].replace(/[.]+$/, '')
