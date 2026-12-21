@@ -22,6 +22,8 @@ import type { AgentCheck, CheckState, PermissionState, SetupStatus, TailscaleChe
  * login, Tailscale up with a code showing and two paired devices), for
  * checking the pages against their artboards.
  */
+/** `?seed=captain-refs`: a second "Meal plan", from another mate, so the Captain's `#` picker has two of one title. */
+const captainRefsSeeded = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('seed') === 'captain-refs'
 const settingsSeeded = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('seed') === 'settings'
 
 /** The pretend Mac's Tailscale, shared by setup and Settings › Phone. */
@@ -819,6 +821,7 @@ export function createDemoBridge(): Shell {
   publish('c_demo1', 'meal-plan.md', 'Meal plan', 'doc', plans[1]!, 500_000)
   publish('c_demo1', 'shopping.csv', 'Shopping list', 'table', 'item,qty,where\nLentils,500 g,Market\n"Pasta, penne",1 kg,Market\nTortillas,12,Corner shop\n', 400_000)
   publish('c_demo1', 'tray-icon.svg', 'Tray icon', 'image', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="96" height="96"><rect x="4" y="8" width="24" height="16" rx="4" fill="none" stroke="#e8a33d" stroke-width="2"/><circle cx="16" cy="16" r="3" fill="#e8a33d"/></svg>\n', 300_000)
+  if (captainRefsSeeded()) publish('c_demo2', 'meal-plan-alt.md', 'Meal plan', 'doc', '# Meal plan\n\nThe batch-cooking variant.\n', 100_000)
   // `?seed=settings`: six artifacts, so Settings › Artifacts wraps its grid.
   if (settingsSeeded()) {
     publish('c_demo1', 'swipe-back.md', 'Swipe back, before and after', 'doc', '# Swipe back\n\nBefore and after the gesture fix.\n', 250_000)
@@ -2672,9 +2675,16 @@ export function createDemoBridge(): Shell {
         ]
       }
       if (method === 'POST') {
-        const b = body as { text: string; attachments?: { path: string }[] }
+        const b = body as { text: string; attachments?: { path: string }[]; artifacts?: (string | { id: string; version: number })[] }
         const t = now()
-        const attachments = (b.attachments ?? []).map((a) => ({ path: a.path, name: a.path.split('/').pop() ?? a.path }))
+        // As ttyld pins them: each artifact by id and version, with the file it was published from.
+        const pinned = (b.artifacts ?? []).map((r) => {
+          const ref = typeof r === 'string' ? { id: r, version: undefined } : r
+          const a = artifacts.get(ref.id)
+          if (!a || a.view.workspace_id !== n || !a.bodies.has(ref.version ?? a.view.latest)) throw new Error(`no matching version of artifact \`${ref.id}\` in this workspace`)
+          return { path: `/demo/artifacts/${a.view.id}/v${ref.version ?? a.view.latest}`, name: a.view.title, artifact: a.view.id, artifact_version: ref.version ?? a.view.latest, artifact_source: a.view.name }
+        })
+        const attachments = [...(b.attachments ?? []).map((a) => ({ path: a.path, name: a.path.split('/').pop() ?? a.path })), ...pinned]
         const said: RouterChatLine[] = [
           { id: id('rcs'), role: 'owner', text: b.text, tasks: [], created_at: t, ...(attachments.length ? { attachments } : {}) },
           { id: id('rcr'), role: 'router', text: attachments.length ? `Got it, with ${attachments.length === 1 ? 'the file' : `${attachments.length} files`}.` : 'Got it.', tasks: [], created_at: t + 1 },
