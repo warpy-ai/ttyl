@@ -1,8 +1,8 @@
 import SwiftUI
 import TtylKit
 
-/// A project on home and the updates under it (canvas I1). A pinned
-/// project shows its mates' three latest updates and "N more updates",
+/// A project on home and the updates under it (canvas I1). A project
+/// shows its mates' three latest updates and "N more updates",
 /// which opens the rest in place; a search shows what it matched.
 struct HomeProjectBlock: View {
     let project: HomeProject
@@ -14,7 +14,7 @@ struct HomeProjectBlock: View {
     var onPin: () -> Void
     var onStart: () -> Void
 
-    /// The updates a pinned project shows before "more".
+    /// The updates a project shows before "more".
     static let latest = 3
 
     var body: some View {
@@ -125,7 +125,8 @@ struct ProjectRow: View {
 
 /// One mate's update under its project: its glyph, what it asks (in amber),
 /// its crash (in red) or what it last said or is doing, and when. Tapping
-/// it opens the mate; holding it has the mate's actions.
+/// it opens the mate; holding it has the mate's actions. The lead the
+/// Captain stands in for shows as the Captain and opens its chat.
 struct UpdateLine: View {
     @EnvironmentObject var model: AppModel
     let mate: Mate
@@ -133,9 +134,14 @@ struct UpdateLine: View {
     var body: some View {
         let look = MateLook(mate, model.board)
         let line = Self.line(look)
-        Button { model.path.append(.mate(mate.id)) } label: {
+        let captain = model.board.workspaces[mate.workspace]?.retiredLead == mate.id
+        Button { model.path.append(captain ? .captain(mate.workspace) : .mate(mate.id)) } label: {
             HStack(spacing: 10) {
-                MateTile(slot: mate.slot)
+                if captain {
+                    CaptainGlyph(size: Theme.Metric.updateGlyph)
+                } else {
+                    MateTile(slot: mate.slot)
+                }
                 Text(WorkspaceStory.inline(line))
                     .type(.sub)
                     .foregroundStyle(Self.color(look.state))
@@ -161,7 +167,7 @@ struct UpdateLine: View {
             Button("Settle", systemImage: "checkmark") { model.settle(mate.id) }
             Button("Restart", systemImage: "arrow.clockwise") { model.restart(mate.id) }
         }
-        .accessibilityLabel(Text(verbatim: "\(mate.label), \(line)"))
+        .accessibilityLabel(Text(verbatim: "\(captain ? t("Captain") : mate.label), \(line)"))
     }
 
     /// The update on one line; an ask says it asks you.

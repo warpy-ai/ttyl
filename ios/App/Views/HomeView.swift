@@ -1,8 +1,8 @@
 import SwiftUI
 import TtylKit
 
-/// Home (canvas I1): your projects, the pinned ones first with their mates'
-/// latest updates, then every other project. The menu at the top has the
+/// Home (canvas I1): your projects, the pinned ones first, then every other
+/// project, each with its mates' latest updates. The menu at the top has the
 /// Mac and its connection, the usage and the composer; search filters the
 /// projects and their updates. At the bottom, New project, over the tab
 /// bar (`AppTabs`). Tapping a project opens it, an update its mate; holding a project pins
@@ -227,15 +227,14 @@ struct HomeView: View {
 
     private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// The projects as shown: a pinned one with its updates, the rest as
-    /// rows alone. While searching, a project whose name matches keeps
-    /// them; otherwise it shows only the updates that match, and a project
-    /// with none is left out.
-    private func entries(_ list: [HomeProject], updates: Bool) -> [Entry] {
-        guard !query.isEmpty else { return list.map { Entry(project: $0, updates: updates ? $0.updates : []) } }
+    /// The projects as shown, each with its updates. While searching, a
+    /// project whose name matches keeps them all; otherwise it shows only
+    /// the updates that match, and a project with none is left out.
+    private func entries(_ list: [HomeProject]) -> [Entry] {
+        guard !query.isEmpty else { return list.map { Entry(project: $0, updates: $0.updates) } }
         return list.compactMap { p in
             if WorkspaceStory.title(p.n, model.board).localizedCaseInsensitiveContains(query) {
-                return Entry(project: p, updates: updates ? p.updates : [])
+                return Entry(project: p, updates: p.updates)
             }
             let hits = p.updates.filter(matches)
             return hits.isEmpty ? nil : Entry(project: p, updates: hits)
@@ -247,8 +246,8 @@ struct HomeView: View {
     }
 
     private func list(_ home: HomeProjects) -> some View {
-        let pinned = entries(home.pinned, updates: true)
-        let all = entries(home.all, updates: false)
+        let pinned = entries(home.pinned)
+        let all = entries(home.all)
         // The order the rows blur in when the launch splash opens, top down.
         let first = 2 + cardCount
         return ScrollViewReader { proxy in

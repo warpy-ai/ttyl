@@ -19,7 +19,7 @@ public struct HomeProject: Equatable, Sendable, Identifiable {
     public var n: Int
     public var pinned: Bool
     /// Its mates as updates, the newest first. The lead the Captain
-    /// stands in for is left out.
+    /// stands in for is one of them: its update is the Captain's.
     public var updates: [Mate]
     /// When its newest update came.
     public var latest: Int64?
@@ -62,7 +62,9 @@ extension Board {
         var ns = Set(workspaces.keys)
         for m in mates.values where !m.isHelper { ns.insert(m.workspace) }
         let list = ns.map { n -> HomeProject in
-            let updates = mates(of: n).sorted { a, b in
+            // A crew project whose only mate is its lead still has an
+            // update: the Captain's.
+            let updates = roster(of: n).sorted { a, b in
                 a.statusSince != b.statusSince ? a.statusSince > b.statusSince : a.number < b.number
             }
             let signal: ProjectSignal?
