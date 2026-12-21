@@ -12,7 +12,8 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import type { Bridge } from '../lib/bridge.ts'
 import { ENDED, askPath, consultCancelPath, fanoutPath, giveTo, holdPath, reassignPath, routerRows, runTagOf, useRouterChat, watching, withMerges, type BounceStage, type RouterChatAttachment, type RouterChatLine } from '../lib/routerChat.ts'
 import { shortLabel, talkingNow, useLiveTalks } from '../lib/talks.ts'
-import type { Attachment, LiveTalk, MateView, MergeView } from '../lib/types.ts'
+import { mergeArtifact } from '../lib/artifacts.ts'
+import type { ArtifactView, Attachment, LiveTalk, MateView, MergeView } from '../lib/types.ts'
 import { fromPath, preview, sizeLabel } from '../lib/attach.ts'
 import { Thumb } from './Thumb.tsx'
 import { ImageViewer, type ViewerImage } from './ImageViewer.tsx'
@@ -32,6 +33,8 @@ import { RouterSide, type SideTab } from './RouterSide.tsx'
 import { InlinePeek, ProposalCard, Roster } from './RouterCards.tsx'
 import { TurnRail, type RailTurn } from '../views/TurnRail.tsx'
 import { HeaderMenu } from '../views/HeaderMenu.tsx'
+import { captainSegments } from '../lib/captainRefs.ts'
+import { urlLabel } from '../lib/refs.ts'
 import { followBottom, newBelow, type Follow } from '../lib/follow.ts'
 
 const two = (n: number) => String(n).padStart(2, '0')
@@ -602,12 +605,68 @@ function Attached({ bridge, files }: { bridge: Bridge; files: RouterChatAttachme
   )
 }
 
-function Words({ line, bridge }: { line: RouterChatLine; bridge: Bridge }) {
+/** The workspace's artifacts by id, newest version of each, kept current: what a file name in the Captain's words can open. */
+function useWorkspaceArtifacts(bridge: Bridge, workspace: number): Map<string, ArtifactView> {
+  const [all, setAll] = useState<Map<string, ArtifactView>>(new Map())
+  useEffect(() => {
+    let live = true
+    setAll(new Map())
+    const off = bridge.onEvent((ev) => {
+      if (ev.type === 'artifact' && ev.artifact.workspace_id === workspace) setAll((m) => mergeArtifact(m, ev.artifact))
+    })
+    bridge
+      .api<ArtifactView[]>('GET', '/v1/artifacts')
+      .then((list) => live && Array.isArray(list) && setAll((m) => list.filter((a) => a.workspace_id === workspace).reduce(mergeArtifact, m)), () => {})
+    return () => {
+      live = false
+      off()
+    }
+  }, [bridge, workspace])
+  return all
+}
+
+/** The Captain's words with links, mates (`#34`) and artifact names as buttons that open what they name. */
+function RefText({ text, bridge, mates, artifacts, onOpen }: { text: string; bridge: Bridge; mates: Iterable<MateView>; artifacts: Iterable<ArtifactView>; onOpen(id: string): void }) {
+  return (
+    <>
+      {captainSegments(text, mates, artifacts).map((seg, i) => {
+        if (seg.t === 'text') return <Fragment key={i}>{seg.s}</Fragment>
+        if (seg.t === 'code') return <code key={i}>{seg.s}</code>
+        if (seg.t === 'url')
+          return (
+            <a key={i} href="#" className="ref-link" title={seg.url} onClick={(e) => (e.preventDefault(), void bridge.openUrl(seg.url).catch(() => {}))}>
+              {urlLabel(seg.url)}
+            </a>
+          )
+        if (seg.t === 'mate')
+          return (
+            <a key={i} href="#" className="ref-link ref-chip" title={t('Open {name}', { name: label(seg.mate) })} onClick={(e) => (e.preventDefault(), onOpen(seg.mate.id))}>
+              {seg.s}
+            </a>
+          )
+        const a = seg.artifact
+        return (
+          <a
+            key={i}
+            href="#"
+            className="ref-link"
+            title={t('Open {name}', { name: a.title || a.name })}
+            onClick={(e) => (e.preventDefault(), void bridge.openArtifact(a.mate_id, { id: a.id, title: a.title, kind: a.kind, version: a.latest }).catch(() => {}))}
+          >
+            <code>{seg.s}</code>
+          </a>
+        )
+      })}
+    </>
+  )
+}
+
+function Words({ line, bridge, mates, artifacts, onOpen }: { line: RouterChatLine; bridge: Bridge; mates: Iterable<MateView>; artifacts: Iterable<ArtifactView>; onOpen(id: string): void }) {
   const owner = line.role === 'owner'
   const pending = line.id.startsWith('pending:')
   return (
     <li id={lineId(line.id)} className={`router-line ${owner ? 'owner' : 'router'}${pending ? ' pending' : ''}`} title={`${owner ? t('You') : t('Captain')} ${new Date(line.created_at).toLocaleString()}`}>
-      {line.text && <p className="router-text">{line.text}</p>}
+      {line.text && <p className="router-text">{owner ? line.text : <RefText text={line.text} bridge={bridge} mates={mates} artifacts={artifacts} onOpen={onOpen} />}</p>}
       {owner && line.attachments && line.attachments.length > 0 && <Attached bridge={bridge} files={line.attachments} />}
     </li>
   )
@@ -794,6 +853,7 @@ export function RouterPanel({
   const runs = lines ? watching(lines) : 0
   // A line's state changing reads the clock again (the list is a new array each render).
   const byId = new Map(mates.map((m) => [m.id, m]))
+  const artifacts = useWorkspaceArtifacts(bridge, workspace)
   // Who the router is talking to this second: ttyld's own state (#874), not a guess (R2).
   const live = useLiveTalks(bridge, workspace)
   // The Captain's own talks (R1, R2): a mate asking a mate is not the Captain talking or waiting.
@@ -1049,7 +1109,7 @@ export function RouterPanel({
             ) : r.kind === 'fanout' ? (
               <Fanout key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} mates={byId} />
             ) : (
-              <Words key={r.line.id} line={r.line} bridge={bridge} />
+              <Words key={r.line.id} line={r.line} bridge={bridge} mates={byId.values()} artifacts={artifacts.values()} onOpen={(id) => onPeek?.(id)} />
             ),
           )}
           {asking.map((x) => (

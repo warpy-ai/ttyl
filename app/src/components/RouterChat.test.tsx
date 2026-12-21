@@ -817,3 +817,22 @@ test("the header's More menu switches Chat with, in both modes, as Mod+Shift+0 d
   expect(switched).toBe(2)
   await act(async () => (root.unmount(), el.remove()))
 })
+
+test("the Captain's words open a mate, a link and an artifact by name", async () => {
+  const opened: unknown[] = []
+  const art = { id: 'a1', mate_id: 'c_1', workspace_id: 2, title: 'Plan', kind: 'doc', name: 'plan.md', latest: 3, updated_at: 1 }
+  const bridge = {
+    api: (_m: string, path: string) =>
+      Promise.resolve(path === '/v1/artifacts' ? [art] : { workspace: 2, messages: [{ id: 'b', role: 'router', text: 'Ask #34 about plan.md, see https://example.com/x', tasks: [], created_at: 2 }] }),
+    openUrl: (u: string) => (opened.push(['url', u]), Promise.resolve()),
+    openArtifact: (m: string, a: { id: string; version: number }) => (opened.push(['artifact', m, a.id, a.version]), Promise.resolve()),
+  } as unknown as Shell
+  const mate = { id: 'c_1', number: 34, name: 'implement', workspace: 2, status: 'idle' }
+  const { el, done } = await mount(bridge, [mate])
+  const links = [...el.querySelectorAll('.router-line .ref-link')] as HTMLElement[]
+  expect(links.map((a) => a.textContent)).toEqual(['#34', 'plan.md', 'example.com/x'])
+  await act(async () => links[1]!.click())
+  await act(async () => links[2]!.click())
+  expect(opened).toEqual([['artifact', 'c_1', 'a1', 3], ['url', 'https://example.com/x']])
+  await done()
+})
