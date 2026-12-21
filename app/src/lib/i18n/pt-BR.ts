@@ -2954,6 +2954,8 @@ const ptBR: Record<string, string> = {
   '{key} open': '{key} abre',
   '{key} providers': '{key} provedores',
   'provider': 'provedor',
+  'all models': 'todos os modelos',
+  '{provider}: {n} of {of}': '{provider}: {n} de {of}',
   'default': 'padrão',
   '{key} set bounds': '{key} define os limites',
   '{key} leave': '{key} sai',

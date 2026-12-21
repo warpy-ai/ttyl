@@ -193,10 +193,16 @@ that still read the same get the id's name, then a number. The default row
 reads `default`. These are `namesOf` and `shortName`.
 
 A real Mac lists 33 models across six providers (frame S1b). The largest
-provider, Claude, has nine. At most `MAX_LABELS` names show on a ring. They
-are placed from the candidate outward, and a name whose line would touch one
-already placed waits until you steer onto it (`labelsOf`). This replaces the
-old plan to page the rim past 20 models.
+provider, Claude, has nine. At most `MAX_LABELS` names show on a ring.
+
+Every name the wheel draws goes through one collision pass across all rings
+(`placeNames`), in a mate's wheel and in crew mode alike. The active ring
+places first, its candidate before everything, then outward from it. Each
+other ring follows by its distance from the active one. A name gives way
+where its line would touch one already placed, the readout, or the window's
+edge, and shows again as you steer onto it. A range end that gives way is
+hidden, not shortened: the readout already states the range. This replaces
+the old plan to page the rim past 20 models.
 
 ### The knob
 
@@ -267,8 +273,16 @@ accept edits · high › provider codex
 accept edits · high › codex › gpt-5.5
 ```
 
-In crew mode it reads `crew up to accept edits · low–xhigh claude codex gemini`.
-A screen-reader copy carries the same words with the full labels.
+In crew mode the readout sums the set up:
+
+- `crew up to accept edits · low–xhigh all models` when every provider is
+  fully allowed;
+- `… claude codex +1` naming two providers and counting the rest;
+- `… codex: 4 of 5` on a provider's model tier.
+
+The readout is always one line. When it would come within 20 px of the
+window's edge, it slides along its line. A screen-reader copy carries the
+same words, with every allowed provider named.
 
 ### Motion
 
@@ -417,8 +431,8 @@ to the chat.
   the rim, opens it. On its model tier, space allows or drops one model and
   shift + space the whole provider. ←, at the first model, or esc goes back.
   The set is never left empty.
-- Only the focused ring labels what fits. The ranges label their ends, and
-  the unfocused rim labels nothing.
+- The focused ring labels what fits. The ranges label their ends, and the
+  unfocused rim labels nothing. All of these share the one collision pass.
 - ↵ always sets the bounds, on either tier.
 - There is no dashed link in crew mode: all three rings are live at once, and
   the knob is full.

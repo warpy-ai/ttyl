@@ -7,7 +7,7 @@ import { DEMO_AGENTS } from '../lib/demo-agents.ts'
 import { pressOf } from '../lib/keys.ts'
 import { S3_BOUNDS } from '../lib/demo-bounds.ts'
 import { setSoundOn, steerSounds, type SteerSound } from '../lib/sound.ts'
-import { LINE, MAX_LABELS, PERMISSIONS, RADII, labelsOf, mid, overlaps, plateOf, tiersOf, type Bounds, type Settings } from '../lib/steer.ts'
+import { LINE, MAX_LABELS, PERMISSIONS, RADII, labelsOf, mid, overlaps, plateOf, readoutBox, tiersOf, type Box, type Bounds, type Settings } from '../lib/steer.ts'
 import { isolate } from '../lib/testing.ts'
 import { SteerWheel, type WheelProps } from './SteerWheel.tsx'
 
@@ -31,13 +31,13 @@ const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms
 const KNOB = { x: 700, y: 800 }
 
 /** Opens a mate's wheel at a knob mid-window; what it commits and whether it closed. */
-async function open(current: Settings, extra: Partial<WheelProps> = {}) {
+async function open(current: Settings, extra: Partial<WheelProps> = {}, knob = KNOB) {
   const sent: Settings[] = []
   let closed = 0
   const host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
-  await act(async () => root!.render(<SteerWheel at={KNOB} name="eng" agents={DEMO_AGENTS} current={current} drag={null} onCommit={(s) => void sent.push(s)} onClose={() => void closed++} {...extra} />))
+  await act(async () => root!.render(<SteerWheel at={knob} name="eng" agents={DEMO_AGENTS} current={current} drag={null} onCommit={(s) => void sent.push(s)} onClose={() => void closed++} {...extra} />))
   const dialog = document.querySelector<HTMLElement>('.steer-dialog')!
   const press = async (k: string) => {
     const p = pressOf(k)
@@ -209,6 +209,87 @@ describe('a real Mac’s list: 33 models across six providers', () => {
   })
 })
 
+/** Every name the wheel drew, as the line box the collision pass keeps apart. */
+const drawnBoxes = (): { text: string; box: Box }[] =>
+  [...document.querySelectorAll<SVGTextElement>('.steer-name')].map((n) => {
+    const text = n.textContent ?? ''
+    const at = { anchor: n.getAttribute('text-anchor') as 'start' | 'middle' | 'end', baseline: n.getAttribute('dominant-baseline') === 'text-after-edge' ? ('bottom' as const) : ('middle' as const) }
+    return { text, box: plateOf(Number(n.getAttribute('x')), Number(n.getAttribute('y')), text, at, true) }
+  })
+
+/** No two names touch, across every ring, and the readout stays one line inside the window with a margin. */
+function expectClear(where: string, w: number) {
+  const boxes = drawnBoxes()
+  for (let i = 0; i < boxes.length; i++)
+    for (let j = i + 1; j < boxes.length; j++) expect(overlaps(boxes[i]!.box, boxes[j]!.box) ? `${where}: ${boxes[i]!.text} touches ${boxes[j]!.text}` : '').toBe('')
+  const ro = document.querySelector('.steer-readout')!
+  const box = readoutBox(Number(ro.getAttribute('x')), Number(ro.getAttribute('y')), ro.textContent ?? '')
+  expect([where, box.x >= 16 && box.x + box.width <= w - 16]).toEqual([where, true])
+}
+
+describe('a real-sized list at the window’s edges: names never touch, the readout stays in', () => {
+  const windows = [
+    { w: 1440, h: 900 },
+    { w: 1024, h: 700 },
+  ]
+  const setView = (w: number, h: number) => (window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } }).happyDOM.setViewport({ width: w, height: h })
+  afterAll(() => setView(1440, 900))
+
+  for (const { w, h } of windows)
+    for (const side of ['left', 'right'] as const) {
+      const knob = { x: side === 'left' ? 40 : w - 40, y: h - 40 }
+
+      test(`crew mode, ${w}×${h}, knob at the ${side}`, async () => {
+        setView(w, h)
+        // Open bounds up to max: the ranges' end names sit where rings 1 and 2 crowd each other.
+        const wheel = await open({ mode: 'ask', effort: null, model: null }, { fixed: { mode: true, effort: true }, crew: { bounds: { ...S3_BOUNDS, models: [], effort_max: 'max' }, start: 'crew', onSet: () => {} } }, knob)
+        expectClear('ranges', w)
+        for (const k of ['→', '→', 'Shift+←']) await wheel.press(k)
+        expectClear('ranges moved', w)
+        await wheel.press('↑')
+        await wheel.press('→')
+        await wheel.press('→')
+        expectClear('effort', w)
+        await wheel.press('↑')
+        expectClear('providers', w)
+        await wheel.press('→')
+        await wheel.press('Space')
+        expectClear('a provider dropped', w)
+        await wheel.press('←')
+        await wheel.press('↑')
+        expectClear('claude’s models', w)
+        await wheel.press('Space')
+        expectClear('a model dropped', w)
+      })
+
+      test(`a mate’s wheel, ${w}×${h}, knob at the ${side}`, async () => {
+        setView(w, h)
+        const wheel = await open({ mode: 'accept_edits', effort: 'xhigh', model: 'claude/opus-5-5' }, {}, knob)
+        expectClear('permission', w)
+        await wheel.press('↑')
+        expectClear('effort', w)
+        await wheel.press('↑')
+        expectClear('providers', w)
+        await wheel.press('↑')
+        expectClear('claude’s models', w)
+        for (let i = 0; i < 9; i++) (await wheel.press('→'), expectClear(`model ${i}`, w))
+      })
+    }
+
+  test('the crew readout sums the set up: every model, a few providers and a count, one provider’s share', async () => {
+    const wheel = await open({ mode: 'ask', effort: null, model: null }, { fixed: { mode: true, effort: true }, crew: { bounds: { ...S3_BOUNDS, models: [] }, start: 'crew', onSet: () => {} } })
+    expect(readout()).toBe('crew up to accept edits · low–xhigh all models')
+    await wheel.press('↑')
+    await wheel.press('↑')
+    await wheel.press('Space')
+    expect(readout()).toBe('crew up to accept edits · low–xhigh codex gemini +3')
+    await wheel.press('→')
+    await wheel.press('↑')
+    await wheel.press('Space')
+    expect(readout()).toBe(`crew up to accept edits · low–xhigh codex: 4 of 5`)
+  })
+})
+
 describe('the Captain’s wheel', () => {
   const captain: Settings = { mode: 'ask', effort: null, model: null }
 
@@ -230,7 +311,7 @@ describe('the Captain’s wheel', () => {
     expect(document.querySelector('.steer-switch .on')?.textContent).toBe('the crew')
     expect(document.querySelector('.steer-ring.focused')?.getAttribute('data-ring')).toBe('0')
     expect(w.dialog.getAttribute('aria-label')).toBe('Crew bounds')
-    expect(readout()).toBe('crew up to accept edits · low–xhigh claude codex gemini')
+    expect(readout()).toBe('crew up to accept edits · low–xhigh claude codex +1')
     expect(document.querySelectorAll('.steer-handle').length).toBe(4)
     await w.press('←')
     expect(readout()).toContain('up to ask first')
@@ -259,8 +340,9 @@ describe('the Captain’s wheel', () => {
     await w.press('→')
     await w.press('↑')
     expect(document.querySelector('.steer-ring.focused')?.getAttribute('data-tier')).toBe('models')
-    expect(readout()).toContain('codex ›')
+    expect(readout()).toContain('codex: 5 of 5')
     await w.press('Space')
+    expect(readout()).toContain('codex: 4 of 5')
     await w.press('Esc')
     expect(document.querySelector('.steer-ring.focused')?.getAttribute('data-tier')).toBe('providers')
     expect(w.closed()).toBe(0)

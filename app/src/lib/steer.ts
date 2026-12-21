@@ -175,28 +175,60 @@ export interface Placed {
   box: Box
 }
 
+/** The names one ring shows on its own: `placeNames` for a single ring. */
+export const labelsOf = (names: readonly string[], selected: number, cx: number, cy: number, r: number): Placed[] => placeNames([{ ring: 0, names, r, selected }], 0, cx, cy)
+
+/** A ring's names as the collision pass takes them; `only` limits it to some of them (a range's ends). */
+export interface RingNames {
+  ring: Ring
+  names: readonly string[]
+  r: number
+  selected: number
+  only?: readonly number[]
+}
+export interface PlacedName extends Placed {
+  ring: Ring
+}
+
 /**
- * The names a ring shows: the selected one first, then outward from it,
- * each only where its plate clears every name already placed, and never
- * more than `max`. The rest show as you steer onto them.
+ * Every name the wheel draws, all rings in one pass, so names never touch
+ * across rings either. The active ring places first, its candidate before
+ * everything; then each other ring by its distance from the active one,
+ * each outward from its own selected. A name gives way where its line would
+ * touch a name already placed, a blocked box (the readout), or the window's
+ * edge. At most MAX_LABELS on a ring. Only the candidate never gives way.
  */
-export function labelsOf(names: readonly string[], selected: number, cx: number, cy: number, r: number, max = MAX_LABELS): Placed[] {
-  const n = names.length
-  const all = names.map((name, k): Placed => {
-    const a = mid(n, k)
-    const at = anchor(a)
-    const p = point(cx, cy, a, r + LABEL_GAP)
-    return { k, x: p.x, y: p.y, at, box: plateOf(p.x, p.y, name, at, true) }
+export function placeNames(rings: readonly RingNames[], active: Ring, cx: number, cy: number, blocked: readonly Box[] = [], bounds?: { w: number; h: number }): PlacedName[] {
+  const want = rings.flatMap((g) => {
+    const n = g.names.length
+    return g.names.flatMap((name, k): (PlacedName & { rank: number; far: number })[] => {
+      if (g.only && !g.only.includes(k)) return []
+      const a = mid(n, k)
+      const at = anchor(a)
+      const p = point(cx, cy, a, g.r + LABEL_GAP)
+      return [{ ring: g.ring, k, x: p.x, y: p.y, at, box: plateOf(p.x, p.y, name, at, true), rank: g.ring === active ? 0 : 1 + Math.abs(g.ring - active), far: Math.abs(k - Math.max(0, g.selected)) }]
+    })
   })
-  const from = selected >= 0 ? selected : 0
-  const order = [...all.keys()].sort((i, j) => Math.abs(i - from) - Math.abs(j - from) || i - j)
-  const out: Placed[] = []
-  for (const i of order) {
-    if (out.length >= max) break
-    if (out.some((o) => overlaps(o.box, all[i]!.box))) continue
-    out.push(all[i]!)
+  want.sort((a, b) => a.rank - b.rank || a.far - b.far || a.ring - b.ring || a.k - b.k)
+  const inside = (b: Box) => !bounds || (b.x >= 0 && b.y >= 0 && b.x + b.width <= bounds.w && b.y + b.height <= bounds.h)
+  const out: PlacedName[] = []
+  const count = new Map<Ring, number>()
+  for (const { rank, far, ...w } of want) {
+    const candidate = rank === 0 && far === 0
+    if (!candidate) {
+      if ((count.get(w.ring) ?? 0) >= MAX_LABELS) continue
+      if (!inside(w.box) || blocked.some((b) => overlaps(b, w.box)) || out.some((o) => overlaps(o.box, w.box))) continue
+    }
+    out.push(w)
+    count.set(w.ring, (count.get(w.ring) ?? 0) + 1)
   }
-  return out.sort((a, b) => a.k - b.k)
+  return out.sort((a, b) => a.ring - b.ring || a.k - b.k)
+}
+
+/** The readout's box: one centred line at (x, y), padded like a name. */
+export const readoutBox = (x: number, y: number, text: string): Box => {
+  const width = widthOf(text) + 2 * PAD
+  return { x: x - width / 2, y: y - LINE / 2, width, height: LINE }
 }
 
 /** Where the readout sits: on the axis, a name's line and two gaps beyond ring r. */
