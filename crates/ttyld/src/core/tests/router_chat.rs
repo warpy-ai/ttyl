@@ -27,6 +27,7 @@ fn an_answer_is_a_reply_and_up_to_three_tasks() {
             dropped: 1,
             consults: Vec::new(),
             bounds: None,
+            refs: Vec::new(),
         }
     );
     // Prose around the object is fine; no object at all is the reply.
@@ -1287,4 +1288,117 @@ async fn a_stop_after_the_answer_came_does_nothing() {
         .find(|t| t.id == talk.id)
         .unwrap();
     assert_eq!(again.ok, Some(true));
+}
+
+// Reply chips (I5): what a Captain reply points at.
+
+#[test]
+fn a_reply_names_up_to_three_attachments_once_each() {
+    let a = parse(
+        r#"{"reply": "x", "refs": [{"file": "crash.log", "line": 214}, "shot.png", {"file": "crash.log"}, {"file": "a", "line": 0}, {"file": ""}, "b", "c"]}"#,
+    );
+    assert_eq!(
+        a.refs,
+        [
+            ("crash.log".to_owned(), Some(214)),
+            ("shot.png".to_owned(), None),
+            ("a".to_owned(), None),
+        ]
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_reply_points_at_the_mate_that_took_its_task_and_the_file_it_names() {
+    use ttyl_api::api::{RouterRef, StreamEvent};
+    let f = routed_fixture();
+    team_on(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("crash.log");
+    std::fs::write(&log, "boot\nsocket reopened\n").unwrap();
+    let shot = dir.path().join("wake.png");
+    std::fs::write(&shot, [0u8; 8]).unwrap();
+    let mut rx = f.core.event_sender().subscribe();
+    answering(
+        &f,
+        &serde_json::json!({
+            "reply": "The log shows the socket reopening before the keychain unlocks. I gave it to pm.",
+            "tasks": [{ "task": "Find why the socket reopens before the keychain unlocks" }],
+            // One it was sent, one it wasn't: only the first is a chip.
+            "refs": [{ "file": "crash.log", "line": 214 }, { "file": "secrets.txt" }]
+        })
+        .to_string(),
+    );
+    let chat = f
+        .core
+        .router_say_with(
+            1,
+            "Why does the app crash on wake?",
+            &attach(&[&shot, &log]),
+            &[],
+        )
+        .await
+        .unwrap();
+    let (owner, reply) = (&chat.messages[0], &chat.messages[1]);
+    let file = RouterRef::File {
+        name: "crash.log".into(),
+        path: log.display().to_string(),
+        message: owner.id.clone(),
+        index: 1,
+        line: Some(214),
+    };
+    // No pm is open yet: the task waits, and the reply names only the file.
+    assert_eq!(reply.refs, std::slice::from_ref(&file));
+    assert!(chat.messages[2..].iter().all(|m| m.refs.is_empty()));
+    // The chip opens the file the say sent, as a message's attachment does.
+    let (name, path) = f.core.message_attachment(&owner.id, 1).unwrap();
+    assert_eq!((name.as_str(), path), ("crash.log", log.clone()));
+    assert!(f.core.message_attachment(&reply.id, 0).is_err());
+
+    // A pm takes it: the reply goes out again, its mate first.
+    let pm = named(&f.core, "pm", None);
+    f.core.drain_queues();
+    f.core.flush_router_chat();
+    let mate = RouterRef::Mate {
+        id: pm.id.clone(),
+        name: "pm".into(),
+    };
+    let mut again = None;
+    while let Ok(ev) = rx.try_recv() {
+        if let StreamEvent::RouterChat { message, .. } = ev {
+            if message.id == reply.id && message.refs.len() == 2 {
+                again = Some(message);
+            }
+        }
+    }
+    assert_eq!(
+        again.expect("the reply went out again").refs,
+        [mate.clone(), file.clone()]
+    );
+    assert_eq!(
+        f.core.router_chat(1).unwrap().messages[1].refs,
+        [mate.clone(), file.clone()]
+    );
+
+    // The run moving on to another mate keeps the chip on the one it went to.
+    let other = named(&f.core, "eng", None);
+    let run = reply.tasks[0].run.clone();
+    {
+        let inner = f.core.lock();
+        inner
+            .db
+            .execute(
+                "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                                          lease_until, claimed_at, renewed_at, from_id,
+                                          from_label, task, handed_at)
+                 VALUES ('c_next', 1, ?1, 'build', 'eng', ?2, 'claimed', 1, ?3, ?3, ?3, ?4,
+                         'pm', 'build it', ?3)",
+                params![run, other.id, now_ms() + 1_000, pm.id],
+            )
+            .unwrap();
+    }
+    assert_eq!(
+        f.core.router_chat(1).unwrap().messages[1].refs,
+        [mate, file]
+    );
 }

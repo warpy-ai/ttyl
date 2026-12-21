@@ -5256,6 +5256,33 @@ pub struct RouterChatMessage {
     /// A `steer` line's change, or the one an `ask` for Auto asks to allow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steer: Option<RouterSteer>,
+    /// What a Captain reply points at, drawn as chips under it (I5): the
+    /// mates that took the work it handed out, then the files and artifacts
+    /// of the say it answers that it names.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refs: Vec<RouterRef>,
+}
+
+/// One chip under a Captain reply.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RouterRef {
+    /// The mate that took a task the reply queued: the first to claim it.
+    Mate { id: String, name: String },
+    /// A file the owner attached to the say the reply answers: `message` is
+    /// that say's line and `index` its place in the line's `attachments`,
+    /// as `GET /v1/messages/{message}/attachments/{index}` serves it.
+    File {
+        name: String,
+        path: String,
+        message: String,
+        index: u32,
+        /// The line the reply is about, when the Captain named one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<u32>,
+    },
+    /// An artifact the owner attached to that say.
+    Artifact { id: String, title: String },
 }
 
 /// What a `steer` line changed, in raw values as [`MateView`] has them.
