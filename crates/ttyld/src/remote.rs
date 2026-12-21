@@ -11,10 +11,11 @@
 //!    pairing QR code (only `POST /v1/pair` goes without one).
 //! 4. The route is on its device kind's allowlist. A phone's: reading
 //!    mates and messages, answering asks, sending and stopping, undoing or
-//!    moving where a message went, and which agents and models a new mate
-//!    can start on. A host's (another ttyld, the hub, docs/HOSTS.md) is
-//!    wider: starting and closing mates, workspaces, terminals and
-//!    previews, and `/v1/host`. Setup, secrets, tokens and pairing stay on
+//!    moving where a message went, talking to a project's Captain, and
+//!    which agents and models a new mate can start on. A host's (another
+//!    ttyld, the hub, docs/HOSTS.md) is wider: starting and closing mates,
+//!    workspaces, terminals, previews of any attached image, and
+//!    `/v1/host`. Setup, secrets, tokens and pairing stay on
 //!    the Mac for both.
 
 use std::collections::HashMap;
@@ -292,6 +293,15 @@ pub fn allowed(method: &Method, path: &str) -> bool {
             | ("POST", ["v1", "sessions", _, "pickup"])
             | ("POST", ["v1", "mates", _, "clear"])
             | ("POST", ["v1", "mates", _, "sessions", _, "resume"])
+            // A project's Captain: its chat, saying something to it (as
+            // `POST /v1/messages` takes, attachments and artifacts too),
+            // and answering an ask it relayed. Editing the crew's bounds
+            // or undoing a steer stays on the Mac.
+            | ("GET" | "POST", ["v1", "workspaces", _, "router", "chat"])
+            | ("POST", ["v1", "workspaces", _, "router", "asks", _])
+            // A photo sent to the Captain, for its tile. A phone gets only
+            // what is in ttyld's uploads (`Core::preview_upload`).
+            | ("POST", ["v1", "previews"])
     )
 }
 
@@ -334,8 +344,6 @@ pub fn allowed_host(method: &Method, path: &str) -> bool {
             | ("POST", ["v1", "workspaces", "place"])
             | ("GET", ["v1", "workspaces", _])
             | ("GET", ["v1", "workspaces", _, "routes" | "memory" | "team" | "browser"])
-            // Previews of attached images.
-            | ("POST", ["v1", "previews"])
     )
 }
 

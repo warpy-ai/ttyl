@@ -252,7 +252,6 @@ fn allowlist() {
     assert!(!allowed(&Method::POST, "/v1/artifacts/a1/changes"));
     assert!(!allowed(&Method::DELETE, "/v1/artifacts/a1"));
     assert!(!allowed(&Method::GET, "/v1/artifacts/a1/v/3"));
-    assert!(!allowed(&Method::POST, "/v1/previews"));
     assert!(!allowed(&Method::DELETE, "/v1/mates/m1"));
     assert!(!allowed(&Method::POST, "/v1/mates"));
     assert!(!allowed(&Method::GET, "/v1/integrations/x/headers"));
@@ -315,6 +314,154 @@ fn a_phone_reaches_a_pages_grants_state_and_message() {
         (Method::POST, "/v1/artifacts/a1/v/1/message"),
     ] {
         assert!(!allowed(&m, path), "{m} {path}");
+    }
+}
+
+/// The Captain on the phone: its chat, saying something, answering an ask
+/// and a sent photo's tile. Steering edits stay on the Mac.
+#[test]
+fn a_phone_talks_to_the_captain_but_never_edits_its_bounds() {
+    for (m, path) in [
+        (Method::GET, "/v1/workspaces/2/router/chat"),
+        (Method::POST, "/v1/workspaces/2/router/chat"),
+        (Method::POST, "/v1/workspaces/2/router/asks/ask_1"),
+        (Method::POST, "/v1/previews"),
+    ] {
+        assert!(allowed(&m, path), "{m} {path}");
+    }
+    for (m, path) in [
+        (Method::DELETE, "/v1/workspaces/2/router/chat"),
+        (Method::GET, "/v1/workspaces/2/router/asks/ask_1"),
+        (Method::PUT, "/v1/workspaces/2/crew/bounds"),
+        (Method::POST, "/v1/workspaces/2/crew/bounds/undo"),
+        (Method::POST, "/v1/workspaces/2/router/steer/s1/undo"),
+        (Method::POST, "/v1/workspaces/2/router/bounds/b1"),
+        (Method::POST, "/v1/workspaces/2/router/map/p1"),
+        (Method::GET, "/v1/workspaces/2/team"),
+    ] {
+        assert!(!allowed(&m, path), "{m} {path}");
+    }
+}
+
+/// Every route the iPhone app calls, read from its Swift, is one a phone
+/// may call. A route added to the app but not to `allowed` fails here, not
+/// on the owner's phone as "That's only available on the Mac."
+#[test]
+fn every_route_the_iphone_calls_is_allowed() {
+    let ios = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ios");
+    let mut files = vec![];
+    let mut dirs = vec![ios.clone()];
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(&d).unwrap() {
+            let p = e.unwrap().path();
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            if name.starts_with('.') || name == "Tests" {
+                continue;
+            }
+            if p.is_dir() {
+                dirs.push(p);
+            } else if name.ends_with(".swift") {
+                files.push(p);
+            }
+        }
+    }
+    let mut calls = vec![];
+    for f in &files {
+        let src = std::fs::read_to_string(f).unwrap();
+        for (i, line) in src.lines().enumerate() {
+            if line.trim_start().starts_with("//") {
+                continue;
+            }
+            let at = format!("{}:{}", f.display(), i + 1);
+            for (q, _) in line.match_indices("\"/v1/") {
+                let path = swift_path(&line[q + 1..]);
+                for m in swift_methods(&line[..q], &path, &at) {
+                    calls.push((m, path.clone(), at.clone()));
+                }
+            }
+        }
+    }
+    // The parser found the client, not nothing.
+    assert!(
+        calls.len() > 40,
+        "only {} calls in {}",
+        calls.len(),
+        ios.display()
+    );
+    for (m, path, at) in calls {
+        // Pairing goes before the token and the allowlist.
+        if (m.as_str(), path.as_str()) == ("POST", "/v1/pair") {
+            continue;
+        }
+        let method = Method::from_bytes(m.as_bytes()).unwrap();
+        assert!(
+            allowed(&method, &path),
+            "{at}: the iPhone calls {m} {path}, which `allowed` refuses"
+        );
+    }
+}
+
+/// A Swift string literal's text from just past its opening quote, with
+/// each `\(...)` filled with a sample.
+fn swift_path(lit: &str) -> String {
+    let mut out = String::new();
+    let mut chars = lit.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => return out,
+            '\\' if chars.clone().next() == Some('(') => {
+                chars.next();
+                let (mut depth, mut expr) = (1, String::new());
+                for c in chars.by_ref() {
+                    depth += match c {
+                        '(' => 1,
+                        ')' => -1,
+                        _ => 0,
+                    };
+                    if depth == 0 {
+                        break;
+                    }
+                    expr.push(c);
+                }
+                // A page's grant is a word the route names; any other
+                // value is an id or a number.
+                out.push_str(if expr == "grant.rawValue" {
+                    "state"
+                } else {
+                    "x1"
+                });
+            }
+            c => out.push(c),
+        }
+    }
+    panic!("unterminated Swift string: {lit}")
+}
+
+/// The HTTP methods of the `Client` call a path literal sits in, from the
+/// text before it on its line.
+fn swift_methods(before: &str, path: &str, at: &str) -> Vec<String> {
+    let call = ["get(", "post(", "raw(", "url("]
+        .into_iter()
+        .filter_map(|c| before.rfind(c).map(|i| (i, c)))
+        .max();
+    match call {
+        Some((_, "get(")) => vec!["GET".into()],
+        Some((_, "post(")) => vec!["POST".into()],
+        // The pairing probe, and the stream's WebSocket.
+        Some((_, "url(")) if path == "/v1/pair" => vec!["POST".into()],
+        Some((_, "url(")) => vec!["GET".into()],
+        Some((i, _)) => {
+            let ms: Vec<String> = before[i..]
+                .split('"')
+                .skip(1)
+                .step_by(2)
+                .filter(|w| !w.is_empty() && w.bytes().all(|b| b.is_ascii_uppercase()))
+                .map(str::to_owned)
+                .collect();
+            assert!(!ms.is_empty(), "{at}: no method for {path}");
+            ms
+        }
+        None => panic!("{at}: {path} isn't in a call this test knows; teach `swift_methods`"),
     }
 }
 
@@ -469,6 +616,64 @@ async fn a_paired_phone_gets_through_to_routes_sessions_and_runs() {
 }
 
 #[tokio::test]
+async fn a_paired_phone_gets_through_to_the_captain() {
+    let (r, _, _dir) = setup();
+    let app = Router::new()
+        .route(
+            "/v1/workspaces/{n}/router/chat",
+            get(|| async { "chat" }).post(|| async { "said" }),
+        )
+        .route(
+            "/v1/workspaces/{n}/router/asks/{id}",
+            axum::routing::post(|| async { "answered" }),
+        )
+        .route(
+            "/v1/workspaces/{n}/crew/bounds",
+            axum::routing::put(|| async { "bounded" }),
+        )
+        .route("/v1/previews", axum::routing::post(|| async { "preview" }));
+    let svc = r.router(app);
+    let code = r
+        .start_pairing(DeviceKind::Phone)
+        .unwrap()
+        .pairing
+        .unwrap()
+        .code;
+    let (_, body) = pair_as(&svc, &code, None).await;
+    let token: PairResponse = serde_json::from_str(&body).unwrap();
+    let t = Some(token.token.as_str());
+    for (m, path, said) in [
+        ("GET", "/v1/workspaces/2/router/chat", "chat"),
+        ("POST", "/v1/workspaces/2/router/chat", "said"),
+        ("POST", "/v1/workspaces/2/router/asks/ask_1", "answered"),
+        ("POST", "/v1/previews", "preview"),
+    ] {
+        let (s, body) = call(&svc, "100.64.0.2", m, path, t, None).await;
+        assert_eq!((s, body.as_str()), (StatusCode::OK, said), "{m} {path}");
+    }
+    let (s, _) = call(
+        &svc,
+        "100.64.0.2",
+        "PUT",
+        "/v1/workspaces/2/crew/bounds",
+        t,
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = call(
+        &svc,
+        "100.64.0.2",
+        "POST",
+        "/v1/workspaces/2/router/chat",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn a_paired_phone_gets_through_to_a_pages_routes() {
     let (r, _, _dir) = setup();
     let app = Router::new()
@@ -483,8 +688,7 @@ async fn a_paired_phone_gets_through_to_a_pages_routes() {
         .route(
             "/v1/artifacts/{id}/message",
             axum::routing::post(|| async { "sent" }),
-        )
-        .route("/v1/previews", axum::routing::post(|| async { "preview" }));
+        );
     let svc = r.router(app);
     let code = r
         .start_pairing(DeviceKind::Phone)
@@ -513,8 +717,6 @@ async fn a_paired_phone_gets_through_to_a_pages_routes() {
         let (s, body) = call(&svc, "100.64.0.2", m, path, t, None).await;
         assert_eq!((s, body.as_str()), (StatusCode::OK, said), "{m} {path}");
     }
-    let (s, _) = call(&svc, "100.64.0.2", "POST", "/v1/previews", t, None).await;
-    assert_eq!(s, StatusCode::FORBIDDEN);
     // Without a token, none of them.
     let (s, _) = call(
         &svc,
@@ -871,7 +1073,7 @@ fn host_allowlist() {
     assert!(!allowed_for(
         DeviceKind::Phone,
         &Method::POST,
-        "/v1/previews"
+        "/v1/terms/t1/input"
     ));
 }
 
