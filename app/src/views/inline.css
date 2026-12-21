@@ -178,4 +178,7 @@
 }
 .inline-chip.captain-artifact:has(.inline-chip-x) .inline-chip-open { padding-right: 28px; }
 .captain-artifact .inline-chip-name { max-width: 100%; }
-.router-text a { color: inherit; text-decoration: underline; overflow-wrap: anywhere; }
+.captain-url { max-width: 100%; padding-inline: 8px; }
+.captain-url:focus .inline-chip-name { white-space: normal; overflow-wrap: anywhere; }
+.router-text a, .router-text button.ref-link { color: inherit; text-decoration: underline; overflow-wrap: anywhere; }
+.router-text button.ref-link { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }

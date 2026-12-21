@@ -862,6 +862,7 @@ const ptBR: Record<string, string> = {
   'Med': 'Médio',
   'a mate': 'um parça',
   'Goes with your next message': 'Vai junto com sua próxima mensagem',
+  'Links in your message': 'Links na sua mensagem',
   'On {name}:': 'Sobre {name}:',
   'Remove this note': 'Remover esta nota',
   "The mate you message reads {name}'s box first": 'O parça que receber a mensagem lê a janela do {name} primeiro',

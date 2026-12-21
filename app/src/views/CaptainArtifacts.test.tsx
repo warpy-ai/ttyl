@@ -73,20 +73,20 @@ describe("the Captain's line takes artifact references", () => {
     await settle()
     // The other workspace's artifact is not offered; the two of one title differ by maker and version.
     expect(rows().filter((r) => r!.includes('Launch plan'))).toEqual([
-      'Launch plan#1 · production.md · v3',
-      'Launch plan#2 · alternate.md · v1',
+      'Launch plan#1 eng · production.md · v3',
+      'Launch plan#2 pm · alternate.md · v1',
     ])
     // The URL's own `#ready` did not open the menu earlier: only the trailing ` #` did.
     await key('ArrowDown')
     expect(document.querySelector('.captain-reference-menu .row.active')!.textContent).toContain('alternate.md')
     await key('Enter')
-    expect(chips()).toEqual(['Launch planalternate.md · v1'])
+    expect(chips()).toEqual(['Launch plan#2 pm · alternate.md · v1'])
     expect(field().value).toBe(`Check this against ${URL} `)
     expect(document.querySelector('.captain-reference-menu')).toBeNull()
 
     await key('Enter')
     await settle()
-    expect(says).toEqual([{ text: `Check this against ${URL}`, paths: [], artifacts: [{ id: 'a_second', title: 'Launch plan', name: 'alternate.md', version: 1 }] }])
+    expect(says).toEqual([{ text: `Check this against ${URL}`, paths: [], artifacts: [{ id: 'a_second', title: 'Launch plan', name: 'alternate.md', version: 1, publisher: '#2 pm' }] }])
     expect(chips()).toEqual([])
     expect(field().value).toBe('')
   })
@@ -95,7 +95,7 @@ describe("the Captain's line takes artifact references", () => {
     await type('see #')
     const row = [...document.querySelectorAll<HTMLElement>('.captain-reference-menu .row')].find((r) => r.textContent!.includes('production.md'))!
     await act(async () => void row.click())
-    expect(chips()).toEqual(['Launch planproduction.md · v3'])
+    expect(chips()).toEqual(['Launch plan#1 eng · production.md · v3'])
     expect(row.title).toContain('/v1/artifacts/a_first/v/3/raw')
     await act(async () => void document.querySelector<HTMLElement>('.inline-chip-x')!.click())
     expect(chips()).toEqual([])
@@ -110,15 +110,15 @@ describe("the Captain's line takes artifact references", () => {
     await type(`${URL} #`)
     await key('Enter')
     await settle()
-    expect(chips()).toEqual(['Launch planproduction.md · v3'])
+    expect(chips()).toEqual(['Launch plan#1 eng · production.md · v3'])
     await type(`${URL} `)
     await key('Enter')
     await settle()
     expect(says.length).toBe(1)
-    expect(says[0]!.artifacts).toEqual([{ id: 'a_first', title: 'Launch plan', name: 'production.md', version: 3 }])
+    expect(says[0]!.artifacts).toEqual([{ id: 'a_first', title: 'Launch plan', name: 'production.md', version: 3, publisher: '#1 eng' }])
     expect(says[0]!.text).toBe(URL)
     // Back in the line after the failure, retried as it was.
-    expect(chips()).toEqual(['Launch planproduction.md · v3'])
+    expect(chips()).toEqual(['Launch plan#1 eng · production.md · v3'])
     expect(field().value).toBe(`${URL} `)
   })
 
