@@ -1,12 +1,13 @@
 // Crew steering's geometry and rules (docs/CREW-STEERING.md): a small fan
-// over the knob, three hairline rings, permission inside, effort, then the
-// rim, which first offers the providers and, once one is carried through,
-// that provider's models. Angles are degrees from straight up, negative to
-// the left. Everything here is pure, so the wheel, its tests, the design
-// frames and the Captain's clamps read the same numbers.
+// over the knob, four hairline rings, inside out: permission, provider, that
+// provider's models, effort. Names show only as you steer: the ring in play
+// names its candidate and two neighbours, a set ring its choice. Angles are
+// degrees from straight up, negative to the left. Everything here is pure,
+// so the wheel, its tests, the design frames and the Captain's clamps read
+// the same numbers.
 //
 // The instrument language (the swing, mark and label sizes, the plated
-// selection, the backdrop band, the two-tier rim) is adapted from an
+// selection, the backdrop band, names near the candidate) is adapted from an
 // MIT-licensed text-steering prototype, Copyright (c) 2026 Sun.
 
 import { agentOf, offeredAgents, runningLabel, say, type AgentView, type ModelView } from './agents.ts'
@@ -15,10 +16,10 @@ import type { PermissionMode } from './types.ts'
 
 /** Half the fan: each ring spans ±SWING from straight up. */
 export const SWING = 60
-/** Permission, effort, the rim. */
-export const RADII = [64, 108, 150] as const
+/** Permission, provider, model, effort. */
+export const RADII = [52, 88, 124, 160] as const
 /** Where each ring's band ends, halfway to the next ring. */
-export const BANDS = [86, 129] as const
+export const BANDS = [70, 106, 142] as const
 /** The closed knob and the open wheel's hub: 14 px. The future knob: 12 px. */
 export const HUB = 7
 export const FUTURE = 6
@@ -34,22 +35,26 @@ export const PAD = 3
 export const DOT = 3
 /** Names closer than this to straight up sit centred above their point. */
 export const CENTERED = 10
-/** Option names are 10 px JetBrains Mono, whose advance is 0.6 em. */
+/** Option names are 10 px JetBrains Mono, whose advance is 0.6 em; a set ring's word is 9 px, SET_GAP outside its ring. */
 export const TEXT = 10
 export const MONO = 0.6
-/** At most this many names on a ring at once; the rest show as you steer onto them. */
-export const MAX_LABELS = 10
+export const SET_TEXT = 9
+export const SET_GAP = 8
+/** The ring in play names its candidate and this many either side; the rest show as you steer onto them. */
+export const NEIGHBOURS = 1
 /** The backdrop band behind the active ring: from this far inside it to BACKDROP_REACH outside, 8° past the swing each side, so it clears the composer row the knob sits in. */
 export const BACKDROP_INSIDE = 28
 export const BACKDROP_REACH = 64
 export const BACKDROP_SWING = SWING + 8
-/** A release further than this past the rim, or below the knob, leaves. */
+/** A release further than this past the outer ring, or below the knob, leaves. */
 export const HIT_REACH = 48
-/** What the fan needs above the knob: the rim, its names and the readout. */
-export const ROOM = RADII[2] + LABEL_GAP + LINE + LABEL_GAP + LINE
+/** The outermost ring. */
+export const RIM = RADII[3]
+/** What the fan needs above the knob: the outer ring, its names and the readout. */
+export const ROOM = RIM + LABEL_GAP + LINE + LABEL_GAP + LINE
 
-export type Ring = 0 | 1 | 2
-export const RINGS: readonly Ring[] = [0, 1, 2]
+export type Ring = 0 | 1 | 2 | 3
+export const RINGS: readonly Ring[] = [0, 1, 2, 3]
 
 const rad = (deg: number) => (deg * Math.PI) / 180
 
@@ -69,9 +74,8 @@ export function polar(dx: number, dy: number): { r: number; deg: number } {
 
 /** The ring a distance falls in; `scale` shrinks the wheel in a short window. */
 export function ringAt(r: number, scale = 1): Ring {
-  if (r < BANDS[0] * scale) return 0
-  if (r < BANDS[1] * scale) return 1
-  return 2
+  const i = BANDS.findIndex((b) => r < b * scale)
+  return (i < 0 ? BANDS.length : i) as Ring
 }
 
 /** The sector an angle picks on a ring of `n`, clamped to the swing. */
@@ -81,12 +85,12 @@ export function sectorAt(deg: number, n: number): number {
   return Math.min(n - 1, Math.max(0, k))
 }
 
-/** Where a point lands: its ring, its sector there, and whether it is past the rim; null below the knob or too far out. */
-export function hit(dx: number, dy: number, counts: readonly number[], scale = 1): { ring: Ring; sector: number; through: boolean } | null {
+/** Where a point lands: its ring and its sector there; null below the knob or too far out. */
+export function hit(dx: number, dy: number, counts: readonly number[], scale = 1): { ring: Ring; sector: number } | null {
   const { r, deg } = polar(dx, dy)
-  if (dy > 0 || r > (RADII[2] + HIT_REACH) * scale) return null
+  if (dy > 0 || r > (RIM + HIT_REACH) * scale) return null
   const ring = ringAt(r, scale)
-  return { ring, sector: sectorAt(deg, counts[ring] ?? 0), through: r >= RADII[2] * scale }
+  return { ring, sector: sectorAt(deg, counts[ring] ?? 0) }
 }
 
 /** The radii's scale for a window with `room` px above the knob, no smaller than 0.75. */
@@ -135,7 +139,7 @@ export interface Anchor {
 
 /** How a name at angle θ is anchored: centred above near the top, else leaning away from the middle. */
 export function anchor(deg: number): Anchor {
-  if (Math.abs(deg) < CENTERED) return { anchor: 'middle', baseline: 'bottom' }
+  if (Math.abs(deg) <= CENTERED) return { anchor: 'middle', baseline: 'bottom' }
   return { anchor: deg > 0 ? 'start' : 'end', baseline: 'middle' }
 }
 
@@ -149,7 +153,7 @@ export interface Box {
   height: number
 }
 
-/** A name's width at TEXT px. */
+/** A name's width at `size` px. */
 export const widthOf = (text: string, size = TEXT) => text.length * size * MONO
 
 /**
@@ -157,8 +161,8 @@ export const widthOf = (text: string, size = TEXT) => text.length * size * MONO
  * `line` true, the name's own box instead: as wide, one LINE tall, which is
  * what names are kept apart by.
  */
-export function plateOf(x: number, y: number, text: string, at: Anchor, line = false): Box {
-  const width = widthOf(text) + 2 * PAD
+export function plateOf(x: number, y: number, text: string, at: Anchor, line = false, size = TEXT): Box {
+  const width = widthOf(text, size) + 2 * PAD
   const height = line ? LINE : LINE + PAD
   const left = at.anchor === 'middle' ? x - width / 2 : at.anchor === 'end' ? x - width + PAD : x - PAD
   const top = at.baseline === 'bottom' ? y - height + PAD / 2 : y - height / 2
@@ -175,52 +179,59 @@ export interface Placed {
   box: Box
 }
 
-/** The names one ring shows on its own: `placeNames` for a single ring. */
-export const labelsOf = (names: readonly string[], selected: number, cx: number, cy: number, r: number): Placed[] => placeNames([{ ring: 0, names, r, selected }], 0, cx, cy)
-
-/** A ring's names as the collision pass takes them; `only` limits it to some of them (a range's ends). */
+/** A ring's names as the collision pass takes them; `only` limits it to some of them; `set` draws them as a set ring's word. */
 export interface RingNames {
   ring: Ring
   names: readonly string[]
   r: number
   selected: number
   only?: readonly number[]
+  set?: boolean
 }
 export interface PlacedName extends Placed {
   ring: Ring
+  set: boolean
 }
+
+/** The ring in play's names: its candidate and NEIGHBOURS either side. */
+export const nearOf = (n: number, k: number) => Array.from({ length: 2 * NEIGHBOURS + 1 }, (_, i) => k - NEIGHBOURS + i).filter((j) => j >= 0 && j < n)
 
 /**
  * Every name the wheel draws, all rings in one pass, so names never touch
- * across rings either. The active ring places first, its candidate before
- * everything; then each other ring by its distance from the active one,
- * each outward from its own selected. A name gives way where its line would
- * touch a name already placed, a blocked box (the readout), or the window's
- * edge. At most MAX_LABELS on a ring. Only the candidate never gives way.
+ * across rings either. Chosen names place first: the ring in play's
+ * candidate, then each set ring's word, nearest the ring in play first;
+ * then the neighbours, each leaning away from the candidate. A name gives
+ * way where its line would touch a name already placed, a blocked box (the
+ * readout), or the window’s edge; a neighbour first tries a line or two further
+ * out. Only the candidate never gives way.
  */
 export function placeNames(rings: readonly RingNames[], active: Ring, cx: number, cy: number, blocked: readonly Box[] = [], bounds?: { w: number; h: number }): PlacedName[] {
   const want = rings.flatMap((g) => {
     const n = g.names.length
-    return g.names.flatMap((name, k): (PlacedName & { rank: number; far: number })[] => {
+    return g.names.flatMap((name, k): (PlacedName & { rank: number; far: number; tries: { x: number; y: number; box: Box }[] })[] => {
       if (g.only && !g.only.includes(k)) return []
       const a = mid(n, k)
-      const at = anchor(a)
-      const p = point(cx, cy, a, g.r + LABEL_GAP)
-      return [{ ring: g.ring, k, x: p.x, y: p.y, at, box: plateOf(p.x, p.y, name, at, true), rank: g.ring === active ? 0 : 1 + Math.abs(g.ring - active), far: Math.abs(k - Math.max(0, g.selected)) }]
+      const set = !!g.set
+      // On the ring in play, the names either side lean away from the candidate, so they sit clear of its plate.
+      const at: Anchor = g.ring === active && !set && k !== g.selected ? { anchor: k < g.selected ? 'end' : 'start', baseline: 'middle' } : anchor(a)
+      const far = Math.abs(k - Math.max(0, g.selected))
+      // A neighbour that would touch steps out a line, or two.
+      const gaps = set ? [SET_GAP] : far ? [LABEL_GAP, LABEL_GAP + LINE, LABEL_GAP + 2 * LINE] : [LABEL_GAP]
+      const tries = gaps.map((gap) => {
+        const p = point(cx, cy, a, g.r + gap)
+        return { x: p.x, y: p.y, box: plateOf(p.x, p.y, name, at, true, set ? SET_TEXT : TEXT) }
+      })
+      return [{ ring: g.ring, set, k, ...tries[0]!, tries, at, rank: g.ring === active ? 0 : 1 + Math.abs(g.ring - active), far }]
     })
   })
-  want.sort((a, b) => a.rank - b.rank || a.far - b.far || a.ring - b.ring || a.k - b.k)
+  want.sort((a, b) => Number(a.far > 0) - Number(b.far > 0) || a.rank - b.rank || a.far - b.far || a.ring - b.ring || a.k - b.k)
   const inside = (b: Box) => !bounds || (b.x >= 0 && b.y >= 0 && b.x + b.width <= bounds.w && b.y + b.height <= bounds.h)
   const out: PlacedName[] = []
-  const count = new Map<Ring, number>()
-  for (const { rank, far, ...w } of want) {
-    const candidate = rank === 0 && far === 0
-    if (!candidate) {
-      if ((count.get(w.ring) ?? 0) >= MAX_LABELS) continue
-      if (!inside(w.box) || blocked.some((b) => overlaps(b, w.box)) || out.some((o) => overlaps(o.box, w.box))) continue
-    }
-    out.push(w)
-    count.set(w.ring, (count.get(w.ring) ?? 0) + 1)
+  const clear = (b: Box) => inside(b) && !blocked.some((o) => overlaps(o, b)) && !out.some((o) => overlaps(o.box, b))
+  for (const { rank, far, tries, ...w } of want) {
+    // Only the candidate never gives way.
+    const spot = rank === 0 && far === 0 ? tries[0] : tries.find((t) => clear(t.box))
+    if (spot) out.push({ ...w, ...spot })
   }
   return out.sort((a, b) => a.ring - b.ring || a.k - b.k)
 }
@@ -253,7 +264,7 @@ export const GLYPH = {
 
 // ---- the options, least to most ----
 
-/** Ring 1, by what a mate may do. Not the order of MODES. */
+/** The permission ring, the innermost, by what a mate may do. Not the order of MODES. */
 export const PERMISSIONS: readonly { id: PermissionMode; short: string }[] = [
   { id: 'plan', short: t('plan only') },
   { id: 'ask', short: t('ask first') },
@@ -261,7 +272,7 @@ export const PERMISSIONS: readonly { id: PermissionMode; short: string }[] = [
   { id: 'auto', short: t('auto') },
 ]
 
-/** Ring 2; `null` is the model's own. */
+/** The effort ring, the outermost; `null` is the model's own. */
 export const EFFORT_RING: readonly { id: string | null; short: string }[] = [
   { id: null, short: t('auto') },
   { id: 'low', short: t('low') },
@@ -274,13 +285,13 @@ export const EFFORT_RING: readonly { id: string | null; short: string }[] = [
 export type Family = 'claude' | 'codex' | 'acp'
 export const familyOf = (agent: string): Family => (agent === 'claude' ? 'claude' : agent === 'codex' ? 'codex' : 'acp')
 
-/** One model on the rim's model tier. */
+/** One sector of the model ring. */
 export interface RimModel {
   /** As a mate's `model` names it; `null` is Claude on the profile's model. */
   id: string | null
   agent: string
   family: Family
-  /** The name on the rim, distinct inside its provider: `opus 5.5`, `gpt-5.5 mini`, `2.5 pro`. */
+  /** The name on the model ring, distinct inside its provider: `opus 5.5`, `gpt-5.5 mini`, `2.5 pro`. */
   short: string
   /** The picker's name: `Opus 5.5`. */
   label: string
@@ -289,10 +300,10 @@ export interface RimModel {
   intelligence?: number
 }
 
-/** One sector of the rim's provider tier, with the models its model tier offers. */
+/** One sector of the provider ring, with the models the model ring offers once it is chosen. */
 export interface Provider {
   agent: string
-  /** The name on the rim: `claude`, `codex`, `gemini`, `grok`. */
+  /** The name on the provider ring: `claude`, `codex`, `gemini`, `copilot`. */
   name: string
   /** The agent's own label: `Gemini CLI`. */
   label: string
@@ -300,9 +311,6 @@ export interface Provider {
   installed: boolean
   models: RimModel[]
 }
-
-/** Which tier the rim is on: dashed with the providers, or solid with one provider's models. */
-export type Tier = 'providers' | 'models'
 
 const PREFIXES = ['claude', 'codex', 'gemini']
 
@@ -332,9 +340,9 @@ function idName(id: string | null, a: AgentView): string {
 }
 
 /**
- * The rim's name for each of a provider's models: its label, or its id where
+ * The model ring's name for each of a provider's models: its label, or its id where
  * the label has no version the id has; where two still read the same, the
- * id; then a number. Never two equal names on one tier.
+ * id; then a number. Never two equal names on one provider.
  */
 export function namesOf(models: readonly { id: string | null; label: string }[], a: AgentView): string[] {
   const first = models.map((m) => {
@@ -347,11 +355,11 @@ export function namesOf(models: readonly { id: string | null; label: string }[],
   return byId.map((n, i) => (byId.indexOf(n) !== i ? `${n} ${byId.slice(0, i).filter((x) => x === n).length + 1}` : n))
 }
 
-/** A provider's name on the rim: the agent's id before any dash, `grok-build` as `grok`. */
+/** A provider's name on the provider ring: the agent's id before any dash, `grok-build` as `grok`. */
 const providerName = (a: AgentView) => a.id.split('-')[0]!
 
 /**
- * The rim: the providers this Mac offers (Claude always, and the mate's own
+ * The provider ring: the providers this Mac offers (Claude always, and the mate's own
  * when it isn't installed), each with its models, its default first, then
  * least to most capable. Claude, Codex, then each ACP agent.
  */
@@ -377,10 +385,10 @@ export function tiersOf(agents: readonly AgentView[], current: string | null): P
   )
 }
 
-/** Every model the rim offers, provider by provider. */
+/** Every model the wheel offers, provider by provider. */
 export const rimOf = (agents: readonly AgentView[], current: string | null): RimModel[] => tiersOf(agents, current).flatMap((p) => p.models)
 
-/** Where a model sits on the rim: its provider and its sector there, or the first provider's default. */
+/** Where a model sits: its provider's sector and its own on the model ring, or its provider's default. */
 export function placeOf(tiers: readonly Provider[], model: string | null): { p: number; m: number } {
   for (const [p, prov] of tiers.entries()) {
     const m = prov.models.findIndex((x) => x.id === model)
@@ -390,8 +398,8 @@ export function placeOf(tiers: readonly Provider[], model: string | null): { p: 
   return { p, m: 0 }
 }
 
-/** Which of a tier's sectors match what was typed. Empty matches all. */
-export function tierMatches(names: readonly string[][], typed: string): boolean[] {
+/** Which of a ring's sectors match what was typed. Empty matches all. */
+export function ringMatches(names: readonly string[][], typed: string): boolean[] {
   const q = typed.trim().toLowerCase()
   return names.map((words) => !q || words.some((s) => s.toLowerCase().includes(q)))
 }
@@ -516,7 +524,7 @@ export function providersOf(models: readonly string[], agents: readonly AgentVie
   const rest = shown.filter((a) => !named.includes(a))
   const on = (a: AgentView) => models.includes(a.id) || a.models.some((m) => m.id !== null && models.includes(m.id)) || (a.id === 'claude' && models.some((m) => agentOf(m).id === 'claude'))
   return [
-    // The rim's own name for each provider (tiersOf), so the bar, the card and the wheel read alike.
+    // The provider ring's own name for each provider (tiersOf), so the bar, the card and the wheel read alike.
     ...named.map((a) => ({ name: a.id.split('-')[0]!, allowed: on(a) })),
     ...(rest.length ? [{ name: 'acp', allowed: rest.some(on) }] : []),
   ]
@@ -536,11 +544,11 @@ export const MODES_ORDER = MODE_RANK
 
 // ---- crew mode: the bounds on the wheel (S6) ----
 
-/** The rim's sectors the bounds allow. */
+/** Which of every provider's models the bounds allow. */
 export const rimAllowed = (rim: readonly RimModel[], models: readonly string[]) => rim.map((m) => allowedModel(m.id, models))
 
 /**
- * The bounds' `models` from the rim's allowed sectors: an agent with all of
+ * The bounds' `models` from the allowed models: an agent with all of
  * its sectors allowed goes by its id alone, so its models the Mac gets later
  * are allowed too; otherwise each allowed model by name.
  */

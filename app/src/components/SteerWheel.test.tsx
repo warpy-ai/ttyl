@@ -7,7 +7,7 @@ import { DEMO_AGENTS } from '../lib/demo-agents.ts'
 import { pressOf } from '../lib/keys.ts'
 import { S3_BOUNDS } from '../lib/demo-bounds.ts'
 import { setSoundOn, steerSounds, type SteerSound } from '../lib/sound.ts'
-import { LINE, MAX_LABELS, PERMISSIONS, RADII, labelsOf, mid, overlaps, plateOf, readoutBox, tiersOf, type Box, type Bounds, type Settings } from '../lib/steer.ts'
+import { EFFORT_RING, PERMISSIONS, RADII, SET_TEXT, mid, overlaps, plateOf, readoutBox, tiersOf, type Box, type Bounds, type Settings } from '../lib/steer.ts'
 import { isolate } from '../lib/testing.ts'
 import { SteerWheel, type WheelProps } from './SteerWheel.tsx'
 
@@ -63,149 +63,111 @@ const readout = () => document.querySelector('.steer-readout')!.textContent
 const active = () => document.querySelector('.steer-ring.active')
 const shown = () => [...document.querySelectorAll('.steer-ring.active .steer-name')].map((n) => n.textContent)
 
+/** The names drawn on ring `i`, the set ring's word among them. */
+const namesOn = (i: number) => [...document.querySelectorAll(`.steer-ring[data-ring="${i}"] .steer-name`)].map((n) => n.textContent)
+const plated = () => document.querySelector('.steer-name.plated')?.textContent
+
 describe('the wheel for one mate', () => {
   const eng: Settings = { mode: 'accept_edits', effort: 'high', model: 'codex/gpt-5.5' }
+  const codex = tiersOf(DEMO_AGENTS, eng.model).find((x) => x.agent === 'codex')!.models
+  const gemini = tiersOf(DEMO_AGENTS, eng.model).find((x) => x.agent === 'gemini')!.models
 
-  test('opens as a dialog on ring 1 with the mate’s current settings as the candidates', async () => {
+  test('opens as a dialog on the permission ring, the mate’s settings as the candidates, the readout in ring order', async () => {
     const w = await open(eng)
     expect(w.dialog.getAttribute('role')).toBe('dialog')
     expect(w.dialog.getAttribute('aria-label')).toBe('Steer eng')
-    expect([checked('permission'), checked('effort'), checked('provider'), checked('model')]).toEqual(['Accept edits', 'High', 'Codex', 'GPT-5.5'])
+    expect([checked('permission'), checked('provider'), checked('model'), checked('effort')]).toEqual(['Accept edits', 'Codex', 'GPT-5.5', 'High'])
     expect(active()?.getAttribute('data-ring')).toBe('0')
-    expect(readout()).toBe('permission accept edits')
+    expect(readout()).toBe('accept edits › codex › gpt-5.5 › high')
+    expect(document.querySelector('.steer-readout [data-tone=live]')?.textContent).toBe('accept edits')
   })
 
-  test('↵ with no change and esc send nothing', async () => {
-    let w = await open(eng)
-    await w.press('Enter')
-    await wait(200)
-    expect([w.sent, w.closed()]).toEqual([[], 1])
-    await act(async () => root!.unmount())
-    w = await open(eng)
-    await w.press('Esc')
-    await wait(200)
-    expect([w.sent, w.closed()]).toEqual([[], 1])
+  test('names show only as you steer: the candidate and a faint neighbour each side; rings not reached name nothing', async () => {
+    const w = await open(eng)
+    expect(shown()).toEqual(['ask first', 'accept edits', 'auto'])
+    expect(plated()).toBe('accept edits')
+    expect(document.querySelectorAll('.steer-ring.active .steer-name.faint').length).toBe(2)
+    expect([1, 2, 3].map(namesOn)).toEqual([[], [], []])
+    // Every option still reaches a screen reader.
+    expect(group('provider')!.querySelectorAll('[role=radio]').length).toBe(6)
+    await w.press('↑')
+    expect(namesOn(0)).toEqual(['accept edits'])
+    expect(document.querySelector('[data-ring="0"] .steer-name')!.classList.contains('steer-set-word')).toBe(true)
+    expect(shown()).toEqual(['claude', 'codex', 'gemini'])
+    await w.press('←')
+    // At the end of the ring, one neighbour.
+    expect(shown()).toEqual(['claude', 'codex'])
   })
 
-  test('the rim offers providers, dashed; ↑ opens one, solid, and ↵ sets all three', async () => {
+  test('↑ walks permission, provider, model, effort; ↵ sets all four', async () => {
     const w = await open(eng)
     await w.press('←')
     await w.press('↑')
     expect(document.querySelector('.steer-ring.set')?.getAttribute('data-ring')).toBe('0')
-    await w.press('→')
     await w.press('↑')
-    expect(active()?.getAttribute('data-tier')).toBe('providers')
-    expect(active()?.querySelector('.steer-arc')!.classList.contains('dashed')).toBe(true)
-    expect(shown()).toEqual(['claude', 'codex', 'gemini', 'opencode', 'cursor', 'copilot'])
-    expect(readout()).toBe('ask first · xhigh › provider codex')
-    await w.press('↑')
-    expect(active()?.getAttribute('data-tier')).toBe('models')
-    expect(active()?.querySelector('.steer-arc')!.classList.contains('dashed')).toBe(false)
-    expect(readout()).toBe('ask first · xhigh › codex › gpt-5.5')
     await w.press('←')
+    await w.press('↑')
+    await w.press('→')
+    expect(readout()).toBe(`ask first › codex › ${codex[3]!.short} › xhigh`)
+    expect([0, 1, 2].map(namesOn)).toEqual([['ask first'], ['codex'], [codex[3]!.short]])
     await w.press('Enter')
     await wait(200)
     expect(w.sent).toEqual([{ mode: 'ask', effort: 'xhigh', model: 'codex/gpt-5.5-codex-mini' }])
   })
 
-  test('esc on a provider’s models goes back to the providers; esc again leaves', async () => {
+  test('a new provider brings its last-picked model, or its current one', async () => {
     const w = await open(eng)
     await w.press('↑')
-    await w.press('↑')
-    await w.press('Enter')
-    expect(active()?.getAttribute('data-tier')).toBe('models')
-    await w.press('Esc')
-    expect(active()?.getAttribute('data-tier')).toBe('providers')
-    expect(w.closed()).toBe(0)
-    await w.press('Esc')
-    await wait(200)
-    expect([w.sent, w.closed()]).toEqual([[], 1])
-  })
-
-  test('← past the first model goes back to the providers; ↵ there opens the next one', async () => {
-    const w = await open(eng)
-    await w.press('↑')
-    await w.press('↑')
-    await w.press('↑')
-    // gpt-5.5 is the fifth of five: four ← reach the default, the fifth goes back.
-    for (let i = 0; i < 5; i++) await w.press('←')
-    expect(active()?.getAttribute('data-tier')).toBe('providers')
     await w.press('→')
-    expect(readout()).toContain('provider gemini')
-    await w.press('Enter')
-    expect(readout()).toContain('gemini ›')
-    expect(checked('model')).toBe(DEMO_AGENTS.find((a) => a.id === 'gemini')!.models[0]!.label)
+    expect(checked('model')).toBe(gemini[0]!.label)
+    await w.press('↑')
+    await w.press('→')
+    await w.press('↓')
+    await w.press('←')
+    expect(checked('model')).toBe('GPT-5.5')
+    await w.press('→')
+    expect(checked('model')).toBe(gemini[1]!.label)
   })
 
-  test('typing on the rim filters the tier it shows', async () => {
+  test('typing on the provider ring filters it', async () => {
     const w = await open(eng)
-    await w.press('↑')
     await w.press('↑')
     for (const c of 'gem') await w.typeKey(c)
-    const lit = [...document.querySelectorAll('.steer-ring.active .steer-name')].filter((n) => !n.classList.contains('faint')).map((n) => n.textContent)
-    expect(lit).toEqual(['gemini'])
     expect(checked('provider')).toBe('Gemini CLI')
+    expect(document.querySelectorAll('.steer-ring.active .steer-name[data-off]').length).toBe(2)
   })
 
-  test('effort is skipped for an agent it does not reach', async () => {
+  test('effort waits, skipped, where the provider takes none', async () => {
     const w = await open({ mode: 'ask', effort: null, model: 'gemini/gemini-2.5-pro' })
-    await w.press('↑')
+    for (let i = 0; i < 3; i++) await w.press('↑')
     expect(active()?.getAttribute('data-ring')).toBe('2')
-    expect(document.querySelector('[data-ring="1"]')!.classList.contains('pending')).toBe(true)
+    expect(document.querySelector('[data-ring="3"]')!.classList.contains('pending')).toBe(true)
+    expect(group('effort')!.getAttribute('aria-disabled')).toBe('true')
+    expect(readout()).toBe('ask first › gemini › 2.5 pro')
     await w.press('↓')
-    expect(active()?.getAttribute('data-ring')).toBe('0')
+    expect(active()?.getAttribute('data-ring')).toBe('1')
   })
 
-  test('a drag carried through the rim opens the provider, and lets go on a model', async () => {
+  test('a drag out through the rings sets each and lets go on effort', async () => {
     const w = await open(eng)
-    // Down on ring 1's accept edits, out past the rim on codex (the second of six), back onto gpt-5.5 mini (the fourth of five).
-    await drag([at(15, 70), at(-30, RADII[2] + 20), at(24, RADII[2] - 10)])
+    // accept edits (third of four), codex (second of six), gpt-5.5 mini (fourth of five), xhigh (fifth of six).
+    await drag([at(15, RADII[0]), at(-30, RADII[1]), at(24, RADII[2]), at(30, RADII[3])])
     await wait(200)
-    expect(w.sent).toEqual([{ mode: 'accept_edits', effort: 'high', model: 'codex/gpt-5.5-codex-mini' }])
+    expect(w.sent).toEqual([{ mode: 'accept_edits', effort: 'xhigh', model: 'codex/gpt-5.5-codex-mini' }])
+  })
+
+  test('past the model ring, a waiting effort ring is the model ring still', async () => {
+    const w = await open({ mode: 'ask', effort: null, model: 'gemini/gemini-2.5-pro' })
+    await drag([at(-15, RADII[0]), at(-10, RADII[1]), at(-50, RADII[3])])
+    await wait(200)
+    expect(w.sent).toEqual([{ mode: 'ask', effort: null, model: gemini[0]!.id }])
   })
 
   test('a drag let go outside the wheel leaves without a change', async () => {
     const w = await open(eng)
-    await drag([at(15, 70), at(-30, RADII[2] + 20), at(0, RADII[2] + 120)])
+    await drag([at(15, RADII[0]), at(-30, RADII[1]), at(0, RADII[3] + 120)])
     await wait(200)
     expect([w.sent, w.closed()]).toEqual([[], 1])
-  })
-})
-
-describe('a real Mac’s list: 33 models across six providers', () => {
-  const tiers = tiersOf(DEMO_AGENTS, 'claude/opus-5-5')
-
-  test('the demo is real-sized', () => {
-    expect(tiers.length).toBeGreaterThanOrEqual(6)
-    expect(tiers.reduce((n, x) => n + x.models.length, 0)).toBeGreaterThanOrEqual(30)
-  })
-
-  test('on every provider and every candidate, the rim shows at most ten distinct names whose boxes never touch', () => {
-    for (const x of tiers) {
-      const names = x.models.map((m) => m.short)
-      expect(new Set(names).size).toBe(names.length)
-      for (let k = 0; k < names.length; k++) {
-        const placed = labelsOf(names, k, 700, 800, RADII[2])
-        expect(placed.length).toBeLessThanOrEqual(MAX_LABELS)
-        expect(placed.some((l) => l.k === k)).toBe(true)
-        const boxes = placed.map((l) => plateOf(l.x, l.y, names[l.k]!, l.at, true))
-        for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(overlaps(boxes[i]!, boxes[j]!)).toBe(false)
-        expect(boxes.every((b) => b.height === LINE)).toBe(true)
-      }
-    }
-  })
-
-  test('the wheel draws Claude’s nine models with no repeated name', async () => {
-    const w = await open({ mode: 'ask', effort: 'high', model: 'claude/opus-5-5' })
-    await w.press('↑')
-    await w.press('↑')
-    await w.press('↑')
-    expect(readout()).toContain('claude ›')
-    const names = shown()
-    expect(names.length).toBeLessThanOrEqual(MAX_LABELS)
-    expect(new Set(names).size).toBe(names.length)
-    expect(names).toContain('opus 5.5')
-    expect(names).toContain('opus 4.7')
   })
 })
 
@@ -214,11 +176,22 @@ const drawnBoxes = (): { text: string; box: Box }[] =>
   [...document.querySelectorAll<SVGTextElement>('.steer-name')].map((n) => {
     const text = n.textContent ?? ''
     const at = { anchor: n.getAttribute('text-anchor') as 'start' | 'middle' | 'end', baseline: n.getAttribute('dominant-baseline') === 'text-after-edge' ? ('bottom' as const) : ('middle' as const) }
-    return { text, box: plateOf(Number(n.getAttribute('x')), Number(n.getAttribute('y')), text, at, true) }
+    return { text, box: plateOf(Number(n.getAttribute('x')), Number(n.getAttribute('y')), text, at, true, n.classList.contains('steer-set-word') ? SET_TEXT : undefined) }
   })
 
-/** No two names touch, across every ring, and the readout stays one line inside the window with a margin. */
-function expectClear(where: string, w: number) {
+/**
+ * The names-as-you-steer rule at one moment: at most three names on the ring
+ * in play, its candidate plated; one word on each set ring (`set`, mate mode)
+ * or none (crew mode); none on the rest; no two touching; the readout one
+ * line inside the window with a margin.
+ */
+function expectRule(where: string, w: number, set: readonly number[] | null) {
+  const ring = Number((active() ?? document.querySelector('.steer-ring.focused'))!.getAttribute('data-ring'))
+  for (const i of [0, 1, 2, 3]) {
+    const n = namesOn(i).length
+    if (i === ring) expect([where, i, n >= 1 && n <= 3]).toEqual([where, i, true])
+    else expect([where, i, n]).toEqual([where, i, set?.includes(i) ? 1 : 0])
+  }
   const boxes = drawnBoxes()
   for (let i = 0; i < boxes.length; i++)
     for (let j = i + 1; j < boxes.length; j++) expect(overlaps(boxes[i]!.box, boxes[j]!.box) ? `${where}: ${boxes[i]!.text} touches ${boxes[j]!.text}` : '').toBe('')
@@ -227,7 +200,8 @@ function expectClear(where: string, w: number) {
   expect([where, box.x >= 16 && box.x + box.width <= w - 16]).toEqual([where, true])
 }
 
-describe('a real-sized list at the window’s edges: names never touch, the readout stays in', () => {
+describe('a real Mac’s list (33 models, six providers) at the window’s edges: names only as you steer', () => {
+  const tiers = tiersOf(DEMO_AGENTS, 'opus')
   const windows = [
     { w: 1440, h: 900 },
     { w: 1024, h: 700 },
@@ -235,95 +209,104 @@ describe('a real-sized list at the window’s edges: names never touch, the read
   const setView = (w: number, h: number) => (window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } }).happyDOM.setViewport({ width: w, height: h })
   afterAll(() => setView(1440, 900))
 
+  test('the demo is real-sized, every provider’s names distinct', () => {
+    expect(tiers.length).toBeGreaterThanOrEqual(6)
+    expect(tiers.reduce((n, x) => n + x.models.length, 0)).toBeGreaterThanOrEqual(30)
+    for (const x of tiers) expect(new Set(x.models.map((m) => m.short)).size).toBe(x.models.length)
+  })
+
   for (const { w, h } of windows)
     for (const side of ['left', 'right'] as const) {
       const knob = { x: side === 'left' ? 40 : w - 40, y: h - 40 }
 
-      test(`crew mode, ${w}×${h}, knob at the ${side}`, async () => {
+      test(`a mate’s wheel, ${w}×${h}, knob at the ${side}: every candidate on every ring`, async () => {
         setView(w, h)
-        // Open bounds up to max: the ranges' end names sit where rings 1 and 2 crowd each other.
-        const wheel = await open({ mode: 'ask', effort: null, model: null }, { fixed: { mode: true, effort: true }, crew: { bounds: { ...S3_BOUNDS, models: [], effort_max: 'max' }, start: 'crew', onSet: () => {} } }, knob)
-        expectClear('ranges', w)
-        for (const k of ['→', '→', 'Shift+←']) await wheel.press(k)
-        expectClear('ranges moved', w)
+        const wheel = await open({ mode: 'accept_edits', effort: 'xhigh', model: 'opus' }, {}, knob)
+        /** Walks ring `i` from its first option to its last, checking each candidate is plated and the rule holds. */
+        const walk = async (i: number, names: readonly string[], set: number[]) => {
+          for (let k = 0; k < names.length; k++) await wheel.press('←')
+          for (let k = 0; k < names.length; k++) {
+            expect([i, k, plated()]).toEqual([i, k, names[k]])
+            expectRule(`ring ${i}, ${names[k]}`, w, set)
+            if (k < names.length - 1) await wheel.press('→')
+          }
+        }
+        await walk(0, PERMISSIONS.map((x) => x.short), [])
         await wheel.press('↑')
-        await wheel.press('→')
-        await wheel.press('→')
-        expectClear('effort', w)
+        await walk(1, tiers.map((x) => x.name), [0])
+        // Back to Claude, the longest list.
+        for (let k = 0; k < tiers.length; k++) await wheel.press('←')
         await wheel.press('↑')
-        expectClear('providers', w)
-        await wheel.press('→')
-        await wheel.press('Space')
-        expectClear('a provider dropped', w)
-        await wheel.press('←')
+        await walk(2, tiers[0]!.models.map((m) => m.short), [0, 1])
         await wheel.press('↑')
-        expectClear('claude’s models', w)
-        await wheel.press('Space')
-        expectClear('a model dropped', w)
+        await walk(3, EFFORT_RING.map((x) => x.short), [0, 1, 2])
+        // Down again: a set ring outside the one in play keeps its word.
+        await wheel.press('↓')
+        await wheel.press('↓')
+        expectRule('back on the provider ring', w, [0, 2])
       })
 
-      test(`a mate’s wheel, ${w}×${h}, knob at the ${side}`, async () => {
+      test(`crew mode, ${w}×${h}, knob at the ${side}: every ring in play`, async () => {
         setView(w, h)
-        const wheel = await open({ mode: 'accept_edits', effort: 'xhigh', model: 'claude/opus-5-5' }, {}, knob)
-        expectClear('permission', w)
+        const wheel = await open({ mode: 'ask', effort: null, model: null }, { fixed: { mode: true, effort: true }, crew: { bounds: { ...S3_BOUNDS, models: [], effort_max: 'max' }, start: 'crew', onSet: () => {} } }, knob)
+        expectRule('permission', w, null)
+        for (const k of ['←', '→', '→']) (await wheel.press(k), expectRule(`permission ${k}`, w, null))
         await wheel.press('↑')
-        expectClear('effort', w)
+        for (let k = 0; k < tiers.length; k++) (await wheel.press('→'), expectRule(`provider ${k}`, w, null))
+        await wheel.press('Space')
+        expectRule('a provider dropped', w, null)
+        for (let k = 0; k < tiers.length; k++) await wheel.press('←')
         await wheel.press('↑')
-        expectClear('providers', w)
+        for (let k = 0; k < tiers[0]!.models.length; k++) (await wheel.press('→'), expectRule(`model ${k}`, w, null))
+        await wheel.press('Space')
+        expectRule('a model dropped', w, null)
         await wheel.press('↑')
-        expectClear('claude’s models', w)
-        for (let i = 0; i < 9; i++) (await wheel.press('→'), expectClear(`model ${i}`, w))
+        for (const k of ['←', '←', 'Shift+→', 'Shift+→']) (await wheel.press(k), expectRule(`effort ${k}`, w, null))
       })
     }
-
-  test('the crew readout sums the set up: every model, a few providers and a count, one provider’s share', async () => {
-    const wheel = await open({ mode: 'ask', effort: null, model: null }, { fixed: { mode: true, effort: true }, crew: { bounds: { ...S3_BOUNDS, models: [] }, start: 'crew', onSet: () => {} } })
-    expect(readout()).toBe('crew up to accept edits · low–xhigh all models')
-    await wheel.press('↑')
-    await wheel.press('↑')
-    await wheel.press('Space')
-    expect(readout()).toBe('crew up to accept edits · low–xhigh codex gemini +3')
-    await wheel.press('→')
-    await wheel.press('↑')
-    await wheel.press('Space')
-    expect(readout()).toBe(`crew up to accept edits · low–xhigh codex: 4 of 5`)
-  })
 })
 
 describe('the Captain’s wheel', () => {
   const captain: Settings = { mode: 'ask', effort: null, model: null }
 
-  test('this chat steers the model alone: permission and effort are drawn, disabled and skipped', async () => {
-    const set: Bounds[] = []
-    const w = await open(captain, { fixed: { mode: true, effort: true }, crew: { bounds: S3_BOUNDS, start: 'chat', onSet: (b) => void set.push(b) } })
-    expect(active()?.getAttribute('data-ring')).toBe('2')
-    expect(['0', '1'].map((r) => document.querySelector(`[data-ring="${r}"]`)!.classList.contains('pending'))).toEqual([true, true])
+  test('this chat steers the provider and model alone: permission and effort are drawn, disabled and skipped', async () => {
+    const w = await open(captain, { fixed: { mode: true, effort: true }, crew: { bounds: S3_BOUNDS, start: 'chat', onSet: () => {} } })
+    expect(active()?.getAttribute('data-ring')).toBe('1')
+    expect(['0', '3'].map((r) => document.querySelector(`[data-ring="${r}"]`)!.classList.contains('pending'))).toEqual([true, true])
     expect([group('permission'), group('effort')].map((g) => g!.getAttribute('aria-disabled'))).toEqual(['true', 'true'])
     await w.press('↓')
+    expect(active()?.getAttribute('data-ring')).toBe('1')
+    await w.press('↑')
+    await w.press('↑')
     expect(active()?.getAttribute('data-ring')).toBe('2')
+    expect(readout()).toBe('claude › default')
     expect(document.querySelector('.steer-switch .on')?.textContent).toBe('this chat')
   })
 
-  test('tab flips to the crew; the ranges and the provider set make the bounds ↵ posts', async () => {
+  test('tab flips to the crew: the same four rings make the bounds ↵ posts', async () => {
     const set: Bounds[] = []
     const w = await open(captain, { fixed: { mode: true, effort: true }, crew: { bounds: S3_BOUNDS, start: 'chat', onSet: (b) => void set.push(b) } })
     await w.press('Tab')
     expect(document.querySelector('.steer-switch .on')?.textContent).toBe('the crew')
     expect(document.querySelector('.steer-ring.focused')?.getAttribute('data-ring')).toBe('0')
     expect(w.dialog.getAttribute('aria-label')).toBe('Crew bounds')
-    expect(readout()).toBe('crew up to accept edits · low–xhigh claude codex +1')
+    expect(readout()).toBe('crew up to accept edits › claude codex +1 › low–xhigh')
     expect(document.querySelectorAll('.steer-handle').length).toBe(4)
+    // A range in play names its two ends.
+    expect(namesOn(0)).toEqual(['plan only', 'accept edits'])
     await w.press('←')
     expect(readout()).toContain('up to ask first')
     await w.press('↑')
-    await w.press('Shift+→')
-    await w.press('→')
-    expect(readout()).toContain('medium–max')
-    await w.press('↑')
-    // Space on the provider tier drops the whole provider: the rim starts on Claude.
+    // Space on the provider ring drops the whole provider: it starts on Claude.
     await w.press('Space')
     expect(readout()).toContain('codex gemini')
     expect(readout()).not.toContain('claude')
+    await w.press('↑')
+    await w.press('↑')
+    expect(namesOn(3)).toEqual(['low', 'xhigh'])
+    await w.press('Shift+→')
+    await w.press('→')
+    expect(readout()).toContain('medium–max')
     await w.press('Enter')
     await wait(200)
     expect(w.sent).toEqual([])
@@ -332,20 +315,18 @@ describe('the Captain’s wheel', () => {
     expect(set[0]!.models.some((m) => m === 'claude' || m.startsWith('claude'))).toBe(false)
   })
 
-  test('↑ opens a provider’s models in crew mode: space drops one model, esc goes back', async () => {
+  test('the model ring is the candidate provider’s: space drops a model, shift+space the whole provider', async () => {
     const set: Bounds[] = []
     const w = await open(captain, { fixed: { mode: true, effort: true }, crew: { bounds: { ...S3_BOUNDS, models: [] }, start: 'crew', onSet: (b) => void set.push(b) } })
     await w.press('↑')
-    await w.press('↑')
     await w.press('→')
     await w.press('↑')
-    expect(document.querySelector('.steer-ring.focused')?.getAttribute('data-tier')).toBe('models')
     expect(readout()).toContain('codex: 5 of 5')
     await w.press('Space')
     expect(readout()).toContain('codex: 4 of 5')
-    await w.press('Esc')
-    expect(document.querySelector('.steer-ring.focused')?.getAttribute('data-tier')).toBe('providers')
-    expect(w.closed()).toBe(0)
+    await w.press('Shift+Space')
+    expect(readout()).toContain('codex: 5 of 5')
+    await w.press('Space')
     await w.press('Enter')
     await wait(200)
     const codex = DEMO_AGENTS.find((a) => a.id === 'codex')!.models
@@ -356,7 +337,6 @@ describe('the Captain’s wheel', () => {
   test('the set is never empty: the last allowed provider stays', async () => {
     const set: Bounds[] = []
     const w = await open(captain, { fixed: { mode: true, effort: true }, crew: { bounds: { ...S3_BOUNDS, models: ['gemini'] }, start: 'crew', onSet: (b) => void set.push(b) } })
-    await w.press('↑')
     await w.press('↑')
     for (let i = 0; i < 6; i++) (await w.press('Space'), await w.press('→'))
     await w.press('Enter')
@@ -404,18 +384,18 @@ describe('the wheel’s sounds', () => {
     expect(crossed()).toEqual([PERMISSIONS.findIndex((x) => x.id === 'ask')] as never)
   })
 
-  test('the rim: a provider crossed, into its models and back each sound; esc then leaves', async () => {
+  test('every ring: each ring change rings, each option crossed crosses, a new provider once; esc leaves', async () => {
     const w = await open(eng)
     await w.press('↑')
+    await w.press('←')
     await w.press('↑')
     await w.press('→')
     await w.press('↑')
     await w.press('→')
     await w.press('Esc')
-    await w.press('Esc')
-    expect(heard).toEqual(['ring', 'ring', 'cross', 'ring', 'cross', 'ring', 'remove'])
-    // gemini is the third provider; its second model is the one crossed to.
-    expect(crossed()).toEqual([2, 1] as never)
+    expect(heard).toEqual(['ring', 'cross', 'ring', 'cross', 'ring', 'cross', 'remove'])
+    // Claude, the first provider; its second model; xhigh, the fifth effort.
+    expect(crossed()).toEqual([0, 1, 4] as never)
   })
 
   test('esc leaves with the remove sound', async () => {
@@ -427,12 +407,10 @@ describe('the wheel’s sounds', () => {
   test('the pointer landing on an option that can’t be chosen blips once', async () => {
     const w = await open(eng)
     await w.press('↑')
-    await w.press('↑')
     for (const c of 'gem') await w.typeKey(c)
     heard = []
-    const names = [...document.querySelectorAll('.steer-ring.active .steer-name')]
-    const k = names.findIndex((n) => n.classList.contains('faint'))
-    const q = at(mid(names.length, k), RADII[2] - 8)
+    // codex, a faint neighbour of gemini that the typing ruled out.
+    const q = at(mid(6, 1), RADII[1] - 8)
     await act(async () => void document.querySelector('.steer-layer')!.dispatchEvent(pointer('pointerdown', q)))
     await act(async () => void window.dispatchEvent(pointer('pointermove', q)))
     await act(async () => void window.dispatchEvent(pointer('pointermove', q)))
@@ -443,21 +421,21 @@ describe('the wheel’s sounds', () => {
     const w = await open({ mode: 'ask', effort: null, model: null }, { fixed: { mode: true, effort: true }, crew: { bounds: S3_BOUNDS, start: 'crew', onSet: () => {} } })
     await w.press('←')
     await w.press('↑')
-    await w.press('↑')
     await w.press('Space')
     await w.press('Enter')
-    expect(heard).toEqual(['ruler', 'ring', 'ring', 'toggle', 'pin'])
+    expect(heard).toEqual(['ruler', 'ring', 'toggle', 'pin'])
   })
 
-  test('crew mode: into a provider’s models and back is a ring, a model crossed a cross', async () => {
+  test('crew mode on every ring: ring, cross, toggle, ruler', async () => {
     const w = await open({ mode: 'ask', effort: null, model: null }, { fixed: { mode: true, effort: true }, crew: { bounds: S3_BOUNDS, start: 'crew', onSet: () => {} } })
     await w.press('↑')
-    await w.press('↑')
-    heard = []
+    await w.press('→')
     await w.press('↑')
     await w.press('→')
     await w.press('Space')
+    await w.press('↑')
+    await w.press('→')
     await w.press('Esc')
-    expect(heard).toEqual(['ring', 'cross', 'toggle', 'ring'])
+    expect(heard).toEqual(['ring', 'cross', 'ring', 'cross', 'toggle', 'ring', 'ruler', 'remove'])
   })
 })

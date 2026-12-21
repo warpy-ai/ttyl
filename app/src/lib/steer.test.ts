@@ -12,11 +12,11 @@ import {
   EFFORT_RING,
   effortCells,
   hit,
-  labelsOf,
-  MAX_LABELS,
   mid,
   modeCells,
+  nearOf,
   overlaps,
+  placeNames,
   patchOf,
   PERMISSIONS,
   placeOf,
@@ -31,7 +31,7 @@ import {
   standing,
   step,
   SWING,
-  tierMatches,
+  ringMatches,
   tiersOf,
   type Bounds,
 } from './steer.ts'
@@ -50,17 +50,17 @@ describe('the fan', () => {
     expect(mid(6, 3)).toBe(10)
   })
 
-  test('the wheel is small: three rings inside 150 px, the readout about 200 px above the knob, not 340', () => {
-    expect([...RADII]).toEqual([64, 108, 150])
-    expect(ROOM).toBeLessThanOrEqual(202)
+  test('the wheel is small: four rings inside 160 px, the readout about 200 px above the knob', () => {
+    expect([...RADII]).toEqual([52, 88, 124, 160])
+    expect(ROOM).toBeLessThanOrEqual(215)
     const a = point(252, 818, mid(4, 2), RADII[0])
-    near(a.x, 268.6)
-    near(a.y, 756.2)
+    near(a.x, 265.5)
+    near(a.y, 767.8)
   })
 
   test('each ring owns the band halfway to its neighbours', () => {
-    expect([0, 85.9, 86, 128.9, 129, 300].map((r) => ringAt(r))).toEqual([0, 0, 1, 1, 2, 2])
-    expect(ringAt(70, 0.75)).toBe(1)
+    expect([0, 69.9, 70, 105.9, 106, 141.9, 142, 300].map((r) => ringAt(r))).toEqual([0, 0, 1, 1, 2, 2, 3, 3])
+    expect(ringAt(60, 0.75)).toBe(1)
   })
 
   test('an angle picks its sector, and angles past the swing clamp to the end', () => {
@@ -72,12 +72,12 @@ describe('the fan', () => {
     expect(sectorAt(170, 10)).toBe(9)
   })
 
-  test('a hit is the ring, the sector and whether it is past the rim; none below the knob or far out', () => {
-    const counts = [4, 6, 6]
-    expect(hit(0, -70, counts)).toEqual({ ring: 0, sector: 2, through: false })
-    expect(hit(-90, -60, counts)).toEqual({ ring: 1, sector: 0, through: false })
-    expect(hit(20, -138, counts)).toEqual({ ring: 2, sector: 3, through: false })
-    expect(hit(20, -162, counts)).toEqual({ ring: 2, sector: 3, through: true })
+  test('a hit is the ring and the sector; none below the knob or far out', () => {
+    const counts = [4, 6, 5, 6]
+    expect(hit(0, -52, counts)).toEqual({ ring: 0, sector: 2 })
+    expect(hit(-70, -50, counts)).toEqual({ ring: 1, sector: 0 })
+    expect(hit(20, -122, counts)).toEqual({ ring: 2, sector: 2 })
+    expect(hit(20, -170, counts)).toEqual({ ring: 3, sector: 3 })
     expect(hit(0, 20, counts)).toBeNull()
     expect(hit(0, -210, counts)).toBeNull()
   })
@@ -88,30 +88,49 @@ describe('the fan', () => {
     expect(scaleFor(60)).toBe(0.75)
   })
 
-  test('names near the top sit centred above; the rest lean away from the middle', () => {
+  test('names within 10° of the top sit centred above; the rest lean away from the middle', () => {
     expect(anchor(7.5)).toEqual({ anchor: 'middle', baseline: 'bottom' })
-    expect(anchor(10)).toEqual({ anchor: 'start', baseline: 'middle' })
+    expect(anchor(10)).toEqual({ anchor: 'middle', baseline: 'bottom' })
+    expect(anchor(10.1)).toEqual({ anchor: 'start', baseline: 'middle' })
     expect(anchor(-30)).toEqual({ anchor: 'end', baseline: 'middle' })
   })
 
-  test('permission and effort show every name; no two plates touch', () => {
-    for (const [i, names] of [PERMISSIONS.map((x) => x.short), EFFORT_RING.map((x) => x.short)].entries()) {
-      const shown = labelsOf(names, 0, 0, 0, RADII[i]!)
-      expect(shown).toHaveLength(names.length)
-      for (const a of shown) for (const b of shown) if (a !== b) expect(overlaps(a.box, b.box)).toBe(false)
-    }
+  test('the ring in play names its candidate and one neighbour each side', () => {
+    expect(nearOf(6, 0)).toEqual([0, 1])
+    expect(nearOf(6, 3)).toEqual([2, 3, 4])
+    expect(nearOf(6, 5)).toEqual([4, 5])
+    expect(nearOf(1, 0)).toEqual([0])
   })
 
-  test('a crowded ring drops the names that would collide, never the selected one', () => {
+  test('on every ring, every candidate shows with both neighbours, leaning away, none touching', () => {
+    const rings = [PERMISSIONS.map((x) => x.short), tiersOf(DEMO_AGENTS, 'opus').map((x) => x.name), tiersOf(DEMO_AGENTS, 'opus')[0]!.models.map((m) => m.short), EFFORT_RING.map((x) => x.short)]
+    for (const [i, names] of rings.entries())
+      for (let k = 0; k < names.length; k++) {
+        const shown = placeNames([{ ring: i as 0, names, r: RADII[i]!, selected: k, only: nearOf(names.length, k) }], i as 0, 700, 800)
+        expect([i, k, shown.map((l) => l.k)]).toEqual([i, k, nearOf(names.length, k)])
+        for (const l of shown) if (l.k !== k) expect(l.at.anchor).toBe(l.k < k ? 'end' : 'start')
+        for (const a of shown) for (const b of shown) if (a !== b) expect(overlaps(a.box, b.box)).toBe(false)
+      }
+  })
+
+  test('a name that would touch gives way, never the candidate; a set ring’s word places before neighbours', () => {
     const names = Array.from({ length: 14 }, (_, i) => `model ${i}`)
-    const shown = labelsOf(names, 6, 0, 0, RADII[2])
-    expect(shown.length).toBeLessThanOrEqual(MAX_LABELS)
-    expect(shown.some((l) => l.k === 6)).toBe(true)
-    for (const a of shown) for (const b of shown) if (a !== b) expect(overlaps(a.box, b.box)).toBe(false)
+    const shown = placeNames([{ ring: 2, names, r: RADII[2], selected: 6, only: nearOf(14, 6) }], 2, 0, 0, [{ x: -200, y: -300, width: 400, height: 300 }])
+    expect(shown.map((l) => l.k)).toEqual([6])
+    const both = placeNames(
+      [
+        { ring: 1, names: ['a', 'b'], r: RADII[1], selected: 0, only: [0], set: true },
+        { ring: 2, names, r: RADII[2], selected: 6, only: nearOf(14, 6) },
+      ],
+      2,
+      0,
+      0,
+    )
+    expect(both.find((l) => l.ring === 1)?.set).toBe(true)
   })
 })
 
-describe('the rim', () => {
+describe('the provider and model rings', () => {
   test('offers the providers this Mac has, Claude, Codex, then each ACP agent', () => {
     const tiers = tiersOf(DEMO_AGENTS, 'codex/gpt-5.5')
     expect(tiers.map((p) => p.name)).toEqual(['claude', 'codex', 'gemini', 'opencode', 'cursor', 'copilot'])
@@ -151,7 +170,7 @@ describe('the rim', () => {
 
   test('typing leaves only the matching sectors lit', () => {
     const tiers = tiersOf(DEMO_AGENTS, 'opus')
-    const lit = tierMatches(tiers.map((p) => [p.name, p.label]), 'gem')
+    const lit = ringMatches(tiers.map((p) => [p.name, p.label]), 'gem')
     expect(tiers.filter((_, i) => lit[i]).map((p) => p.name)).toEqual(['gemini'])
     expect(step(lit, 0, 1)).toBe(lit.indexOf(true))
     expect(step([true, false, false], 0, 1)).toBe(0)

@@ -87,7 +87,6 @@
 
 /* A ring in each of its states: hairlines, dashes 3 3, the candidate 3 px. */
 .steer-arc { fill: none; stroke-width: 1; transition: stroke 90ms linear; }
-.steer-arc.dashed { stroke-dasharray: 3 3; }
 .steer-arc.pending { stroke: var(--ink5); stroke-dasharray: 3 3; }
 .steer-arc.active { stroke: var(--ink); }
 .steer-arc.set, .steer-arc.range { stroke: var(--ink4); }
@@ -100,10 +99,13 @@
 .steer-handle { fill: var(--ground); stroke: var(--ink); stroke-width: 1; }
 .steer-tether { stroke: var(--ink4); stroke-width: 1; stroke-dasharray: 3 3; fill: none; }
 
-/* The wheel's words: 10 px JetBrains Mono on a halo of the ground, the candidate on an ink plate. */
+/* The wheel's words, only as you steer: 10 px JetBrains Mono on a halo of
+   the ground, the candidate on an ink plate, its neighbours faint; a set
+   ring's one word 9 px beside its dot. They jump with the pointer, no easing. */
 .steer-name, .steer-readout { font: 400 10px var(--mono); font-variant-numeric: tabular-nums; stroke: var(--ground); stroke-width: 4px; paint-order: stroke; }
 .steer-name { fill: var(--ink2); transition: fill 90ms linear; }
 .steer-name.faint { fill: var(--ink4); }
+.steer-set-word { font-size: 9px; }
 .steer-name.plated { fill: var(--ground); stroke: none; }
 .steer-plate { fill: var(--ink); }
 .steer-readout { fill: var(--ink); animation: steer-fade 120ms ease-out both; }
@@ -113,7 +115,6 @@
 .steer-link-solid { stroke: var(--ink2); stroke-width: 1; fill: none; }
 .steer-link-dash { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 3 3; fill: none; }
 .steer-future { fill: var(--ground); stroke: var(--ink); stroke-width: 1; }
-.steer-future.dashed { stroke-dasharray: 2 2; }
 .steer-fill { fill: var(--ink); }
 .steer-hub { fill: var(--ground); stroke: var(--ink); stroke-width: 1; }
 .steer-pip { fill: var(--ink); }

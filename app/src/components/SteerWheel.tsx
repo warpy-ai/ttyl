@@ -1,9 +1,8 @@
 // Crew steering (docs/CREW-STEERING.md, canvas page Steering, S1–S6): a
-// mate's permission, effort and model from one control. The knob, a small
-// gauge, sits right of the model chip; pressed, a small fan of three rings
-// opens upward from it, in a layer over the whole window. Angle picks an
-// option, distance a ring. The rim first offers the providers, dashed;
-// carrying the knob through one opens its models on a solid rim.
+// mate's permission, provider, model and effort from one control. The knob,
+// a small gauge, sits right of the model chip; pressed, a small fan of four
+// rings opens upward from it, in a layer over the whole window. Angle picks
+// an option, distance a ring. Names show only as you steer.
 // The geometry is lib/steer.ts; this file draws it and takes input.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -25,28 +24,32 @@ import {
   GLYPH,
   HUB,
   hit,
-  placeNames,
-  readoutBox,
   marks,
   mid,
   modelsOf,
   moveEnd,
   nearerEnd,
+  nearOf,
   OPEN_BOUNDS,
   PERMISSIONS,
+  placeNames,
   placeOf,
   plateOf,
   point,
+  polar,
   providersOf,
   RADII,
   rangesOf,
   readoutAt,
+  readoutBox,
   rimAllowed,
+  RINGS,
+  ringMatches,
   scaleFor,
+  sectorAt,
   step,
   svgBaseline,
   SWING,
-  tierMatches,
   tiersOf,
   wedge,
   widthOf,
@@ -55,7 +58,6 @@ import {
   type Provider,
   type Ring,
   type Settings,
-  type Tier,
 } from '../lib/steer.ts'
 import './steer.css'
 
@@ -208,8 +210,8 @@ export function SteerKnob({ id, fill, captain = false, open, onOpen, label, stat
 
 // ---- the wheel ----
 
-/** The word each ring reads by in the readout. */
-const ringWord = (i: Ring) => [t('permission'), t('effort'), t('provider')][i]!
+/** The word each ring reads by. */
+const ringWord = (i: Ring) => [t('permission'), t('provider'), t('model'), t('effort')][i]!
 
 /** Who the wheel steers. A mate, or (crew mode, the Captain's tab) the crew's bounds. */
 export interface WheelProps {
@@ -239,8 +241,11 @@ export interface CrewProps {
 
 type Phase = 'opening' | 'open' | 'closing'
 
-/** One run of the readout: `dim` for where you are, `live` for what you would get. */
+/** One run of the readout: `dim` for the rest, `live` for the ring in play. */
 type Part = { text: string; tone: 'dim' | 'live' }
+
+/** The readout's runs, in ring order, a `›` between each. */
+const chain = (runs: readonly Part[]): Part[] => runs.flatMap((x, i) => (i ? [{ text: '›', tone: 'dim' as const }, x] : [x]))
 
 /** The readout's least margin from the window's edge. */
 const EDGE = 20
@@ -250,19 +255,17 @@ export function SteerWheel(p: WheelProps) {
   const { at, agents, current } = p
   const tiers = useMemo(() => tiersOf(agents, current.model), [agents, current.model])
   const start = useMemo(() => placeOf(tiers, current.model), [tiers, current.model])
+  // Permission, provider, effort; the model is the provider's pick.
   const [cand, setCand] = useState<[number, number, number]>(() => [
     Math.max(0, PERMISSIONS.findIndex((x) => x.id === current.mode)),
-    Math.max(0, EFFORT_RING.findIndex((x) => x.id === (current.effort ?? null))),
     start.p,
+    Math.max(0, EFFORT_RING.findIndex((x) => x.id === (current.effort ?? null))),
   ])
-  // The model picked on each provider's tier; a provider not yet opened offers its default.
+  // The model picked on each provider: its current one, or its default until one is picked.
   const [picks, setPicks] = useState<number[]>(() => tiers.map((_, i) => (i === start.p ? start.m : 0)))
-  const [tier, setTier] = useState<Tier>('providers')
   const modeOff = !!p.fixed?.mode
-  // The first ring this one can take; crew mode starts on ring 1, whose ranges every agent takes.
-  const firstRing = (): Ring => (!modeOff ? 0 : p.fixed?.effort || !agentView(agentOf(current.model).id)?.effort ? 2 : 1)
-  const [ring, setRing] = useState<Ring>(() => (p.crew?.start === 'crew' ? 0 : firstRing()))
-  const [set, setSet] = useState<[boolean, boolean, boolean]>([false, false, false])
+  const [ring, setRing] = useState<Ring>(() => (p.crew?.start === 'crew' || !modeOff ? 0 : 1))
+  const [set, setSet] = useState<boolean[]>([false, false, false, false])
   const [typed, setTyped] = useState('')
   const [phase, setPhase] = useState<Phase>('opening')
   const [crewMode, setCrewMode] = useState(p.crew?.start === 'crew')
@@ -274,7 +277,6 @@ export function SteerWheel(p: WheelProps) {
   const landed = useRef('')
   const moved = useRef(false)
   const grab = useRef<Ring | null>(null)
-  const [reach, setReach] = useState(0)
   const dialog = useRef<HTMLDivElement>(null)
   const [view, setView] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }))
   useLayoutEffect(() => {
@@ -284,35 +286,37 @@ export function SteerWheel(p: WheelProps) {
   }, [])
 
   const scale = scaleFor(at.y - 8)
-  const R = RADII.map((r) => r * scale) as unknown as [number, number, number]
+  const R = RADII.map((r) => r * scale)
   // The knob doesn't move. Where the window can't hold a side of the fan and its names, its hub slides in just enough.
-  const side = R[2] * Math.sin((SWING * Math.PI) / 180) + 90
+  const side = R[3]! * Math.sin((SWING * Math.PI) / 180) + 90
   const cx = Math.min(Math.max(at.x, side + 8), Math.max(side + 8, view.w - side - 8))
   const cy = at.y
 
-  const provider = tiers[cand[2]]
-  const model = provider?.models[picks[cand[2]] ?? 0]
+  const provider = tiers[cand[1]]
+  const pick = picks[cand[1]] ?? 0
+  const model = provider?.models[pick]
+  // Effort comes last: it waits, drawn but skipped, where it doesn't reach the chosen provider.
   const effortOff = !!p.fixed?.effort || !agentView(provider?.agent ?? agentOf(current.model).id)?.effort
-  const off = (i: number) => (i === 0 ? modeOff : i === 1 ? effortOff : false)
-  // The rim's sectors on the tier it shows, and which are lit by what was typed.
-  const rimNames = tier === 'providers' ? tiers.map((x) => x.name) : (provider?.models.map((m) => m.short) ?? [])
-  const lit = useMemo(
-    () => tierMatches(tier === 'providers' ? tiers.map((x) => [x.name, x.label, x.agent]) : (provider?.models.map((m) => [m.short, m.label, m.id ?? '']) ?? []), typed),
-    [tier, tiers, provider, typed],
-  )
-  const choosable = tier === 'providers' ? tiers.map((x, i) => x.installed && lit[i]!) : (provider?.models.map((m, i) => m.installed && lit[i]!) ?? [])
-  const rimAt = tier === 'providers' ? cand[2] : (picks[cand[2]] ?? 0)
-  const counts = [PERMISSIONS.length, EFFORT_RING.length, rimNames.length]
-  const okOn = (r: Ring): boolean[] => (r === 2 ? choosable : new Array(counts[r]).fill(true))
-  const at3 = (r: Ring) => (r === 2 ? rimAt : cand[r])
+  const off = (i: number) => (i === 0 ? modeOff : i === 3 ? effortOff : false)
+  /** The candidate on ring `r`. */
+  const kOf = (r: Ring) => [cand[0], cand[1], pick, cand[2]][r]!
+  const names = [PERMISSIONS.map((x) => x.short), tiers.map((x) => x.name), provider?.models.map((m) => m.short) ?? [], EFFORT_RING.map((x) => x.short)]
+  const counts = names.map((x) => x.length)
+  // Typing filters the provider or the model ring while it is in play.
+  const wordsOf = (r: Ring) => (r === 1 ? tiers.map((x) => [x.name, x.label, x.agent]) : r === 2 ? (provider?.models.map((m) => [m.short, m.label, m.id ?? '']) ?? []) : names[r]!.map((x) => [x]))
+  const installedOn = (r: Ring) => (r === 1 ? tiers.map((x) => x.installed) : r === 2 ? (provider?.models.map((m) => m.installed) ?? []) : names[r]!.map(() => true))
+  const okOn = (r: Ring, q = typed): boolean[] => {
+    const lit = r === ring ? ringMatches(wordsOf(r), q) : names[r]!.map(() => true)
+    return installedOn(r).map((v, k) => v && lit[k]!)
+  }
 
   const settings = (): Settings => ({
     mode: modeOff ? current.mode : PERMISSIONS[cand[0]]!.id,
-    effort: effortOff ? current.effort : EFFORT_RING[cand[1]]!.id,
+    effort: effortOff ? current.effort : EFFORT_RING[cand[2]]!.id,
     model: model?.id ?? current.model,
   })
 
-  // Every change of state goes through these: a ring change, an option crossed, a tier entered or left, a set, a leave.
+  // Every change of state goes through these: a ring change, an option crossed, a set, a leave.
   const close = useCallback((after?: () => void) => {
     setPhase('closing')
     window.setTimeout(() => (after?.(), p.onClose()), matchMedia('(prefers-reduced-motion: reduce)').matches ? 100 : 140)
@@ -327,61 +331,54 @@ export function SteerWheel(p: WheelProps) {
     close(same ? undefined : () => p.onCommit(next))
   }
 
-  // A ring changed, the rim went from providers to models or back, or an option was crossed: its click, never on opening.
-  const pick = picks[cand[2]] ?? 0
-  const heard = useRef({ ring, cand, tier, pick })
+  // A ring changed or an option was crossed: its click, never on opening. A new provider is one cross, though its model changes too.
+  const heard = useRef({ ring, cand, pick })
   useEffect(() => {
     const was = heard.current
-    heard.current = { ring, cand, tier, pick }
-    if (ring !== was.ring || tier !== was.tier) return steerSound('ring', at.x)
+    heard.current = { ring, cand, pick }
+    if (ring !== was.ring) return steerSound('ring', at.x)
     const k = cand.findIndex((v, i) => v !== was.cand[i])
     if (k >= 0) return steerSound('cross', at.x, cand[k])
     if (pick !== was.pick) steerSound('cross', at.x, pick)
-  }, [ring, cand, tier, pick, at.x])
-  // ↑ sets the ring you leave; effort is skipped where it doesn't reach the agent. Leaving the rim shows its providers again.
+  }, [ring, cand, pick, at.x])
+  // ↑ sets the ring you leave; a ring that can't be taken is skipped.
   const go = (to: number) => {
     const dir = to > ring ? 1 : -1
-    let r = Math.max(0, Math.min(2, to))
-    while (off(r) && r + dir >= 0 && r + dir <= 2) r += dir
+    let r = Math.max(0, Math.min(3, to))
+    while (off(r) && r + dir >= 0 && r + dir <= 3) r += dir
     if (off(r) || r === ring) return
-    if (r > ring) setSet((s) => s.map((v, i) => v || (i >= ring && i < r && !off(i))) as [boolean, boolean, boolean])
-    if (r < 2) (setTier('providers'), setTyped(''))
+    if (r > ring) setSet((s) => s.map((v, i) => v || (i >= ring && i < r && !off(i))))
+    setTyped('')
     setRing(r as Ring)
   }
   const choose = (r: Ring, k: number) => {
-    if (r === 2 && tier === 'models') return setPicks((ps) => (ps[cand[2]] === k ? ps : ps.map((v, i) => (i === cand[2] ? k : v))))
-    setCand((c) => (c[r] === k ? c : (c.map((v, i) => (i === r ? k : v)) as [number, number, number])))
+    if (r === 2) return setPicks((ps) => (ps[cand[1]] === k ? ps : ps.map((v, i) => (i === cand[1] ? k : v))))
+    const i = r === 3 ? 2 : r
+    setCand((c) => (c[i] === k ? c : (c.map((v, j) => (j === i ? k : v)) as [number, number, number])))
   }
-  /** Opens the candidate provider's models. */
-  const enter = () => {
-    if (!provider?.installed) return
-    setTier('models')
-    setTyped('')
-  }
-  const back = () => (setTier('providers'), setTyped(''))
 
-  // The pointer: its angle picks the sector, its distance the ring. Out through a ring sets it; out through the rim opens a provider.
+  // The pointer: its angle picks the sector, its distance the ring. Out through a ring sets it.
   const track = (x: number, y: number, down = false) => {
     const h = hit(x - cx, y - cy, counts, scale)
     if (!h) return
-    const r = crewMode ? (grab.current ?? h.ring) : h.ring
-    const refused = crewMode ? crew.refuses(r, h.sector) : off(r) || !okOn(r)[h.sector]
-    const where = `${r}:${crewMode ? crew.tier : tier}:${h.sector}`
-    if (refused && landed.current !== where) steerSound('disabled', at.x)
-    landed.current = where
     if (crewMode) {
+      const r = grab.current ?? h.ring
+      const where = `${r}:${h.sector}`
+      if (crew.refuses(r, h.sector) && landed.current !== where) steerSound('disabled', at.x)
+      landed.current = where
       // A drag keeps to the ring it grabbed.
       if (down) grab.current = h.ring
-      return crew.point(grab.current ?? h.ring, h.sector, down, h.through)
+      return crew.point(r, h.sector, down)
     }
-    go(h.ring)
-    if (off(h.ring)) return
-    if (!refused) choose(h.ring, h.sector)
-    if (h.ring === 2 && tier === 'providers') {
-      const r = Math.hypot(x - cx, y - cy)
-      setReach(Math.max(0, Math.min(1, (r - R[1]) / (R[2] - R[1]))))
-      if (h.through && okOn(2)[h.sector] && tiers[h.sector]?.installed) (setCand((c) => [c[0], c[1], h.sector]), setTier('models'), setTyped(''))
-    }
+    // Past the model ring, a waiting effort ring is the model ring's still.
+    const r: Ring = h.ring === 3 && effortOff ? 2 : h.ring
+    const sector = r === h.ring ? h.sector : sectorAt(polar(x - cx, y - cy).deg, counts[r]!)
+    const refused = off(r) || !okOn(r)[sector]
+    const where = `${r}:${cand[1]}:${sector}`
+    if (refused && landed.current !== where) steerSound('disabled', at.x)
+    landed.current = where
+    go(r)
+    if (!refused) choose(r, sector)
   }
   const release = (x: number, y: number) => {
     if (!hit(x - cx, y - cy, counts, scale)) return leave()
@@ -404,7 +401,6 @@ export function SteerWheel(p: WheelProps) {
       if (!d) return
       dragging.current = null
       grab.current = null
-      setReach(0)
       setHeld(false)
       steerSound('release', at.x)
       // A click on the knob only opens it; a drag commits where it lets go, and leaves when let go outside. Crew mode waits for ↵.
@@ -419,45 +415,30 @@ export function SteerWheel(p: WheelProps) {
   const onKey = (e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return
     const stop = () => (e.preventDefault(), e.stopPropagation())
-    const onModels = ring === 2 && tier === 'models'
-    const onProviders = ring === 2 && tier === 'providers'
+    if (matches(e, 'wheel-leave')) return (stop(), leave())
+    if (matches(e, 'wheel-set')) return (stop(), commit())
     if (crewMode) {
-      if (matches(e, 'wheel-leave')) return (stop(), crew.tier === 'models' && ring === 2 ? crew.back() : leave())
-      if (matches(e, 'wheel-set')) return (stop(), commit())
-      if (p.crew && matches(e, 'wheel-crew')) return (e.preventDefault(), setRing(firstRing()), setCrewMode(false))
+      if (p.crew && matches(e, 'wheel-crew')) return (e.preventDefault(), setRing(modeOff ? 1 : 0), setCrewMode(false))
       if (crew.key(e, ring, (r) => setRing(r))) e.preventDefault()
       else if (e.key === 'Tab') e.preventDefault()
       return
     }
-    if (matches(e, 'wheel-leave')) return (stop(), onModels ? back() : leave())
-    if (matches(e, 'wheel-set')) return (stop(), onProviders ? enter() : commit())
     if (p.crew && matches(e, 'wheel-crew')) return (e.preventDefault(), setRing(0), setCrewMode(true))
     const ringStep = keyIndexOf(e, 'wheel-ring')
-    if (ringStep >= 0) {
-      e.preventDefault()
-      if (ringStep === 0 && onProviders) return enter()
-      return go(ring + (ringStep === 0 ? 1 : -1))
-    }
+    if (ringStep >= 0) return (e.preventDefault(), go(ring + (ringStep === 0 ? 1 : -1)))
     const opt = keyIndexOf(e, 'wheel-option')
     if (opt >= 0) {
       e.preventDefault()
-      if (off(ring)) return
-      const from = at3(ring)
-      const to = step(okOn(ring), from, opt === 0 ? -1 : 1)
-      // ← past the first model goes back to the providers.
-      if (onModels && opt === 0 && to === from) return back()
-      return choose(ring, to)
+      if (!off(ring)) choose(ring, step(okOn(ring), kOf(ring), opt === 0 ? -1 : 1))
+      return
     }
-    // Typing on the rim filters the tier it shows; backspace on nothing typed goes back to the providers.
-    if (ring === 2 && (e.key === 'Backspace' || (e.key.length === 1 && !modDown(e) && !e.ctrlKey && !e.altKey && e.key !== ' '))) {
+    // Typing filters the provider or the model ring in play; the candidate moves to the first that matches.
+    if ((ring === 1 || ring === 2) && (e.key === 'Backspace' || (e.key.length === 1 && !modDown(e) && !e.ctrlKey && !e.altKey && e.key !== ' '))) {
       e.preventDefault()
-      if (e.key === 'Backspace' && !typed && onModels) return back()
       const next = e.key === 'Backspace' ? typed.slice(0, -1) : typed + e.key
       setTyped(next)
-      const words = tier === 'providers' ? tiers.map((x) => [x.name, x.label, x.agent]) : (provider?.models.map((m) => [m.short, m.label, m.id ?? '']) ?? [])
-      const installed = tier === 'providers' ? tiers.map((x) => x.installed) : (provider?.models.map((m) => m.installed) ?? [])
-      const ok = tierMatches(words, next).map((v, i) => v && installed[i]!)
-      if (!ok[rimAt] && ok.includes(true)) choose(2, ok.indexOf(true))
+      const ok = okOn(ring, next)
+      if (!ok[kOf(ring)] && ok.includes(true)) choose(ring, ok.indexOf(true))
       return
     }
     // The keyboard stays in the wheel: tab and the rest go nowhere else.
@@ -465,36 +446,26 @@ export function SteerWheel(p: WheelProps) {
   }
 
   const s = settings()
-  const crumbs = [modeOff || ring === 0 ? null : PERMISSIONS[cand[0]]!.short, effortOff || ring < 2 ? null : EFFORT_RING[cand[1]]!.short].filter(Boolean).join(' · ')
-  const live = [PERMISSIONS[cand[0]]!.short, EFFORT_RING[cand[1]]!.short, (tier === 'providers' ? provider?.name : model?.short) ?? ''][ring]!
-  const parts: Part[] = crewMode
-    ? crew.readout
-    : [
-        ...(crumbs ? [{ text: `${crumbs} ›`, tone: 'dim' as const }] : []),
-        { text: ring === 2 && tier === 'models' ? `${provider?.name ?? ''} ›` : ringWord(ring), tone: 'dim' },
-        { text: live, tone: 'live' },
-      ]
-  const said = crewMode ? crew.said : `${parts.map((x) => x.text).join(' ')} · ${[modeOff ? null : MODES.find((m) => m.id === s.mode)?.label, effortOff ? null : EFFORTS.find((x) => x.id === (s.effort ?? null))?.label, model?.label].filter(Boolean).join(', ')}`
-  const fill = crewMode ? 1 : tier === 'providers' && ring === 2 && reach > 0 ? reach : set.filter(Boolean).length / 3
+  const live = RINGS.filter((i) => !off(i))
+  const parts: Part[] = crewMode ? crew.readout(ring) : chain(live.map((i) => ({ text: names[i]![kOf(i)] ?? '', tone: i === ring ? 'live' : 'dim' })))
+  const text = parts.map((x) => x.text).join(' ')
+  const said = crewMode
+    ? crew.said(ring)
+    : `${ringWord(ring)}: ${names[ring]![kOf(ring)] ?? ''} · ${[modeOff ? null : MODES.find((m) => m.id === s.mode)?.label, model?.label, effortOff ? null : EFFORTS.find((x) => x.id === (s.effort ?? null))?.label].filter(Boolean).join(', ')}`
+  const fill = crewMode ? 1 : set.filter((v, i) => v && !off(i)).length / live.length
   const label = crewMode ? t('Crew bounds') : t('Steer {name}', { name: p.name })
-  const activeR = R[ring]
-  // Crew mode has every ring live at once, so its readout sits beyond the rim.
-  const at0 = readoutAt(cx, cy, crewMode ? R[2] : activeR)
-  // A long readout slides along its line to stay in the window, as the hub does.
-  const half = widthOf(parts.map((x) => x.text).join(' ')) / 2
+  // The readout sits on the axis beyond the outer ring, where no name reaches; a long one slides along its line to stay in the window.
+  const at0 = readoutAt(cx, cy, R[3]!)
+  const half = widthOf(text) / 2
   const ro = { ...at0, x: Math.min(Math.max(at0.x, half + EDGE), Math.max(half + EDGE, view.w - half - EDGE)) }
   // Names give way to the readout and to the window's edge.
-  const blocked = [readoutBox(ro.x, ro.y, parts.map((x) => x.text).join(' '))]
+  const blocked = [readoutBox(ro.x, ro.y, text)]
 
   // Hints sit right of the knob, or left of it where the window ends.
   const keys = { set: hint('wheel-set') ?? '' }
   const hints = crewMode
-    ? [t('drag a handle'), t('{key} open a provider', { key: '↑' }), t('{key} allow or drop', { key: keyLabel('Space').toLowerCase() }), t('{key} set bounds', { key: keys.set }), t('{key} leave', { key: 'esc' })]
-    : ring === 2 && tier === 'providers'
-      ? [t('{key} choose', { key: '←→' }), t('{key} open', { key: `↑ ${keys.set}` }), t('{key} leave', { key: 'esc' })]
-      : ring === 2
-        ? [t('{key} choose', { key: '←→' }), t('{key} set all three', { key: keys.set }), t('{key} providers', { key: 'esc' })]
-        : [t('{key} ring', { key: '↑↓' }), t('{key} choose', { key: '←→' }), t('{key} set all three', { key: keys.set }), t('{key} leave', { key: 'esc' })]
+    ? [t('drag a handle'), t('{key} ring', { key: '↑↓' }), t('{key} allow or drop', { key: keyLabel('Space').toLowerCase() }), t('{key} set bounds', { key: keys.set }), t('{key} leave', { key: 'esc' })]
+    : [t('{key} ring', { key: '↑↓' }), t('{key} choose', { key: '←→' }), t('{key} set all four', { key: keys.set }), t('{key} leave', { key: 'esc' })]
   const room = view.w - cx > 360
 
   return createPortal(
@@ -515,7 +486,7 @@ export function SteerWheel(p: WheelProps) {
           {crewMode ? (
             crew.draw(cx, cy, R, ring, blocked, view)
           ) : (
-            <Face cx={cx} cy={cy} R={R} ring={ring} tier={tier} set={set} off={[modeOff, effortOff, false]} cand={[cand[0], cand[1], rimAt]} rim={rimNames} choosable={choosable} setDots={[cand[0], cand[1]]} fill={fill} dashed={tier === 'providers'} blocked={blocked} bounds={view} />
+            <Face cx={cx} cy={cy} R={R} ring={ring} set={set} off={RINGS.map(off)} cand={RINGS.map(kOf)} names={names} choosable={RINGS.map((i) => okOn(i))} fill={fill} blocked={blocked} bounds={view} />
           )}
           {cx !== at.x && <path className="steer-tether" d={`M${f(at.x)} ${f(at.y)}L${f(cx)} ${f(cy)}`} />}
           <Hub cx={cx} cy={cy} held={held} />
@@ -546,7 +517,11 @@ export function SteerWheel(p: WheelProps) {
             <span key={h}>{h}</span>
           ))}
         </p>
-        {crewMode ? crew.choices() : <Choices ring={ring} cand={cand} picks={picks} tiers={tiers} tier={tier} off={[modeOff, effortOff, false]} onPick={(r, k) => (go(r), choose(r, k))} onProvider={(k) => (go(2), setCand((c) => [c[0], c[1], k]), setTier('models'))} />}
+        {crewMode ? (
+          crew.choices()
+        ) : (
+          <Choices ring={ring} cand={RINGS.map(kOf)} tiers={tiers} off={RINGS.map(off)} onPick={(r, k) => (go(r), choose(r, k))} />
+        )}
       </div>
     </div>,
     document.body,
@@ -554,8 +529,6 @@ export function SteerWheel(p: WheelProps) {
 }
 
 const keyIndexOf = (e: React.KeyboardEvent, id: 'wheel-ring' | 'wheel-option') => (matches(e, id) ? (e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? 0 : 1) : -1)
-
-const optionNames = (i: Ring, rim: readonly string[]) => (i === 0 ? PERMISSIONS.map((x) => x.short) : i === 1 ? EFFORT_RING.map((x) => x.short) : rim)
 
 /** The open wheel's hub: the 14 px knob with its pip, and reticle ticks while dragged. */
 function Hub({ cx, cy, held }: { cx: number; cy: number; held: boolean }) {
@@ -580,59 +553,68 @@ function Hub({ cx, cy, held }: { cx: number; cy: number; held: boolean }) {
 
 /**
  * The wheel for one mate, as the frames draw it: a backdrop band behind the
- * active ring, rings not reached yet faint and dashed, set rings with a dot,
- * the active ring with its marks, its candidate 3 px and plated, and the
- * dashed link out to the future knob. Pure: the design frames render it too.
+ * rings, rings not reached yet faint and dashed and unnamed, set rings with a
+ * dot and their one word, the ring in play with its marks, its candidate 3 px
+ * and plated with a faint neighbour each side, and the dashed link out to the
+ * future knob. Pure: the design frames render it too.
  */
-export function Face({ cx, cy, R, ring, tier, set, off, cand, rim, choosable, setDots, fill, dashed, blocked = [], bounds }: { cx: number; cy: number; R: readonly number[]; ring: Ring; tier: Tier; set: readonly boolean[]; off: readonly boolean[]; cand: readonly number[]; rim: readonly string[]; choosable: readonly boolean[]; setDots: readonly number[]; fill: number; dashed: boolean; blocked?: readonly Box[]; bounds?: { w: number; h: number } }) {
-  const counts = [PERMISSIONS.length, EFFORT_RING.length, rim.length]
-  return (
-    <>
-      <path className="steer-backdrop" d={band(cx, cy, R[ring]!, R[0]!)} />
-      {([0, 1, 2] as const).map((i) => {
-        const state = i === ring ? 'active' : off[i] || !set[i] ? 'pending' : 'set'
-        const r = R[i]!
-        return (
-          <g key={i} className={`steer-ring ${state}`} data-ring={i} data-tier={i === 2 ? tier : undefined} style={{ animationDelay: `${i * 30}ms` }}>
-            <path className={`steer-arc ${state}${i === 2 && dashed && state === 'active' ? ' dashed' : ''}`} d={arc(cx, cy, r, -SWING, SWING)} />
-            {state === 'set' && i < 2 && (() => {
-              const d = point(cx, cy, mid(counts[i]!, setDots[i]!), r)
-              return <circle className="steer-dot" cx={f(d.x)} cy={f(d.y)} r={DOT} />
-            })()}
-            {state === 'active' && <Active ring={i} cx={cx} cy={cy} r={r} names={optionNames(i, rim)} k={cand[i]!} choosable={i === 2 ? choosable : null} blocked={blocked} bounds={bounds} />}
-          </g>
-        )
-      })}
-      <Link cx={cx} cy={cy} R={R} ring={ring} set={set} off={off} cand={cand} counts={counts} fill={fill} dashed={ring === 2 && dashed} />
-    </>
+export function Face({ cx, cy, R, ring, set, off, cand, names, choosable, fill, blocked = [], bounds }: { cx: number; cy: number; R: readonly number[]; ring: Ring; set: readonly boolean[]; off: readonly boolean[]; cand: readonly number[]; names: readonly (readonly string[])[]; choosable: readonly (readonly boolean[])[]; fill: number; blocked?: readonly Box[]; bounds?: { w: number; h: number } }) {
+  const counts = names.map((x) => x.length)
+  const stateOf = (i: Ring) => (i === ring ? 'active' : off[i] || !set[i] ? 'pending' : 'set')
+  const placed = placeNames(
+    RINGS.flatMap((i) => {
+      const k = cand[i]!
+      const g = { ring: i, names: names[i]!, r: R[i]!, selected: k }
+      return stateOf(i) === 'active' ? [{ ...g, only: nearOf(counts[i]!, k) }] : stateOf(i) === 'set' ? [{ ...g, only: [k], set: true }] : []
+    }),
+    ring,
+    cx,
+    cy,
+    blocked,
+    bounds,
   )
-}
-
-/** The active ring's marks, its candidate sector, and the names that fit, the candidate's on a plate. */
-function Active({ ring, cx, cy, r, names, k, choosable, blocked, bounds }: { ring: Ring; cx: number; cy: number; r: number; names: readonly string[]; k: number; choosable: readonly boolean[] | null; blocked: readonly Box[]; bounds?: { w: number; h: number } }) {
-  const n = names.length
   return (
     <>
-      <path className="steer-marks" d={marks(cx, cy, r, n)} />
-      {k >= 0 && k < n && <path className="steer-sector" d={arc(cx, cy, r, edge(n, k), edge(n, k + 1))} />}
-      {placeNames([{ ring, names, r, selected: k }], ring, cx, cy, blocked, bounds).map((l) => {
-        const faint = choosable !== null && !choosable[l.k]
-        const box = l.k === k ? plateOf(l.x, l.y, names[l.k]!, l.at) : null
+      <path className="steer-backdrop" d={band(cx, cy, R[3]!, R[0]!)} />
+      {RINGS.map((i) => {
+        const state = stateOf(i)
+        const r = R[i]!
+        const n = counts[i]!
+        const k = cand[i]!
         return (
-          <g key={l.k}>
-            {box && <rect className="steer-plate" x={f(box.x)} y={f(box.y)} width={f(box.width)} height={f(box.height)} />}
-            <text className={`steer-name${box ? ' plated' : faint ? ' faint' : ''}`} x={f(l.x)} y={f(l.y)} textAnchor={l.at.anchor} dominantBaseline={svgBaseline(l.at.baseline)}>
-              {names[l.k]}
-            </text>
+          <g key={i} className={`steer-ring ${state}`} data-ring={i} style={{ animationDelay: `${i * 30}ms` }}>
+            <path className={`steer-arc ${state}`} d={arc(cx, cy, r, -SWING, SWING)} />
+            {state === 'set' &&
+              (() => {
+                const d = point(cx, cy, mid(n, k), r)
+                return <circle className="steer-dot" cx={f(d.x)} cy={f(d.y)} r={DOT} />
+              })()}
+            {state === 'active' && <path className="steer-marks" d={marks(cx, cy, r, n)} />}
+            {state === 'active' && k >= 0 && k < n && <path className="steer-sector" d={arc(cx, cy, r, edge(n, k), edge(n, k + 1))} />}
+            {placed
+              .filter((l) => l.ring === i)
+              .map((l) => {
+                const box = state === 'active' && l.k === k ? plateOf(l.x, l.y, names[i]![l.k]!, l.at) : null
+                const tone = l.set ? ' steer-set-word' : box ? ' plated' : ' faint'
+                return (
+                  <g key={l.k}>
+                    {box && <rect className="steer-plate" x={f(box.x)} y={f(box.y)} width={f(box.width)} height={f(box.height)} />}
+                    <text className={`steer-name${tone}`} data-off={!l.set && !box && !choosable[i]![l.k] ? '' : undefined} x={f(l.x)} y={f(l.y)} textAnchor={l.at.anchor} dominantBaseline={svgBaseline(l.at.baseline)}>
+                      {names[i]![l.k]}
+                    </text>
+                  </g>
+                )
+              })}
           </g>
         )
       })}
+      <Link cx={cx} cy={cy} R={R} ring={ring} set={set} off={off} cand={cand} counts={counts} fill={fill} />
     </>
   )
 }
 
 /** The link: solid from the knob through each set ring's dot, dashed to the candidate, ending in the 12 px future knob. */
-function Link({ cx, cy, R, ring, set, off, cand, counts, fill, dashed }: { cx: number; cy: number; R: readonly number[]; ring: Ring; set: readonly boolean[]; off: readonly boolean[]; cand: readonly number[]; counts: readonly number[]; fill: number; dashed: boolean }) {
+function Link({ cx, cy, R, ring, set, off, cand, counts, fill }: { cx: number; cy: number; R: readonly number[]; ring: Ring; set: readonly boolean[]; off: readonly boolean[]; cand: readonly number[]; counts: readonly number[]; fill: number }) {
   const pts = [{ x: cx, y: cy }]
   for (let i = 0; i < ring; i++) if (set[i] && !off[i]) pts.push(point(cx, cy, mid(counts[i]!, cand[i]!), R[i]!))
   const k = Math.max(0, cand[ring]!)
@@ -643,7 +625,7 @@ function Link({ cx, cy, R, ring, set, off, cand, counts, fill, dashed }: { cx: n
     <g className="steer-link">
       {solid && <path className="steer-link-solid" d={solid} />}
       <path className="steer-link-dash" d={`M${f(last.x)} ${f(last.y)}L${f(fut.x)} ${f(fut.y)}`} />
-      <circle className={`steer-future${dashed ? ' dashed' : ''}`} cx={f(fut.x)} cy={f(fut.y)} r={FUTURE} />
+      <circle className="steer-future" cx={f(fut.x)} cy={f(fut.y)} r={FUTURE} />
       {fill > 0 && <path className="steer-fill" d={wedge(fut.x, fut.y, FUTURE - 1.5, fill)} />}
     </g>
   )
@@ -651,50 +633,37 @@ function Link({ cx, cy, R, ring, set, off, cand, counts, fill, dashed }: { cx: n
 
 /**
  * The same choices as a visually hidden list (spec "Accessibility"): each
- * ring a radiogroup of its options by their full names; the rim's providers,
- * then the open provider's models.
+ * ring a radiogroup of every option by its full name, whatever the wheel
+ * names on screen; the model ring offers the chosen provider's models.
  */
-function Choices({ ring, cand, picks, tiers, tier, off, onPick, onProvider }: { ring: Ring; cand: readonly number[]; picks: readonly number[]; tiers: readonly Provider[]; tier: Tier; off: readonly boolean[]; onPick(r: Ring, k: number): void; onProvider(k: number): void }) {
-  const prov = tiers[cand[2]!]
+function Choices({ ring, cand, tiers, off, onPick }: { ring: Ring; cand: readonly number[]; tiers: readonly Provider[]; off: readonly boolean[]; onPick(r: Ring, k: number): void }) {
+  const prov = tiers[cand[1]!]
+  const groups: { ring: Ring; items: { key: string; label: string; disabled: boolean }[] }[] = [
+    { ring: 0, items: PERMISSIONS.map((x) => ({ key: x.id, label: MODES.find((m) => m.id === x.id)!.label, disabled: off[0]! })) },
+    { ring: 1, items: tiers.map((x) => ({ key: x.agent, label: x.label, disabled: !x.installed })) },
+    { ring: 2, items: prov?.models.map((m, k) => ({ key: String(k), label: m.label, disabled: !m.installed })) ?? [] },
+    { ring: 3, items: EFFORTS.map((e, k) => ({ key: String(k), label: e.label, disabled: off[3]! })) },
+  ]
   return (
     <div className="steer-sr">
-      <div role="radiogroup" aria-label={ringWord(0)} aria-disabled={off[0] || undefined} data-active={ring === 0 || undefined}>
-        {PERMISSIONS.map((x, k) => (
-          <button key={x.id} type="button" role="radio" aria-checked={cand[0] === k} disabled={off[0]} tabIndex={-1} onClick={() => onPick(0, k)}>
-            {MODES.find((m) => m.id === x.id)!.label}
-          </button>
-        ))}
-      </div>
-      <div role="radiogroup" aria-label={ringWord(1)} aria-disabled={off[1] || undefined} data-active={ring === 1 || undefined}>
-        {EFFORTS.map((e, k) => (
-          <button key={k} type="button" role="radio" aria-checked={cand[1] === k} disabled={off[1]} tabIndex={-1} onClick={() => onPick(1, k)}>
-            {e.label}
-          </button>
-        ))}
-      </div>
-      <div role="radiogroup" aria-label={t('provider')} data-active={(ring === 2 && tier === 'providers') || undefined}>
-        {tiers.map((x, k) => (
-          <button key={x.agent} type="button" role="radio" aria-checked={cand[2] === k} disabled={!x.installed} tabIndex={-1} onClick={() => onProvider(k)}>
-            {x.label}
-          </button>
-        ))}
-      </div>
-      <div role="radiogroup" aria-label={t('model')} data-active={(ring === 2 && tier === 'models') || undefined}>
-        {prov?.models.map((m, k) => (
-          <button key={k} type="button" role="radio" aria-checked={picks[cand[2]!] === k} disabled={!m.installed} tabIndex={-1} onClick={() => (onProvider(cand[2]!), onPick(2, k))}>
-            {m.label}
-          </button>
-        ))}
-      </div>
+      {groups.map((g) => (
+        <div key={g.ring} role="radiogroup" aria-label={ringWord(g.ring)} aria-disabled={(g.ring === 0 || g.ring === 3) && off[g.ring] ? true : undefined} data-active={ring === g.ring || undefined}>
+          {g.items.map((x, k) => (
+            <button key={x.key} type="button" role="radio" aria-checked={cand[g.ring] === k} disabled={x.disabled} tabIndex={-1} onClick={() => onPick(g.ring, k)}>
+              {x.label}
+            </button>
+          ))}
+        </div>
+      ))}
     </div>
   )
 }
 
-// ---- crew mode (S6): each ring a range, the rim a set per provider ----
+// ---- crew mode (S6): the same four rings, ranges and allow-sets ----
 
 /**
- * Crew mode's state: ranges on rings 1 and 2; on the rim, which models each
- * provider may use, its providers dashed, then one provider's models.
+ * Crew mode's state: the highest permission, which providers and which of
+ * each provider's models the crew may use, and the effort range.
  */
 function useCrew(start: Bounds | null, tiers: readonly Provider[], agents: readonly AgentView[], x: number) {
   const from = start ?? OPEN_BOUNDS
@@ -709,27 +678,25 @@ function useCrew(start: Bounds | null, tiers: readonly Provider[], agents: reado
   const [end, setEnd] = useState<'lo' | 'hi'>('hi')
   // No bounds yet: every model the Mac has starts allowed.
   const [allowed, setAllowed] = useState<boolean[]>(() => (from.models.length ? rimAllowed(rim, from.models) : rim.map((m) => m.installed)))
-  const [tier, setTier] = useState<Tier>('providers')
   const [prov, setProv] = useState(() => Math.max(0, tiers.findIndex((x) => x.installed)))
   const [focus, setFocus] = useState(0)
-  // A range end moved, a provider or model allowed or dropped, the rim's tier changed, an option crossed: its sound, never on opening.
-  const heard = useRef({ modeHi, eff, allowed, tier, prov, focus })
+  // A range end moved, a provider or model allowed or dropped, an option crossed: its sound, never on opening.
+  const heard = useRef({ modeHi, eff, allowed, prov, focus })
   useEffect(() => {
     const was = heard.current
-    heard.current = { modeHi, eff, allowed, tier, prov, focus }
+    heard.current = { modeHi, eff, allowed, prov, focus }
     if (modeHi !== was.modeHi) steerSound('ruler', x, modeHi, topMode)
     const end = eff.findIndex((v, i) => v !== was.eff[i])
     if (end >= 0) steerSound('ruler', x, eff[end]! - 1, EFFORT_RING.length - 2)
     if (allowed !== was.allowed) steerSound('toggle', x)
-    if (tier !== was.tier) steerSound('ring', x)
-    else if (prov !== was.prov) steerSound('cross', x, prov)
+    if (prov !== was.prov) steerSound('cross', x, prov)
     else if (focus !== was.focus) steerSound('cross', x, focus)
-  }, [modeHi, eff, allowed, tier, prov, focus, topMode, x])
+  }, [modeHi, eff, allowed, prov, focus, topMode, x])
 
   const models = modelsOf(rim, allowed)
   const bounds: Bounds = { ...from, max_mode: PERMISSIONS[modeHi]!.id, effort_min: EFFORT_RING[eff[0]]!.id!, effort_max: EFFORT_RING[eff[1]]!.id!, models }
   const moveEff = (which: 'lo' | 'hi', to: number) => setEff(([lo, hi]) => moveEnd(lo, hi, which, to, 1, EFFORT_RING.length - 1))
-  /** Allows or drops flat sectors `mine`; the set is never empty, so the last allowed model stays. */
+  /** Allows or drops the models `mine` picks; the set is never empty, so the last allowed model stays. */
   const toggleWhere = (mine: (i: number) => boolean) =>
     setAllowed((a) => {
       const on = !rim.every((m, i) => !mine(i) || !m.installed || a[i])
@@ -742,15 +709,16 @@ function useCrew(start: Bounds | null, tiers: readonly Provider[], agents: reado
     const own = tiers[pi]!.models.map((_, k) => allowed[offset(pi) + k]!)
     return own.every(Boolean) ? 'all' : own.some(Boolean) ? 'some' : 'none'
   }
+  const toProvider = (k: number) => (setProv(k), setFocus(0))
   const providers = providersOf(models, agents)
     .filter((x) => x.allowed)
     .map((x) => x.name)
     .join(' ')
-  // The readout's short form of the set: every model, a few providers and a count, or one provider's share.
+  // The readout's short form of the set: every model, a few providers and a count, or, while the model ring is in play, its provider's share.
   const inSet = tiers.map((_, i) => shareOf(i))
   const own = tiers[prov]?.models.filter((_, k) => allowed[offset(prov) + k]).length ?? 0
-  const summary =
-    tier === 'models'
+  const summary = (ring: Ring) =>
+    ring === 2
       ? t('{provider}: {n} of {of}', { provider: tiers[prov]?.name ?? '', n: String(own), of: String(tiers[prov]?.models.length ?? 0) })
       : inSet.every((v, i) => v === 'all' || !tiers[i]!.installed)
         ? t('all models')
@@ -758,125 +726,109 @@ function useCrew(start: Bounds | null, tiers: readonly Provider[], agents: reado
             const on = tiers.filter((_, i) => inSet[i] !== 'none').map((x) => x.name)
             return on.length <= 2 ? on.join(' ') : `${on.slice(0, 2).join(' ')} +${on.length - 2}`
           })()
-  const enter = () => (tiers[prov]?.installed ? (setTier('models'), setFocus(0)) : undefined)
+  const mode = t('up to {mode}', { mode: PERMISSIONS[modeHi]!.short })
+  const range = `${EFFORT_RING[eff[0]]!.short}–${EFFORT_RING[eff[1]]!.short}`
 
   return {
     bounds,
     /** What the pointer can't take: auto past "ask me before auto", a provider or a model this Mac lacks. */
-    refuses: (r: Ring, k: number) => (r === 0 ? k > topMode : r === 2 && !(tier === 'providers' ? tiers[k]?.installed : tiers[prov]?.models[k]?.installed)),
-    tier,
-    back: () => setTier('providers'),
-    readout: [
+    refuses: (r: Ring, k: number) => (r === 0 ? k > topMode : r === 1 ? !tiers[k]?.installed : r === 2 && !tiers[prov]?.models[k]?.installed),
+    readout: (ring: Ring): Part[] => [
       { text: t('crew'), tone: 'dim' },
-      { text: `${t('up to {mode}', { mode: PERMISSIONS[modeHi]!.short })} · ${EFFORT_RING[eff[0]]!.short}–${EFFORT_RING[eff[1]]!.short}`, tone: 'live' },
-      { text: summary, tone: 'dim' },
-    ] as Part[],
+      ...chain([
+        { text: mode, tone: ring === 0 ? 'live' : 'dim' },
+        { text: summary(ring), tone: ring === 1 || ring === 2 ? 'live' : 'dim' },
+        { text: range, tone: ring === 3 ? 'live' : 'dim' },
+      ]),
+    ],
     /** The screen reader's copy, with every allowed provider named. */
-    said: `${t('crew')} ${t('up to {mode}', { mode: PERMISSIONS[modeHi]!.short })} · ${EFFORT_RING[eff[0]]!.short}–${EFFORT_RING[eff[1]]!.short} ${tier === 'models' ? `${summary} · ` : ''}${providers}`,
-    /** The pointer on a ring: `down` grabs the nearer handle, or toggles a provider or a model; out through the rim opens a provider. */
-    point(r: Ring, k: number, down: boolean, through: boolean) {
+    said: (ring: Ring) => `${t('crew')} ${mode} › ${ring === 2 ? `${summary(ring)} · ` : ''}${providers} › ${range}`,
+    /** The pointer on a ring: `down` grabs the nearer handle, or allows or drops a provider or a model. */
+    point(r: Ring, k: number, down: boolean) {
       if (r === 0) setModeHi(k)
-      else if (r === 1) {
+      else if (r === 3) {
         const which = down ? nearerEnd(eff[0], eff[1], k) : end
         if (down) setEnd(which)
         moveEff(which, k)
-      } else if (tier === 'providers') {
-        setProv(k)
-        if (through && tiers[k]?.installed) (setTier('models'), setFocus(0))
-        else if (down) toggleProvider(k)
-      } else if (down) {
+      } else if (r === 1) {
+        if (k !== prov) toProvider(k)
+        if (down) toggleProvider(k)
+      } else {
         setFocus(k)
-        toggleModel(prov, k)
+        if (down) toggleModel(prov, k)
       }
     },
     key(e: React.KeyboardEvent, ring: Ring, setRing: (r: Ring) => void): boolean {
       const ringStep = keyIndexOf(e, 'wheel-ring')
-      if (ringStep >= 0) {
-        if (ringStep === 0 && ring === 2 && tier === 'providers') return (enter(), true)
-        const to = Math.max(0, Math.min(2, ring + (ringStep === 0 ? 1 : -1))) as Ring
-        if (to < 2) setTier('providers')
-        return (setRing(to), true)
-      }
+      if (ringStep >= 0) return (setRing(Math.max(0, Math.min(3, ring + (ringStep === 0 ? 1 : -1))) as Ring), true)
       const far = matches(e, 'wheel-far-end')
       if (far || matches(e, 'wheel-option')) {
         const dir = e.key === 'ArrowLeft' ? -1 : 1
         if (ring === 0) setModeHi((m) => m + dir)
-        else if (ring === 1) {
+        else if (ring === 3) {
           const which = far ? (end === 'lo' ? 'hi' : 'lo') : end
           moveEff(which, eff[which === 'lo' ? 0 : 1] + dir)
-        } else if (tier === 'providers') setProv((k) => step(tiers.map((x) => x.installed), k, dir))
-        else {
-          const ok = tiers[prov]!.models.map((m) => m.installed)
-          const to = step(ok, focus, dir)
-          if (dir < 0 && to === focus) setTier('providers')
-          else setFocus(to)
-        }
+        } else if (ring === 1) {
+          const to = step(tiers.map((x) => x.installed), prov, dir)
+          if (to !== prov) toProvider(to)
+        } else setFocus((k) => step(tiers[prov]!.models.map((m) => m.installed), k, dir))
         return true
       }
-      if (ring === 2 && matches(e, 'wheel-toggle')) {
-        if (tier === 'providers' || e.shiftKey) toggleProvider(prov)
+      if ((ring === 1 || ring === 2) && matches(e, 'wheel-toggle')) {
+        if (ring === 1 || e.shiftKey) toggleProvider(prov)
         else toggleModel(prov, focus)
         return true
       }
       return false
     },
     draw(cx: number, cy: number, R: readonly number[], ring: Ring, blocked: readonly Box[], bounds: { w: number; h: number }): ReactNode {
-      const ranges: [number, number][] = [
-        [0, modeHi],
-        [eff[0], eff[1]],
-      ]
-      const rimNames = tier === 'providers' ? tiers.map((x) => x.name) : tiers[prov]!.models.map((m) => m.short)
-      const focusOf = (i: number) => (i === 0 ? modeHi : i === 1 ? eff[end === 'lo' ? 0 : 1] : tier === 'providers' ? prov : focus)
-      // One pass over every ring: the focused ring names what fits, the ranges name their ends, the rim, unfocused, names nothing.
-      const placed = placeNames(
-        ([0, 1, 2] as const).flatMap((i) => (i === ring ? [{ ring: i, names: i === 2 ? rimNames : optionNames(i, []), r: R[i]!, selected: focusOf(i) }] : i === 2 ? [] : [{ ring: i, names: optionNames(i, []), r: R[i]!, selected: focusOf(i), only: ranges[i]! }])),
-        ring,
-        cx,
-        cy,
-        blocked,
-        bounds,
-      )
+      const names = [PERMISSIONS.map((x) => x.short), tiers.map((x) => x.name), tiers[prov]?.models.map((m) => m.short) ?? [], EFFORT_RING.map((x) => x.short)]
+      const ranges: Partial<Record<Ring, [number, number]>> = { 0: [0, modeHi], 3: [eff[0], eff[1]] }
+      const focusOf = (i: Ring) => [modeHi, prov, focus, eff[end === 'lo' ? 0 : 1]][i]!
+      const share = (i: Ring, k: number): 'all' | 'some' | 'none' =>
+        i === 1 ? shareOf(k) : i === 2 ? (allowed[offset(prov) + k] ? 'all' : 'none') : k >= ranges[i]![0] && k <= ranges[i]![1] ? 'all' : 'none'
+      // Only the ring in play names anything: a range its two ends, a set its candidate and a neighbour each side.
+      const placed = placeNames([{ ring, names: names[ring]!, r: R[ring]!, selected: focusOf(ring), only: ranges[ring] ? [...new Set(ranges[ring])] : nearOf(names[ring]!.length, focusOf(ring)) }], ring, cx, cy, blocked, bounds)
       return (
         <>
-          <path className="steer-backdrop" d={band(cx, cy, R[ring]!, R[0]!)} />
-          {([0, 1, 2] as const).map((i) => {
-            const names = i === 2 ? rimNames : optionNames(i, [])
-            const n = names.length
+          <path className="steer-backdrop" d={band(cx, cy, R[3]!, R[0]!)} />
+          {RINGS.map((i) => {
+            const n = names[i]!.length
             const r = R[i]!
-            const share = (k: number): 'all' | 'some' | 'none' =>
-              i === 2 ? (tier === 'providers' ? shareOf(k) : allowed[offset(prov) + k] ? 'all' : 'none') : k >= ranges[i]![0] && k <= ranges[i]![1] ? 'all' : 'none'
             const focusK = focusOf(i)
-            const shown = placed.filter((l) => l.ring === i)
+            const range = ranges[i]
             return (
-              <g key={i} className={`steer-ring range${i === ring ? ' focused' : ''}`} data-ring={i} data-tier={i === 2 ? tier : undefined} style={{ animationDelay: `${i * 30}ms` }}>
-                <path className={`steer-arc ${i === ring ? 'active' : 'range'}${i === 2 && tier === 'providers' ? ' dashed' : ''}`} d={arc(cx, cy, r, -SWING, SWING)} />
+              <g key={i} className={`steer-ring range${i === ring ? ' focused' : ''}`} data-ring={i} style={{ animationDelay: `${i * 30}ms` }}>
+                <path className={`steer-arc ${i === ring ? 'active' : 'range'}`} d={arc(cx, cy, r, -SWING, SWING)} />
                 <path className={`steer-marks${i === ring ? '' : ' dim'}`} d={marks(cx, cy, r, n)} />
-                {names.map((_, k) => share(k) !== 'none' && <path key={`s${k}`} className={`steer-sector${share(k) === 'some' ? ' some' : ''}${i === ring ? '' : ' dim'}`} d={arc(cx, cy, r, edge(n, k) + 0.7, edge(n, k + 1) - 0.7)} />)}
-                {i < 2 &&
-                  [edge(n, ranges[i]![0]), edge(n, ranges[i]![1] + 1)].map((a, j) => {
+                {names[i]!.map((_, k) => share(i, k) !== 'none' && <path key={`s${k}`} className={`steer-sector${share(i, k) === 'some' ? ' some' : ''}${i === ring ? '' : ' dim'}`} d={arc(cx, cy, r, edge(n, k) + 0.7, edge(n, k + 1) - 0.7)} />)}
+                {range &&
+                  [edge(n, range[0]), edge(n, range[1] + 1)].map((a, j) => {
                     const q = point(cx, cy, a, r)
                     return <circle key={`h${j}`} className="steer-handle" cx={f(q.x)} cy={f(q.y)} r={3} />
                   })}
-                {shown.map((l) => {
-                  const plated = i === ring && l.k === focusK
-                  const box = plated ? plateOf(l.x, l.y, names[l.k]!, l.at) : null
-                  const out = i === 0 && l.k > topMode
-                  return (
-                    <g key={`n${l.k}`}>
-                      {box && <rect className="steer-plate" x={f(box.x)} y={f(box.y)} width={f(box.width)} height={f(box.height)} />}
-                      <text className={`steer-name${box ? ' plated' : share(l.k) !== 'none' && !out ? '' : ' faint'}`} x={f(l.x)} y={f(l.y)} textAnchor={l.at.anchor} dominantBaseline={svgBaseline(l.at.baseline)}>
-                        {names[l.k]}
-                      </text>
-                    </g>
-                  )
-                })}
+                {placed
+                  .filter((l) => l.ring === i)
+                  .map((l) => {
+                    const box = l.k === focusK ? plateOf(l.x, l.y, names[i]![l.k]!, l.at) : null
+                    // A range's other end reads plainly; a set's neighbours are faint.
+                    const tone = box ? ' plated' : range && !(i === 0 && l.k > topMode) ? '' : ' faint'
+                    return (
+                      <g key={`n${l.k}`}>
+                        {box && <rect className="steer-plate" x={f(box.x)} y={f(box.y)} width={f(box.width)} height={f(box.height)} />}
+                        <text className={`steer-name${tone}`} x={f(l.x)} y={f(l.y)} textAnchor={l.at.anchor} dominantBaseline={svgBaseline(l.at.baseline)}>
+                          {names[i]![l.k]}
+                        </text>
+                      </g>
+                    )
+                  })}
               </g>
             )
           })}
         </>
       )
     },
-    /** The same choices for a screen reader: the ranges' ends as radios, the rim as checkboxes. */
+    /** The same choices for a screen reader: the ranges' ends as radios, every provider's models as checkboxes. */
     choices(): ReactNode {
       return (
         <div className="steer-sr">
@@ -887,20 +839,20 @@ function useCrew(start: Bounds | null, tiers: readonly Provider[], agents: reado
               </button>
             ))}
           </div>
-          {(['lo', 'hi'] as const).map((which) => (
-            <div key={which} role="radiogroup" aria-label={which === 'lo' ? t('Lowest effort') : t('Highest effort')}>
-              {EFFORT_RING.slice(1).map((x, j) => (
-                <button key={x.id} type="button" role="radio" aria-checked={eff[which === 'lo' ? 0 : 1] === j + 1} tabIndex={-1} onClick={() => moveEff(which, j + 1)}>
-                  {EFFORTS.find((e) => e.id === x.id)?.label ?? x.short}
-                </button>
-              ))}
-            </div>
-          ))}
           {tiers.map((x, pi) => (
             <div key={x.agent} role="group" aria-label={t('Allowed models: {provider}', { provider: x.label })}>
               {x.models.map((m, k) => (
                 <button key={k} type="button" role="checkbox" aria-checked={allowed[offset(pi) + k]} disabled={!m.installed} tabIndex={-1} onClick={() => toggleModel(pi, k)}>
                   {m.label}
+                </button>
+              ))}
+            </div>
+          ))}
+          {(['lo', 'hi'] as const).map((which) => (
+            <div key={which} role="radiogroup" aria-label={which === 'lo' ? t('Lowest effort') : t('Highest effort')}>
+              {EFFORT_RING.slice(1).map((x, j) => (
+                <button key={x.id} type="button" role="radio" aria-checked={eff[which === 'lo' ? 0 : 1] === j + 1} tabIndex={-1} onClick={() => moveEff(which, j + 1)}>
+                  {EFFORTS.find((e) => e.id === x.id)?.label ?? x.short}
                 </button>
               ))}
             </div>
