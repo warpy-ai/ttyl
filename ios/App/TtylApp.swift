@@ -50,7 +50,7 @@ struct RootView: View {
                 PairView()
                     .transition(.opacity)
             } else {
-                HomeView()
+                AppTabs()
                     .transition(.opacity)
             }
             if let toast = model.toast {

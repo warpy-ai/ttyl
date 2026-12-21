@@ -4,22 +4,21 @@ import TtylKit
 /// Home (canvas I1): your projects, the pinned ones first with their mates'
 /// latest updates, then every other project. The menu at the top has the
 /// Mac and its connection, the usage and the composer; search filters the
-/// projects and their updates. At the bottom, New project and the tab bar.
-/// Tapping a project opens it, an update its mate; holding a project pins
+/// projects and their updates. At the bottom, New project, over the tab
+/// bar (`AppTabs`). Tapping a project opens it, an update its mate; holding a project pins
 /// or unpins it.
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @FocusState private var composing: Bool
     @State private var expanded = false
     @State private var opening = Self.startsOpening
-    @State private var showSettings = Self.startsInSettings
     @State private var searching = Self.startsSearching != nil
     @State private var search = Self.startsSearching ?? ""
     @FocusState private var searchFocused: Bool
     /// The pinned projects whose updates are all open.
     @State private var unfolded = Self.startsUnfolded
     /// Bumped by the Projects tab: the list goes back to its top.
-    @State private var toTop = 0
+    let toTop: Int
     @AppStorage(Prefs.homePinned) private var pins = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -42,33 +41,31 @@ struct HomeView: View {
                         .onTapGesture { composing = false }
                         .transition(.opacity)
                 }
-                HomeBar(composing: $composing, expanded: $expanded, opening: $opening,
-                        tabs: HomeTabs(onProjects: { toTop += 1 },
-                                       onArtifacts: (home.pinned.first ?? home.all.first).map { p in
-                                           { model.path.append(.project(p.n)) }
-                                       },
-                                       onSettings: { showSettings = true }))
+                HomeBar(composing: $composing, expanded: $expanded, opening: $opening)
             }
             // The keyboard lifts the composer; while you search, New
-            // project and the tabs stay under it.
+            // project stays under it.
             .ignoresSafeArea(.keyboard, edges: expanded || composing ? [] : .bottom)
+            .tabBarRoom()
             .animation(Motion.fade, value: empty)
             .animation(Motion.fade, value: composing)
             .background(Theme.bg.ignoresSafeArea())
             .background(SwipeBack())
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Route.self) { route in
-                switch route {
-                // Keyed by the mate, so a route swapped in place (a tap on a
-                // notification, a pick from the roster) opens on that mate.
-                case .mate(let id): MatePager(start: id).id(id)
-                case .review(let id): ReviewView(mateId: id)
-                case .project(let n): ProjectScreen(n: n)
-                case .captain(let n): CaptainScreen(n: n)
+                Group {
+                    switch route {
+                    // Keyed by the mate, so a route swapped in place (a tap on a
+                    // notification, a pick from the roster) opens on that mate.
+                    case .mate(let id): MatePager(start: id).id(id)
+                    case .review(let id): ReviewView(mateId: id)
+                    case .project(let n): ProjectScreen(n: n)
+                    case .captain(let n): CaptainScreen(n: n)
+                    }
                 }
+                .tabBarRoom()
             }
         }
-        .sheet(isPresented: $showSettings) { SettingsView() }
         .overlay {
             ZStack {
                 if let n = model.story {
@@ -82,15 +79,6 @@ struct HomeView: View {
         // Anything that pushes while the story is open (a notification tap)
         // would land under it: close the story so the push shows.
         .onChange(of: model.path) { model.story = nil }
-    }
-
-    /// `-demo -demoSettings` starts with Settings open.
-    private static var startsInSettings: Bool {
-        #if DEBUG
-        return Demo.isOn && Demo.opensSettings
-        #else
-        return false
-        #endif
     }
 
     /// `-demo -demoUnfold 1` starts with project 1's updates all shown.
@@ -396,12 +384,11 @@ struct HomeView: View {
         .launchArrival(1)
     }
 
-    /// The list fades out under New project and the tabs.
+    /// The list fades out under New project.
     private var fade: some View {
         LinearGradient(stops: [.init(color: Theme.bg.opacity(0), location: 0), .init(color: Theme.bg, location: 0.4)],
                        startPoint: .top, endPoint: .bottom)
             .frame(height: HomeBar.dock + 36)
-            .ignoresSafeArea(edges: .bottom)
             .allowsHitTesting(false)
     }
 }
