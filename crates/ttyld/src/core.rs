@@ -5098,9 +5098,24 @@ fn check_attachments(list: &[AttachIn]) -> Result<Vec<Attachment>> {
             path,
             kind,
             size,
+            artifact: None,
         });
     }
     Ok(out)
+}
+
+/// What an attachment is, as a session or the router reads it: `image`,
+/// `file`, `folder`, or `artifact “Launch plan”`.
+fn attachment_kind(a: &Attachment) -> String {
+    if a.artifact.is_some() {
+        return format!("artifact “{}”", a.name);
+    }
+    match a.kind {
+        AttachmentKind::Image => "image",
+        AttachmentKind::File => "file",
+        AttachmentKind::Folder => "folder",
+    }
+    .to_owned()
 }
 
 /// The message as a session reads it: the text, then one line per
@@ -5116,12 +5131,7 @@ fn with_attachment_list(text: &str, attachments: &[Attachment]) -> String {
         "\n\nAttached:"
     });
     for a in attachments {
-        let what = match a.kind {
-            AttachmentKind::Image => "image",
-            AttachmentKind::File => "file",
-            AttachmentKind::Folder => "folder",
-        };
-        out.push_str(&format!("\n- {} ({what})", a.path));
+        out.push_str(&format!("\n- {} ({})", a.path, attachment_kind(a)));
     }
     out
 }

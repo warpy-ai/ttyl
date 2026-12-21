@@ -693,6 +693,32 @@ fn prune(db: &Connection, id: &str) -> rusqlite::Result<Vec<PathBuf>> {
     Ok(old.into_iter().map(|(_, p)| PathBuf::from(p)).collect())
 }
 
+/// Artifact `id` as an attachment (the Captain chat's, #1004): its latest
+/// version's file, named by its title, an image when it is one.
+pub(crate) fn as_attachment(db: &Connection, id: &str) -> Result<Attachment> {
+    let (title, kind, path, size): (String, String, String, i64) = db
+        .query_row(
+            "SELECT a.title, a.kind, v.path, v.size FROM artifacts a
+             JOIN artifact_versions v ON v.artifact_id = a.id AND v.n = a.latest
+             WHERE a.id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?
+        .ok_or_else(|| CoreError::BadRequest(format!("no artifact `{id}` to attach")))?;
+    Ok(Attachment {
+        name: title,
+        path,
+        kind: if ArtifactKind::parse(&kind) == ArtifactKind::Image {
+            AttachmentKind::Image
+        } else {
+            AttachmentKind::File
+        },
+        size: size as u64,
+        artifact: Some(id.to_owned()),
+    })
+}
+
 /// Artifacts matching `filter` (a `WHERE` clause and what follows), with
 /// their versions oldest first.
 fn views(

@@ -688,6 +688,7 @@ fn prompt(
         );
         for a in attachments {
             let what = match a.kind {
+                _ if a.artifact.is_some() => "artifact",
                 AttachmentKind::Image => "image",
                 AttachmentKind::File => "file",
                 AttachmentKind::Folder => "folder",
@@ -1375,21 +1376,37 @@ impl Core {
     /// The owner says `say` to workspace `n`'s router. It answers in the
     /// same call, and what it asked for is queued in the first stage.
     pub async fn router_say(&self, n: u32, say: &str) -> Result<RouterChat> {
-        self.router_say_with(n, say, &[]).await
+        self.router_say_with(n, say, &[], &[]).await
     }
 
-    /// [`Self::router_say`] with files, folders or images attached by path.
-    /// A say of attachments alone is valid; every task the router queues from
-    /// it carries them (#914).
+    /// [`Self::router_say`] with files, folders or images attached by path,
+    /// and artifacts by id. A say of attachments alone is valid; every task
+    /// the router queues from it carries them (#914), whichever agent the
+    /// mate that takes it runs on.
     pub async fn router_say_with(
         &self,
         n: u32,
         say: &str,
         attached: &[AttachIn],
+        artifacts: &[String],
     ) -> Result<RouterChat> {
         workspaces::check_n(n)?;
         let say = say.trim();
-        let attachments = check_attachments(attached)?;
+        let mut attachments = check_attachments(attached)?;
+        if attachments.len() + artifacts.len() > MAX_ATTACHMENTS {
+            return Err(CoreError::BadRequest(format!(
+                "at most {MAX_ATTACHMENTS} attachments per message"
+            )));
+        }
+        {
+            let inner = self.lock();
+            for id in artifacts {
+                let a = super::artifacts::as_attachment(&inner.db, id)?;
+                if !attachments.iter().any(|x| x.path == a.path) {
+                    attachments.push(a);
+                }
+            }
+        }
         if say.is_empty() && attachments.is_empty() {
             return Err(CoreError::BadRequest("say something to the router".into()));
         }

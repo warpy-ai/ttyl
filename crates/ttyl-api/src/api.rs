@@ -1027,11 +1027,16 @@ pub struct AttachIn {
 /// path; an image also reaches the model as an image.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Attachment {
+    /// The file's name; an artifact's title.
     pub name: String,
     pub path: String,
     pub kind: AttachmentKind,
     /// Bytes; 0 for a folder.
     pub size: u64,
+    /// The artifact this is, when one was attached by id: `path` is then
+    /// its latest version's file as the say was sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -5331,6 +5336,10 @@ pub struct RouterChatSay {
     /// from this say carries them to the mate that takes it.
     #[serde(default)]
     pub attachments: Vec<AttachIn>,
+    /// Artifacts sent with the say, by id: each goes as its latest
+    /// version's file, named by its title, as `attachments` do.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifacts: Vec<String>,
 }
 
 /// `GET /v1/crew/debug`: queues in the order they drain, who works each
