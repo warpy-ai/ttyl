@@ -323,7 +323,7 @@ pub(super) fn ended(db: &Connection, workspace: u32, id: &str, state: &str, why:
 
 /// The pull requests a task's text names, as `(repo, number)`: `#12`,
 /// `owner/name#12`, `.../owner/name/pull/12` and `PR 12`.
-fn pr_refs(text: &str) -> Vec<(Option<String>, u64)> {
+fn pr_refs(text: &str, bare_mate_mention: impl Fn(&str) -> bool) -> Vec<(Option<String>, u64)> {
     let b = text.as_bytes();
     let is_name = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.');
     let digits = |from: usize| -> Option<(u64, usize)> {
@@ -350,7 +350,9 @@ fn pr_refs(text: &str) -> Vec<(Option<String>, u64)> {
         if b[i] == b'#' {
             if let Some((n, _)) = digits(i + 1) {
                 let repo = repo_before(i).filter(|r| !r.contains("//"));
-                out.push((repo, n));
+                if repo.is_some() || !bare_mate_mention(&text[..i]) {
+                    out.push((repo, n));
+                }
             }
         } else if b[i..].starts_with(b"/pull/") {
             if let Some((n, _)) = digits(i + 6) {
@@ -373,12 +375,31 @@ fn pr_refs(text: &str) -> Vec<(Option<String>, u64)> {
 /// the pull request closes (`closes`) count as the pull request itself, so a
 /// task that names only its issue ("Fix #910" for #911) matches too.
 pub(super) fn names_only(text: &str, repo: &str, number: u64, closes: &[u64]) -> bool {
-    let refs = pr_refs(text);
+    refs_name_only(&pr_refs(text, |_| false), repo, number, closes)
+}
+
+fn refs_name_only(refs: &[(Option<String>, u64)], repo: &str, number: u64, closes: &[u64]) -> bool {
     !refs.is_empty()
         && refs.iter().all(|(r, n)| {
             (*n == number || closes.contains(n))
                 && r.as_deref().is_none_or(|r| r.eq_ignore_ascii_case(repo))
         })
+}
+
+/// A bare number immediately after a coordination phrase addresses a mate.
+/// A repository qualifier or a PR marker still identifies work.
+fn review_mate_mention(before: &str) -> bool {
+    let mut words = before
+        .trim_end_matches([' ', '\t', '`'])
+        .split_whitespace()
+        .rev();
+    let (Some(last), Some(verb)) = (words.next(), words.next()) else {
+        return false;
+    };
+    last.eq_ignore_ascii_case("with")
+        && ["coordinate", "check", "sync"]
+            .iter()
+            .any(|word| verb.eq_ignore_ascii_case(word))
 }
 
 /// The issues a pull request body closes: `closes #1`, `Fixes #2`,
@@ -549,7 +570,7 @@ pub(super) fn settled_task(
         .filter_map(|part| part.split_once(')'))
         .flat_map(|(annotation, _)| closing_issues(annotation))
         .collect();
-    if pr_refs(title).iter().any(|(r, n)| {
+    if pr_refs(title, review_mate_mention).iter().any(|(r, n)| {
         *n == number
             && !annotated.contains(n)
             && r.as_deref().is_none_or(|r| r.eq_ignore_ascii_case(repo))
@@ -557,7 +578,7 @@ pub(super) fn settled_task(
         issues.extend(annotated);
     }
     // A continuation can assign another PR, even when the title names one.
-    names_only(task, repo, number, &issues)
+    refs_name_only(&pr_refs(task, review_mate_mention), repo, number, &issues)
 }
 
 /// The pull request `repo#number` merged or closed: queued tasks in
@@ -722,7 +743,7 @@ pub(super) fn supersede_queued(
         }
         // `Review PR #942 (closes #920)` is about #942 alone.
         let closing = closing_issues(text);
-        let mut nums: Vec<u64> = pr_refs(text)
+        let mut nums: Vec<u64> = pr_refs(text, review_mate_mention)
             .into_iter()
             .map(|(_, n)| n)
             .filter(|n| !closing.contains(n))

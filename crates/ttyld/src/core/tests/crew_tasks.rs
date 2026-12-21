@@ -818,7 +818,7 @@ async fn request_merge_ends_a_claim_whose_task_names_the_closing_issue() {
 #[tokio::test]
 async fn the_first_merge_keeps_a_multiline_review_claim_live() {
     let t = team();
-    let task = "Review o/r#7 at aaa (closes #6)\nThen re-review o/r#8 at bbb";
+    let task = "Review o/r#7 at aaa (closes #6). Coordinate with #3\nThen re-review o/r#8 at bbb";
     handoff_needs(&t, "review", task, &[]).unwrap();
     let card: String = {
         let mut inner = t.f.core.lock();
@@ -856,6 +856,26 @@ async fn the_first_merge_keeps_a_multiline_review_claim_live() {
     assert!(board.leases.iter().any(|lease| lease.task == task));
 }
 
+#[test]
+fn review_matching_ignores_bare_mate_mentions_and_preserves_pr_references() {
+    use crate::core::crew_tasks::settled_task;
+
+    assert!(settled_task(
+        "review",
+        "Review PR #7. Coordinate with #3",
+        "o/r",
+        7,
+        &[],
+    ));
+    for task in [
+        "Review PR #7. Coordinate with #3 and review #8",
+        "Review PR #7. Coordinate with PR #8",
+        "Review PR #7. Coordinate with o/r#8",
+    ] {
+        assert!(!settled_task("review", task, "o/r", 7, &[]), "{task}");
+    }
+}
+
 #[tokio::test]
 async fn merged_reviews_stay_terminal_across_restarts_and_idle_sweeps() {
     use crate::core::factory::Handing;
@@ -871,7 +891,7 @@ async fn merged_reviews_stay_terminal_across_restarts_and_idle_sweeps() {
         context: None,
         at: now,
     };
-    let active = "Review o/r#1027 (closes #1007)\nCoordinate with the release mate.";
+    let active = "Review o/r#1027 (closes #1007). Coordinate with #3.";
     let ready = "Implement Captain artifact references";
     let revised = "Re-review o/r#1028 at revised head";
     let next = "Review o/r#1029";
