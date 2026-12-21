@@ -1402,3 +1402,39 @@ async fn a_reply_points_at_the_mate_that_took_its_task_and_the_file_it_names() {
         [mate, file]
     );
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_captain_runs_on_the_picked_model_on_its_first_turn_and_its_follow_up() {
+    let f = routed_fixture();
+    team_on(&f);
+    // The panel sends the agent's own id under its agent.
+    f.core
+        .set_router(ttyl_api::api::PatchRouter {
+            pick: Some(Some(ttyl_api::api::RouterPick {
+                agent: "codex".into(),
+                model: Some("gpt-6.2-sol".into()),
+            })),
+            ..Default::default()
+        })
+        .unwrap();
+    answering(&f, &say("first task"));
+    f.core.router_say(1, "do the first thing").await.unwrap();
+    assert_eq!(asked(&f).2, "codex/gpt-6.2-sol");
+    // A follow-up in the same chat runs on it too, and so does a change of pick.
+    answering(&f, &say("second task"));
+    f.core.router_say(1, "and then this").await.unwrap();
+    assert_eq!(asked(&f).2, "codex/gpt-6.2-sol");
+    f.core
+        .set_router(ttyl_api::api::PatchRouter {
+            pick: Some(Some(ttyl_api::api::RouterPick {
+                agent: "codex".into(),
+                model: Some("codex/gpt-6.2-astra".into()),
+            })),
+            ..Default::default()
+        })
+        .unwrap();
+    answering(&f, &say("third task"));
+    f.core.router_say(1, "one more").await.unwrap();
+    assert_eq!(asked(&f).2, "codex/gpt-6.2-astra");
+}

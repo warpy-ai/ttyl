@@ -449,6 +449,45 @@ fn fastest(a: &AgentView) -> RouterPick {
     }
 }
 
+/// A pick's model as one stored form: what a mate's `model` names, so the
+/// router's call can run it as it is. Takes the agent's own id (`gpt-5.5`
+/// under `codex`) or the qualified one (`codex/gpt-5.5`), keeps nested ids
+/// (`opencode/anthropic/claude-sonnet-4`) and the agent's own name as its
+/// default, and refuses an id of another agent.
+pub(super) fn pick_model(agent: &crate::agents::Agent, m: &str) -> Result<String> {
+    let m = m.trim();
+    let wrong = || CoreError::BadRequest(format!("`{m}` isn't a {} model", agent.label));
+    let qualified = match m.split_once('/') {
+        Some((head, rest)) if crate::agents::by_id(head).is_some() => {
+            if head != agent.id {
+                return Err(wrong());
+            }
+            if agent.id == "claude" {
+                rest.to_owned()
+            } else {
+                m.to_owned()
+            }
+        }
+        _ if agent.id == "claude" => m.to_owned(),
+        _ if m == agent.id => m.to_owned(),
+        _ => {
+            // Claude's own aliases and ids aren't another agent's models,
+            // except on the hosts of third-party models.
+            let claude_like =
+                matches!(m, "opus" | "sonnet" | "haiku" | "fable") || m.starts_with("claude-");
+            if claude_like && !matches!(agent.id, "opencode" | "cursor") {
+                return Err(wrong());
+            }
+            format!("{}/{m}", agent.id)
+        }
+    };
+    let qualified = check_model(&qualified)?;
+    if crate::agents::agent_of(Some(&qualified)).id != agent.id {
+        return Err(wrong());
+    }
+    Ok(qualified)
+}
+
 /// The model a quick call asks for: the pick's, or its agent's default.
 pub(super) fn model_of(pick: &RouterPick) -> String {
     pick.model.clone().unwrap_or_else(|| pick.agent.clone())
@@ -1130,17 +1169,15 @@ impl Core {
                         agent.label
                     )));
                 }
-                if let Some(m) = &pick.model {
-                    let m = check_model(m)?;
-                    if crate::agents::agent_of(Some(&m)).id != agent.id {
-                        return Err(CoreError::BadRequest(format!(
-                            "`{m}` isn't a {} model",
-                            agent.label
-                        )));
-                    }
-                }
+                let pick = RouterPick {
+                    agent: agent.id.to_owned(),
+                    model: match &pick.model {
+                        Some(m) => Some(pick_model(agent, m)?),
+                        None => None,
+                    },
+                };
                 Some(Some(
-                    serde_json::to_string(pick).map_err(anyhow::Error::from)?,
+                    serde_json::to_string(&pick).map_err(anyhow::Error::from)?,
                 ))
             }
             Some(None) => Some(None),

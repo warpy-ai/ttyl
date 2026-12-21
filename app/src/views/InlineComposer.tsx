@@ -35,14 +35,17 @@ export const sendToMate = (bridge: Pick<Bridge, 'api'>, id: string, text: string
 export const pickModel = (p: RouterPick | null | undefined): string | null => {
   if (!p) return null
   if (p.agent === 'claude') return p.model ?? null
-  return p.model ? `${p.agent}/${p.model}` : p.agent
+  // Settings and ttyld keep a model qualified already (`codex/gpt-5.5`); only a bare id gets its agent.
+  if (!p.model || p.model === p.agent || p.model.startsWith(`${p.agent}/`)) return p.model ?? p.agent
+  return `${p.agent}/${p.model}`
 }
 
 /** The model a pick of `model` saves: null (Auto) clears the router's pick. */
 export const modelPick = (model: string | null): RouterPick | null => {
   if (!model) return null
   const a = agentOf(model)
-  return { agent: a.id, model: a.model }
+  // Qualified, as a mate's `model` names it; ttyld takes the bare id as well but stores this form.
+  return { agent: a.id, model: a.model ? model : null }
 }
 
 /**
@@ -501,6 +504,7 @@ function CaptainModel({ bridge, returnFocus, crew }: { bridge: Bridge; returnFoc
   const current: Settings = { mode: 'ask', effort: null, model: pickModel(c.view?.pick) }
   return (
     <span className="model-corner" title={c.error ?? undefined}>
+      {c.error && <span className="inline-error" role="alert">{c.error}</span>}
       <ModelPick defaultName={t('Fast model · Auto')} agents={c.agents} current={pickModel(c.view?.pick)} forNew={false} mate={null} onOpenChange={c.setOpen} onPick={(m) => void c.save(modelPick(m))} onSettings={() => {}} returnFocus={returnFocus} />
       {crew && <SteerKnob id={CAPTAIN} fill={crew.bounds ? 1 : 0} state={knob} open={!!wheel} label={t('Steer the Captain')} onOpen={(at, drag, start) => setWheel({ at, drag, crew: start })} />}
       {wheel && crew && (
