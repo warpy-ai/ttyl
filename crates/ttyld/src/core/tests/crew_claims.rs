@@ -1246,6 +1246,71 @@ async fn a_direct_claim_waits_for_delivery_to_its_session() {
 }
 
 #[tokio::test]
+async fn a_repeat_direct_handoff_to_a_done_session_keeps_its_claim_through_delivery() {
+    let h = held();
+    let run = direct_to_eng(&h);
+    let core = &h.f.core;
+    let eng = &h.eng.id;
+    let first = claim_session(&h.f, eng);
+    free(&h.f, eng, h.ec);
+    assert!(matches!(
+        core.channel_frame(
+            eng,
+            h.ec,
+            ChannelFrame::Complete {
+                req: 5,
+                epoch: Some(2),
+                note: None,
+                outcome: None,
+            },
+        ),
+        Some(DaemonFrame::Ack { ok: true, .. })
+    ));
+
+    let (conn, mut rx) = connect(core, eng);
+    core.switch_session(eng, None).unwrap();
+    answer_wrap_up(core, eng, conn, &mut rx, "First pass finished.");
+    let other = core.get(eng).unwrap().session.unwrap();
+    assert_ne!(other, first);
+    core.lock()
+        .db
+        .execute("UPDATE sessions SET state = 'done' WHERE id = ?1", [&first])
+        .unwrap();
+    let (conn, mut rx) = connect(core, eng);
+    busy(&h.f, eng);
+    assert_eq!(events(&mut rx).len(), 1);
+
+    handoff(core, &h.rev.id, h.rc, "eng", "Follow-up").unwrap();
+    let t0 = now_ms();
+    tick_through(&h.f, t0, t0 + MIN);
+    assert_eq!(
+        core.get(eng).unwrap().session.as_deref(),
+        Some(other.as_str())
+    );
+    assert!(events(&mut rx).is_empty());
+    let expected = [("completed".to_string(), 2), ("claimed".to_string(), 3)];
+    assert_eq!(rows(&h.f, eng), expected);
+
+    reply(core, eng, conn, "Other work finished.");
+    core.switch_due(Some(eng));
+    answer_wrap_up(core, eng, conn, &mut rx, "Switched back for the follow-up.");
+    assert_eq!(
+        core.get(eng).unwrap().session.as_deref(),
+        Some(first.as_str())
+    );
+    let (_conn, mut rx) = connect(core, eng);
+    let got = events(&mut rx);
+    let follow_up = got
+        .iter()
+        .find(|(text, _)| text.starts_with("Follow-up"))
+        .unwrap();
+    assert_eq!(follow_up.1.epoch.as_deref(), Some("3"));
+    core.tick_claims(t0 + 2 * MIN);
+    assert_eq!(rows(&h.f, eng), expected);
+    crew_claims::fence(&core.lock().db, eng, Some(&run), Some(3), "complete").unwrap();
+}
+
+#[tokio::test]
 async fn a_direct_claim_ends_when_its_open_mate_exhausts_the_idle_grace() {
     let h = held();
     let run = direct_to_eng(&h);

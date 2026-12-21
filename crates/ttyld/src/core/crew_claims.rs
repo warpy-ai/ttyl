@@ -673,20 +673,17 @@ impl Core {
             let session_ended = session
                 .as_deref()
                 .is_some_and(|s| session_over(&inner.db, s));
-            if session_ended {
-                if stage == DIRECT {
+            // A repeat handoff can wait in a done session while the mate
+            // finishes a turn elsewhere. Switching in reactivates the session.
+            if stage == DIRECT && (session_ended || !same_session) {
+                if !is_live || !direct_handoff_pending(&inner.db, session.as_deref()) {
                     end_direct(&inner.db, &id, &mate, &run, now);
-                } else {
-                    self.end_done(&mut inner, &mate, &run, "its session ended");
                 }
                 continue;
             }
             // A queued claim survives a session switch without renewing.
-            // A direct handoff may still be waiting for its first delivery.
-            if stage == DIRECT && !same_session {
-                if !is_live || !direct_handoff_pending(&inner.db, session.as_deref()) {
-                    end_direct(&inner.db, &id, &mate, &run, now);
-                }
+            if session_ended {
+                self.end_done(&mut inner, &mate, &run, "its session ended");
                 continue;
             }
             if busy {
