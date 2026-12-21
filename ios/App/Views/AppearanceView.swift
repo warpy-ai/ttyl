@@ -23,7 +23,7 @@ struct AppearanceView: View {
                 Toggle(isOn: matching) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Match the Mac")
-                        Text("Use the Mac's theme and accent").font(.system(size: 12.5)).foregroundStyle(Theme.faint)
+                        Text("Use the Mac's theme and accent").font(.step(.cap)).foregroundStyle(Theme.faint)
                     }
                 }
             } header: {
@@ -86,7 +86,7 @@ struct AppearanceView: View {
                 Toggle(isOn: $floating) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Animated honeycomb")
-                        Text("Halos breathe and turn. Off with Reduce Motion.").font(.system(size: 12.5)).foregroundStyle(Theme.faint)
+                        Text("Halos breathe and turn. Off with Reduce Motion.").font(.step(.cap)).foregroundStyle(Theme.faint)
                     }
                 }
             }
@@ -156,7 +156,7 @@ private struct ThemeTile: View {
                             .strokeBorder(on ? Theme.text : Color(UIColor(v[.edge])), lineWidth: on ? 2 : 1)
                     }
                 Text(verbatim: theme.name)
-                    .font(.system(size: 12, weight: on ? .semibold : .regular))
+                    .font(on ? .step(.section) : .step(.cap))
                     .foregroundStyle(on ? Theme.text : Theme.dim)
                     .lineLimit(1)
             }

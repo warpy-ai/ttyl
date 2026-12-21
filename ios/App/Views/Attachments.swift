@@ -239,9 +239,9 @@ private struct PendingTile: View {
                     .frame(width: 52, height: 52)
             } else {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: file.name).font(.system(size: 13)).foregroundStyle(Theme.text)
+                    Text(verbatim: file.name).font(.step(.sub)).foregroundStyle(Theme.text)
                     if let detail {
-                        Text(verbatim: detail).font(.system(size: Theme.Size.caption)).foregroundStyle(Theme.dim)
+                        Text(verbatim: detail).font(.step(.cap)).foregroundStyle(Theme.dim)
                     }
                 }
                 .lineLimit(1)

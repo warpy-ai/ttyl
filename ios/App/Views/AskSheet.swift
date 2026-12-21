@@ -20,12 +20,12 @@ struct AskSheet: View {
         let who = mate.map { "#\($0.number)" } ?? t("A mate")
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Deny with a note").font(.system(size: 22, weight: .semibold))
+                Text("Deny with a note").font(.step(.nav))
                 HStack(spacing: 6) {
-                    Text(verbatim: "\(who) \(mate?.name ?? "")").font(.system(size: Theme.Size.callout, weight: .medium))
+                    Text(verbatim: "\(who) \(mate?.name ?? "")").font(.step(.chip))
                     Text(verbatim: "·")
                     Text(verbatim: approval.inputPreview.isEmpty ? approval.toolName : approval.inputPreview)
-                        .font(Theme.mono(12.5))
+                        .font(.step(.code))
                         .lineLimit(1)
                 }
                 .foregroundStyle(Theme.dim)
@@ -41,7 +41,7 @@ struct AskSheet: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text(t("Note for {name} (optional)", ["name": who]))
-                    .font(.system(size: Theme.Size.caption))
+                    .font(.step(.cap))
                     .foregroundStyle(Theme.faint)
                 TextField("Skip the integration tests, they need Docker", text: $note, axis: .vertical)
                     .lineLimit(2...5)

@@ -16,6 +16,8 @@ enum Prefs {
     static let homeNeedsOnly = "homeNeedsOnly"
     /// The projects folded on Home, as their numbers with commas between.
     static let homeFolded = "homeFolded"
+    /// The projects pinned on Home, as their numbers with commas between.
+    static let homePinned = "homePinned"
     /// The phone's own appearance, as `Appearance.json`.
     static let appearance = "appearance"
     /// Whether the phone shows the Mac's theme and accent. On until turned off.

@@ -78,7 +78,7 @@ struct ReviewView: View {
             if let a = current, queue.count > 1, let i = queue.firstIndex(of: a) {
                 HStack(spacing: 8) {
                     Text(t("Ask {i} of {n}", ["i": i + 1, "n": queue.count]))
-                        .font(.system(size: Theme.Size.callout, weight: .medium))
+                        .font(.step(.chip))
                         .foregroundStyle(Theme.dim)
                     HStack(spacing: 4) {
                         ForEach(0..<min(queue.count, 6), id: \.self) { j in
@@ -100,24 +100,24 @@ struct ReviewView: View {
             if let mate {
                 HStack(spacing: 8) {
                     GlyphTile(slot: (top ?? mate).slot, size: 26)
-                    Text(verbatim: "#\(mate.number)").font(Theme.mono(13, .medium)).foregroundStyle(Theme.dim)
+                    Text(verbatim: "#\(mate.number)").font(.step(.code)).foregroundStyle(Theme.dim)
                     Text(verbatim: mate.isHelper ? (mate.statusNote ?? t("helper")) : mate.label)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.step(.chip))
                         .lineLimit(1)
                     if let top, mate.isHelper {
-                        Text(t("for {name}", ["name": top.label])).font(.system(size: Theme.Size.callout)).foregroundStyle(Theme.dim)
+                        Text(t("for {name}", ["name": top.label])).font(.step(.sub)).foregroundStyle(Theme.dim)
                             .lineLimit(1)
                     }
                 }
             }
             Text(Self.title(a))
-                .font(.system(size: 28, weight: .semibold))
+                .font(.step(.large))
                 .tracking(-0.6)
                 .fixedSize(horizontal: false, vertical: true)
             if !a.inputPreview.isEmpty {
                 ScrollView {
                     Text(verbatim: a.inputPreview)
-                        .font(Theme.mono(14))
+                        .font(.step(.code))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
                 }
@@ -128,15 +128,14 @@ struct ReviewView: View {
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).stroke(Theme.edge))
             }
             if !a.description.isEmpty && a.description != a.inputPreview {
-                Text(verbatim: a.description).font(.system(size: Theme.Size.body)).foregroundStyle(Theme.dim)
+                Text(verbatim: a.description).font(.step(.body)).foregroundStyle(Theme.dim)
             }
             if let why = why(a) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(t("Why it wants this").uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.8)
-                        .foregroundStyle(Theme.faint)
+                    Text(t("Why it wants this")).font(.step(.section))
+                        .foregroundStyle(Theme.dim)
                     Text(verbatim: why)
-                        .font(.system(size: Theme.Size.body))
-                        .lineSpacing(3)
+                        .type(.body)
                         .lineLimit(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(14)
@@ -170,7 +169,7 @@ struct ReviewView: View {
                 model.path.append(.mate(top?.id ?? a.mateId))
             } label: {
                 Label("Open the conversation", systemImage: "bubble.left")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.step(.chip))
                     .foregroundStyle(Theme.dim)
                     .frame(minHeight: 44)
             }
@@ -185,9 +184,9 @@ struct ReviewView: View {
         HStack {
             Text(verbatim: label).foregroundStyle(Theme.dim)
             Spacer()
-            Text(verbatim: value).font(mono ? Theme.mono(13) : .system(size: 14)).lineLimit(1)
+            Text(verbatim: value).font(mono ? .step(.code) : .step(.sub)).lineLimit(1)
         }
-        .font(.system(size: 14))
+        .font(.step(.sub))
         .padding(.horizontal, 14)
         .frame(minHeight: 42)
     }
@@ -220,7 +219,7 @@ struct ReviewView: View {
                 .foregroundStyle(Theme.ok)
                 .frame(width: 72, height: 72)
                 .background(Theme.ok.opacity(0.12), in: Circle())
-            Text("No more asks").font(.system(size: 22, weight: .semibold))
+            Text("No more asks").font(.step(.nav))
             // Replies and crashes still wait on home; say so rather than "all clear".
             let others = model.board.byPriority.filter { (1...2).contains(model.board.priority(of: $0)) }.count
             let working = model.board.byPriority.filter { model.board.priority(of: $0) == 3 }.count
@@ -231,7 +230,7 @@ struct ReviewView: View {
                     Text(working == 1 ? t("1 mate working") : t("{n} mates working", ["n": working]))
                 }
             }
-            .font(.system(size: Theme.Size.body)).foregroundStyle(Theme.dim)
+            .font(.step(.body)).foregroundStyle(Theme.dim)
             Spacer()
             Button("Done") { dismiss() }
                 .buttonStyle(PillButtonStyle(primary: true, height: 52))

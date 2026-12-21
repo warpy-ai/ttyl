@@ -1,12 +1,12 @@
 import SwiftUI
 import TtylKit
 
-/// A mate's input, as the Mac's inline line has it (#770): flat on the
-/// view's own background, "Add to {name}'s turn" with `+` at the right.
-/// Focused, a row drops below the text: the model chip, then `+` and the mic
-/// (send once there is something to send), `+` still on the right. Typing
-/// `/` lists the mate's commands above it, filtered as you type. `+` holds
-/// photos, files, voice, Later and Settle.
+/// A mate's input, as the canvas draws it (I2): a 54 pt card on the
+/// surface with `+` on the left and the mic on the right, each on a round
+/// disc; send takes the mic's place once there is something to send.
+/// Focused, the model chip drops below the field. Typing `/` lists the
+/// mate's commands above it, filtered as you type. `+` holds photos,
+/// files, Later and Settle.
 struct MateComposer: View {
     @EnvironmentObject var model: AppModel
     let mate: Mate
@@ -20,7 +20,7 @@ struct MateComposer: View {
 
     private var blank: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty }
     private var empty: Bool { blank || files.uploading }
-    /// The pill opens into the card while you type, or hold a draft.
+    /// The card opens while you type, or hold a draft.
     private var open: Bool { focused.wrappedValue || !draft.isEmpty || !files.isEmpty }
 
     var body: some View {
@@ -29,7 +29,6 @@ struct MateComposer: View {
             ForEach(mate.queued) { q in queuedRow(q) }
             if let until = limited { limitChip(until) }
             if open, !matches.isEmpty { slashList }
-            // No pill or card: the line sits on the view's background, as on the Mac.
             VStack(spacing: 0) {
                 AttachTray(files: files)
                 if !voice.isIdle {
@@ -38,13 +37,30 @@ struct MateComposer: View {
                         send(limited)
                     }
                 } else {
-                    composer(limited)
+                    ComposerField(placeholder: placeholder, text: $draft, focused: focused, open: open) {
+                        plusMenu
+                    } trail: {
+                        if blank {
+                            Button { startVoice() } label: { RoundIcon(d: ChatIcon.mic) }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(t("Record a voice message"))
+                        } else {
+                            SendButton(empty: empty) { send(limited) }
+                        }
+                    }
+                    if open {
+                        ModelChip(mate: mate)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.leading, 52)
+                            .padding(.top, -6)
+                            .transition(.opacity)
+                    }
                 }
             }
+            .composerCard()
         }
         .padding(.horizontal, 12)
-        .padding(.top, 8)
-        .padding(.bottom, 8)
+        .padding(.bottom, focused.wrappedValue ? 8 : 0)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: open)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: voice.isIdle)
         .animation(Motion.fade, value: matches)
@@ -53,55 +69,9 @@ struct MateComposer: View {
         .task(id: mate.id) { await model.loadAgents() }
     }
 
-    // ---- the line and its row ---------------------------------------------------
-
-    /// One field for both shapes, so focus survives the line opening. At rest
-    /// `+` sits at its right; open, the tools drop below with `+` still on the
-    /// right, and the mic joins it. The text lines up with the conversation's.
-    private func composer(_ limited: Int64?) -> some View {
-        VStack(spacing: 0) {
-            TextField(placeholder, text: $draft, axis: .vertical)
-                .lineLimit(1...(open ? 6 : 1))
-                .font(.system(size: Theme.Size.body))
-                .focused(focused)
-                .accessibilityLabel(placeholder)
-                .padding(.leading, 6)
-                .padding(.trailing, open ? 6 : 48)
-                .padding(.top, open ? 12 : 0)
-                .padding(.bottom, open ? 4 : 0)
-                .frame(minHeight: open ? 0 : 52)
-            if open {
-                HStack(spacing: 0) {
-                    ModelChip(mate: mate)
-                    Spacer(minLength: 8)
-                    plusMenu
-                    if blank {
-                        MicButton { startVoice() }.frame(width: 44, height: 44)
-                    } else {
-                        sendButton(limited)
-                    }
-                }
-            }
-        }
-        .overlay(alignment: .trailing) { if !open { plusMenu } }
-    }
-
     private var placeholder: String {
         if mate.isHelper { return t("Note for {name}", ["name": mate.statusNote ?? mate.label]) }
-        return t("Add to {name}'s turn", ["name": mate.label])
-    }
-
-    private func sendButton(_ limited: Int64?) -> some View {
-        Button { send(limited) } label: {
-            Image(systemName: "arrow.up").font(.system(size: 15, weight: .bold))
-                .foregroundStyle(empty ? Theme.faint : Theme.bg)
-                .frame(width: 36, height: 36)
-                .background(empty ? Theme.raised : Theme.text, in: Circle())
-                .frame(width: 44, height: 44)
-        }
-        .buttonStyle(.plain)
-        .disabled(empty)
-        .accessibilityLabel("Send")
+        return t("Message {name}", ["name": mate.label])
     }
 
     private func send(_ limited: Int64?) {
@@ -134,8 +104,8 @@ struct MateComposer: View {
                         draft = SlashCommands.insert(c, into: draft)
                     } label: {
                         HStack(spacing: 10) {
-                            Text(verbatim: "/\(c)").font(Theme.mono(14, .medium)).foregroundStyle(Theme.text)
-                            Text(verbatim: commandHint(c)).font(.system(size: 13)).foregroundStyle(Theme.dim).lineLimit(1)
+                            Text(verbatim: "/\(c)").font(.step(.code)).foregroundStyle(Theme.text)
+                            Text(verbatim: commandHint(c)).font(.step(.sub)).foregroundStyle(Theme.dim).lineLimit(1)
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 16)
@@ -156,8 +126,8 @@ struct MateComposer: View {
     private func queuedRow(_ q: QueuedMessage) -> some View {
         HStack(spacing: 10) {
             Text(q.holdUntil.map { t("at {time}", ["time": Theme.clock($0)]) } ?? t("queued"))
-                .font(Theme.mono(12)).foregroundStyle(Theme.ask)
-            Text(verbatim: q.text).font(.system(size: 14)).lineLimit(1)
+                .font(.step(.code)).foregroundStyle(Theme.ask)
+            Text(verbatim: q.text).font(.step(.sub)).lineLimit(1)
             Spacer(minLength: 4)
             Button("Send now") { model.sendNow(mate.id, queued: q.id) }
                 .buttonStyle(ChipStyle())
@@ -178,7 +148,7 @@ struct MateComposer: View {
                 Text(atReset ? t("Sends at {time}", ["time": Theme.clock(until)]) : t("Limit until {time}", ["time": Theme.clock(until)]))
                     .lineLimit(1)
             }
-            .font(.system(size: 12.5, weight: .medium))
+            .font(.step(.section))
             .foregroundStyle(Theme.errorText)
             .padding(.horizontal, 10).frame(height: 32)
             .background(Theme.error.opacity(0.12), in: Capsule())
@@ -187,7 +157,7 @@ struct MateComposer: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // ---- `+`: photos, files, voice, Later and Settle ----------------------------
+    // ---- `+`: photos, files, Later and Settle -----------------------------------
 
     private var plusMenu: some View {
         Menu {
@@ -196,8 +166,6 @@ struct MateComposer: View {
                 Button(t("Camera"), systemImage: "camera") { files.takingPhoto = true }.disabled(files.full)
             }
             Button(t("Files"), systemImage: "doc") { files.pickingFiles = true }.disabled(files.full)
-            // The mic lives here at rest (#770); focused, it also sits beside `+`.
-            Button(t("Voice message"), systemImage: "mic") { startVoice() }
             if offersCommands, draft.isEmpty {
                 Button(t("Slash commands"), systemImage: "slash.circle") {
                     draft = "/"
@@ -209,9 +177,7 @@ struct MateComposer: View {
                 Button(t("Settle"), systemImage: "checkmark") { model.settle(mate.id) }
             }
         } label: {
-            Image(systemName: "plus").font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.text)
-                .frame(width: 44, height: 44)
+            RoundIcon(d: PathIcon.plus)
         }
         .accessibilityLabel(t("Add"))
     }
@@ -219,6 +185,125 @@ struct MateComposer: View {
     /// Claude Code runs slash commands; another agent would take one as text.
     private var offersCommands: Bool {
         !mate.commands.isEmpty || model.agents.agent(of: mate.model)?.id == "claude"
+    }
+}
+
+/// The Captain's input (canvas I2): the same card as a mate's, saying
+/// "Ask the Captain". `+` starts a new mate in the project, or a voice
+/// message.
+struct CaptainComposer: View {
+    @EnvironmentObject var model: AppModel
+    let n: Int
+    var focused: FocusState<Bool>.Binding
+    @State private var draft = ""
+    @State private var voice = VoiceRecorder()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var blank: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !voice.isIdle {
+                VoiceRow(voice: voice, lead: nil, sendLabel: t("Send")) { words in
+                    draft = blank ? words : draft + " " + words
+                    send()
+                }
+            } else {
+                ComposerField(placeholder: t("Ask the Captain"), text: $draft, focused: focused,
+                              open: focused.wrappedValue || !draft.isEmpty) {
+                    Menu {
+                        Button(t("New mate"), systemImage: "plus") {
+                            model.starting = n
+                            model.story = nil
+                            model.path.removeAll()
+                        }
+                        Button(t("Voice message"), systemImage: "mic") { startVoice() }
+                    } label: {
+                        RoundIcon(d: PathIcon.plus)
+                    }
+                    .accessibilityLabel(t("Add"))
+                } trail: {
+                    if blank {
+                        Button { startVoice() } label: { RoundIcon(d: ChatIcon.mic) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(t("Record a voice message"))
+                    } else {
+                        SendButton(empty: false) { send() }
+                    }
+                }
+            }
+        }
+        .composerCard()
+        .padding(.horizontal, 12)
+        .padding(.bottom, focused.wrappedValue ? 8 : 0)
+        .animation(reduceMotion ? Motion.fade : Motion.settle, value: voice.isIdle)
+    }
+
+    private func send() {
+        let said = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !said.isEmpty else { return }
+        model.say(said, toCaptain: n)
+        draft = ""
+    }
+
+    private func startVoice() {
+        focused.wrappedValue = false
+        voice.record()
+    }
+}
+
+/// The field of a chat's composer: a round button at each end, the words
+/// between at the body step, growing to six lines while it is open.
+struct ComposerField<Lead: View, Trail: View>: View {
+    let placeholder: String
+    @Binding var text: String
+    var focused: FocusState<Bool>.Binding
+    var open: Bool
+    @ViewBuilder var lead: Lead
+    @ViewBuilder var trail: Trail
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            lead
+            TextField(placeholder, text: $text, prompt: Text(verbatim: placeholder).foregroundStyle(Theme.faint), axis: .vertical)
+                .lineLimit(1...(open ? 6 : 1))
+                .font(.step(.body))
+                .foregroundStyle(Theme.text)
+                .focused(focused)
+                .padding(.vertical, 9)
+                .frame(minHeight: Theme.Metric.composerButton)
+            trail
+        }
+        .padding(.vertical, 7)
+        .padding(.horizontal, 8)
+    }
+}
+
+/// Send: an arrow on an ink disc, quiet while there is nothing to send.
+private struct SendButton: View {
+    let empty: Bool
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold))
+                .foregroundStyle(empty ? Theme.faint : Theme.bg)
+                .frame(width: Theme.Metric.composerButton, height: Theme.Metric.composerButton)
+                .background(empty ? Theme.raised : Theme.text, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(empty)
+        .accessibilityLabel(t("Send"))
+    }
+}
+
+private extension View {
+    /// The composer's card: the surface with a hairline, 54 pt at least.
+    func composerCard() -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.Metric.composerRadius)
+        return frame(minHeight: Theme.Metric.composer)
+            .background(Theme.surface, in: shape)
+            .overlay(shape.strokeBorder(Theme.edge, lineWidth: 1))
     }
 }
 
@@ -283,7 +368,7 @@ struct ModelChip: View {
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold))
                     .foregroundStyle(Theme.faint)
             }
-            .font(.system(size: 13, weight: .medium))
+            .font(.step(.chip))
             .padding(.horizontal, 6)
             .frame(height: 44)
             .contentShape(Rectangle())

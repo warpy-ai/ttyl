@@ -37,7 +37,7 @@ struct VoiceRow: View {
         VStack(alignment: .leading, spacing: 0) {
             if !heard.isEmpty {
                 Text(verbatim: heard)
-                    .font(.system(size: 14))
+                    .font(.step(.sub))
                     .foregroundStyle(Theme.dim)
                     .lineLimit(3)
                     .truncationMode(.head)
@@ -101,7 +101,7 @@ struct VoiceRow: View {
                 Circle().fill(Theme.error).frame(width: 7, height: 7)
                 Text(since, style: .timer).monospacedDigit()
             }
-            .font(.system(size: 13, weight: .medium))
+            .font(.step(.chip))
             .foregroundStyle(Theme.text)
             .fixedSize()
         } else if case .transcribing = voice.state {
@@ -113,7 +113,7 @@ struct VoiceRow: View {
     private func reason(_ why: Voice.Failure) -> some View {
         HStack(spacing: 8) {
             Text(verbatim: Self.reason(why))
-                .font(.system(size: 14))
+                .font(.step(.sub))
                 .foregroundStyle(Theme.text)
                 .lineLimit(3)
                 .frame(maxWidth: .infinity, alignment: .leading)

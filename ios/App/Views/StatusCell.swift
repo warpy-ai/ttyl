@@ -74,7 +74,7 @@ struct StatusCell: View {
 
     private func badge(_ mark: String, _ color: Color) -> some View {
         Text(verbatim: mark)
-            .font(.system(size: 10, weight: .bold))
+            .font(Theme.sans(10, .bold))
             .foregroundStyle(Theme.bg)
             .frame(width: 16, height: 16)
             .background(color, in: Circle())

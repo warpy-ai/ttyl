@@ -16,17 +16,17 @@ struct MergeNoteSheet: View {
         let who = mate.map { "#\($0.number)" } ?? t("A mate")
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(t("Send back with a note")).font(.system(size: 22, weight: .semibold))
+                Text(t("Send back with a note")).font(.step(.nav))
                 HStack(spacing: 6) {
-                    Text(verbatim: "\(who) \(mate?.name ?? "")").font(.system(size: Theme.Size.callout, weight: .medium))
+                    Text(verbatim: "\(who) \(mate?.name ?? "")").font(.step(.chip))
                     Text(verbatim: "·")
-                    Text(verbatim: merge.pr).font(Theme.mono(12.5)).lineLimit(1)
+                    Text(verbatim: merge.pr).font(.step(.code)).lineLimit(1)
                 }
                 .foregroundStyle(Theme.dim)
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text(t("What should change? (optional)"))
-                    .font(.system(size: Theme.Size.caption))
+                    .font(.step(.cap))
                     .foregroundStyle(Theme.faint)
                 TextField(t("Split the migration into its own pull request"), text: $note, axis: .vertical)
                     .lineLimit(2...5)

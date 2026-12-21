@@ -8,24 +8,35 @@ enum StartMode: Equatable {
     case ask, newMate, mate(String), backlog
 }
 
-/// The bar at the bottom of Home: Settings, a search pill with the
-/// needs-you filter, and a button that opens the composer. The composer is
-/// one card: typing opens the field's tools and the Send to row above it: each workspace, where ttyld
-/// routes the message to a mate, its mates, its backlog, or a new mate, with a line that says
-/// where it will go. The agents and their models are the ones the Mac has
-/// (`GET /v1/agents`). After an ask, a strip above the dock says where it
-/// went, with Undo and Reassign.
+/// The bottom of Home: New project over the tab bar, and the composer
+/// they give way to. The composer is one card: typing opens the field's
+/// tools and the Send to row above it: each workspace, where ttyld routes
+/// the message to a mate, its mates, its backlog, or a new mate, with a
+/// line that says where it will go. The agents and their models are the
+/// ones the Mac has (`GET /v1/agents`). After an ask, a strip above New
+/// project says where it went, with Undo and Reassign.
 struct HomeBar: View {
+    /// New project, the gap and the tab bar, over the home indicator.
+    static let dock: CGFloat = Theme.Metric.composer + 16 + HomeTabs.height
     /// What a page keeps clear at its bottom for the docked bar.
-    static let clearance: CGFloat = 140
+    static let clearance: CGFloat = dock + 20
+
+    /// What opens the composer from elsewhere on Home.
+    enum Opening: Equatable {
+        /// As it was left: the draft and the picks it had.
+        case compose
+        /// A new mate in project `n`.
+        case newMate(Int)
+        /// A new mate in a new project: the phone's New project.
+        case newProject
+    }
 
     @EnvironmentObject var model: AppModel
     var composing: FocusState<Bool>.Binding
     /// The card is open. Focus alone can't say so: the field only exists once it's open.
     @Binding var expanded: Bool
-    @Binding var search: String
-    @Binding var needsOnly: Bool
-    var onSettings: () -> Void
+    @Binding var opening: Opening?
+    let tabs: HomeTabs
     @State private var task = ""
     @State private var workspace: Int?
     /// The new mate's model; `nil` is Claude on the profile's model.
@@ -36,7 +47,6 @@ struct HomeBar: View {
     @State private var voice = VoiceRecorder()
     @State private var files = Attachments()
     @State private var panel: ComposerPanel?
-    @FocusState private var searching: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var open: Bool { expanded || composing.wrappedValue }
@@ -72,6 +82,8 @@ struct HomeBar: View {
     private var newMateOn: Bool { !isMate && !backlogOn && target == nil }
     /// Your last ask, while its strip shows.
     private var asked: RouteView? { model.asked.flatMap { model.board.routes[$0.id] } }
+    /// The number a new project gets: one past the last.
+    private var newProject: Int { (model.board.workspaceGroups.map(\.workspace.n).max() ?? 0) + 1 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -102,12 +114,13 @@ struct HomeBar: View {
                 if open || !voice.isIdle { Color.clear.glass(RoundedRectangle(cornerRadius: 24, style: .continuous)) }
             }
         }
-        .padding(.horizontal, open ? 12 : 16)
+        .padding(.horizontal, open ? 12 : 20)
+        .padding(.bottom, open || !voice.isIdle ? 8 : 0)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: open)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: asked?.id)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: voice.isIdle)
-        .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
-        .sensoryFeedback(.selection, trigger: needsOnly)
+        // Only the composer floats; New project and the tabs lie flat.
+        .shadow(color: .black.opacity(open || !voice.isIdle ? 0.18 : 0), radius: 18, y: 8)
         .sensoryFeedback(.selection, trigger: picked)
         .sensoryFeedback(.selection, trigger: workspace)
         .sensoryFeedback(.success, trigger: started)
@@ -135,6 +148,24 @@ struct HomeBar: View {
                 expand()
             }
         }
+        .onChange(of: opening, initial: true) { _, o in
+            guard let o else { return }
+            opening = nil
+            switch o {
+            case .compose: break
+            case .newMate(let n):
+                workspace = n
+                picked = .newMate
+            case .newProject:
+                workspace = newProject
+                picked = .newMate
+            }
+            Task {
+                // After a row's menu has closed.
+                try? await Task.sleep(for: .milliseconds(o == .compose ? 0 : 350))
+                expand()
+            }
+        }
         .onChange(of: model.putBack, initial: true) { _, back in
             // An undo put your message back: it goes to the project again.
             guard let back else { return }
@@ -150,59 +181,24 @@ struct HomeBar: View {
         }
     }
 
-    /// Settings, the search pill (with the needs-you filter) and the
-    /// composer's button.
+    /// New project over the tab bar. New project opens the composer on a
+    /// new mate in a new project, as the route line's New workspace does.
     private var dock: some View {
-        HStack(spacing: 8) {
-            roundButton("gearshape", label: t("Settings"), action: onSettings)
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(Theme.dim)
-                TextField(t("Search mates"), text: $search)
-                    .font(.system(size: 15))
-                    .focused($searching)
-                    .submitLabel(.search)
-                    .autocorrectionDisabled()
-                if !search.isEmpty {
-                    Button { search = "" } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.faint)
-                            .frame(width: 28, height: 36)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(t("Clear search"))
+        VStack(spacing: 16) {
+            Button { opening = .newProject } label: {
+                HStack(spacing: 10) {
+                    PathIcon(d: PathIcon.plus).stroke(Theme.onAccent, size: 20, width: 2)
+                    Text(t("New project")).type(.row)
                 }
-                Button { needsOnly.toggle() } label: {
-                    Text("needs you")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(needsOnly ? Theme.bg : Theme.text)
-                        .padding(.horizontal, 10)
-                        .frame(height: 28)
-                        .background(needsOnly ? Theme.ask : Theme.raised, in: Capsule())
-                        .frame(minHeight: 44)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(needsOnly ? .isSelected : [])
+                .foregroundStyle(Theme.onAccent)
+                .frame(maxWidth: .infinity)
+                .frame(height: Theme.Metric.composer)
+                .background(Theme.accent, in: Capsule())
+                .contentShape(Capsule())
             }
-            .padding(.leading, 14)
-            .padding(.trailing, 6)
-            .frame(minHeight: 48)
-            .glass(Capsule())
-            roundButton("square.and.pencil", label: t("Compose"), action: { searching = false; expand() })
+            .buttonStyle(.plain)
+            tabs
         }
-    }
-
-    private func roundButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon).font(.system(size: 17, weight: .medium))
-                .foregroundStyle(Theme.text)
-                .frame(width: 48, height: 48)
-                .glass(Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 
     /// The composer's text, over its tools.
@@ -210,7 +206,7 @@ struct HomeBar: View {
         HStack(spacing: 8) {
             TextField(placeholder, text: $task, axis: .vertical)
                 .lineLimit(1...6)
-                .font(.system(size: 16))
+                .font(.step(.body))
                 .focused(composing)
                 // The field is only in the tree once `composing` is set, so focus it as it arrives.
                 .onAppear { DispatchQueue.main.async { composing.wrappedValue = true } }
@@ -257,7 +253,7 @@ struct HomeBar: View {
                 .accessibilityAddTraits(watch ? .isSelected : [])
             }
             Button(t("Cancel")) { collapse() }
-                .font(.system(size: 14, weight: .medium))
+                .font(.step(.chip))
                 .foregroundStyle(Theme.dim)
                 .padding(.horizontal, 12)
                 .frame(height: 36)
@@ -349,7 +345,7 @@ struct HomeBar: View {
                 if let icon { Image(systemName: icon).font(.system(size: 12, weight: .semibold)) }
                 Text(verbatim: title).lineLimit(1)
             }
-            .font(.system(size: 13.5, weight: .medium))
+            .font(.step(.chip))
             .foregroundStyle(on ? Theme.bg : Theme.text)
             .padding(.horizontal, 12)
             .frame(height: 34)
@@ -368,11 +364,11 @@ struct HomeBar: View {
     /// Where the message will go. For a new mate it opens to the workspace
     /// it starts in.
     @ViewBuilder private var routeLine: some View {
-        let line = Text(verbatim: route).font(.system(size: 12.5)).foregroundStyle(Theme.dim)
+        let line = Text(verbatim: route).font(.step(.cap)).foregroundStyle(Theme.dim)
             .lineLimit(1).minimumScaleFactor(0.85)
         if newMateOn {
             let groups = model.board.workspaceGroups
-            let next = (groups.map(\.workspace.n).max() ?? 0) + 1
+            let next = newProject
             Menu {
                 Picker(t("Workspace"), selection: Binding(get: { project }, set: { workspace = $0 })) {
                     ForEach(groups) { g in
@@ -485,7 +481,7 @@ struct AskStrip: View {
                         .foregroundStyle(Theme.dim)
                 }
                 Text(verbatim: line)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.step(.chip))
                     .lineLimit(lines)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: lines == 1, vertical: false)
@@ -505,7 +501,7 @@ struct AskStrip: View {
                 .buttonStyle(ChipStyle())
             ReassignMenu(project: route.workspace, except: route.mateId) { model.reassign(route, to: $0) } label: {
                 Text(t("Reassign…"))
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.step(.chip))
                     .foregroundStyle(Theme.text)
                     .padding(.horizontal, 12)
                     .frame(minHeight: 32)

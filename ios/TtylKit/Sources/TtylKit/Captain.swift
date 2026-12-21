@@ -1,0 +1,155 @@
+import Foundation
+
+// A project's Captain chat (canvas I2): ttyld's router chat,
+// `GET`/`POST /v1/workspaces/{n}/router/chat`, with new lines and task
+// states on the stream's `router_chat` event under the same `id`. The Mac
+// draws it in app/src/components/RouterChat.tsx; `captainRows` reads the
+// lines as app/src/lib/routerChat.ts `routerRows` does.
+
+/// One line of the Captain chat.
+public struct CaptainLine: Codable, Equatable, Sendable, Identifiable {
+    public enum Kind: String, Codable, Sendable {
+        case text, task, handoff, status, answer, ask, bounce, recall, other
+
+        public init(from decoder: Decoder) throws {
+            self = Kind(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .other
+        }
+    }
+
+    public var id: String
+    /// `owner` for yours, else the Captain's.
+    public var role: String
+    public var text: String
+    public var createdAt: Int64
+    public var kind: Kind
+    /// The run a task, handoff or status line is about, as a person reads it.
+    public var run: String?
+    public var runTag: String?
+    /// A task's state, or the state a status line closed its run with; an
+    /// answered ask's `answered`.
+    public var state: String?
+    /// A handoff's sender, an answer's mate.
+    public var fromLabel: String?
+    public var toLabel: String?
+    /// A task's mate.
+    public var mateId: String?
+    /// An ask's choices, at most three.
+    public var options: [String]
+    /// What you answered an ask.
+    public var answer: String?
+
+    public var mine: Bool { role == "owner" }
+
+    public init(id: String, role: String, text: String, createdAt: Int64, kind: Kind = .text, run: String? = nil,
+                runTag: String? = nil, state: String? = nil, fromLabel: String? = nil, toLabel: String? = nil,
+                mateId: String? = nil, options: [String] = [], answer: String? = nil) {
+        self.id = id; self.role = role; self.text = text; self.createdAt = createdAt; self.kind = kind
+        self.run = run; self.runTag = runTag; self.state = state; self.fromLabel = fromLabel; self.toLabel = toLabel
+        self.mateId = mateId; self.options = options; self.answer = answer
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, role, text, createdAt, kind, run, runTag, state, fromLabel, toLabel, mateId, options, answer
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        role = try c.decode(String.self, forKey: .role)
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        createdAt = try c.decode(Int64.self, forKey: .createdAt)
+        kind = try c.decodeIfPresent(Kind.self, forKey: .kind) ?? .text
+        run = try c.decodeIfPresent(String.self, forKey: .run)
+        runTag = try c.decodeIfPresent(String.self, forKey: .runTag)
+        state = try c.decodeIfPresent(String.self, forKey: .state)
+        fromLabel = try c.decodeIfPresent(String.self, forKey: .fromLabel)
+        toLabel = try c.decodeIfPresent(String.self, forKey: .toLabel)
+        mateId = try c.decodeIfPresent(String.self, forKey: .mateId)
+        options = try c.decodeIfPresent([String].self, forKey: .options) ?? []
+        answer = try c.decodeIfPresent(String.self, forKey: .answer)
+    }
+
+    /// The run as a person reads it: `#912`, else the id without `r_`.
+    public var tag: String? {
+        runTag ?? run.map { $0.hasPrefix("r_") ? String($0.dropFirst(2)) : $0 }
+    }
+}
+
+/// `GET`/`POST /v1/workspaces/{n}/router/chat`.
+public struct CaptainChat: Decodable, Equatable, Sendable {
+    public var workspace: Int
+    public var messages: [CaptainLine]
+
+    public init(workspace: Int, messages: [CaptainLine]) {
+        self.workspace = workspace; self.messages = messages
+    }
+}
+
+/// What the Captain chat draws, in order.
+public enum CaptainRow: Equatable, Sendable, Identifiable {
+    /// Your words in a bubble, or the Captain's on the ground.
+    case words(CaptainLine)
+    /// The tasks one answer handed out, one row per run.
+    case delegation(id: String, lines: [CaptainLine])
+    /// One line about a run: its finish, a handoff.
+    case note(CaptainLine)
+    /// The Captain quoting a mate.
+    case answer(CaptainLine)
+    /// A mate's question relayed to you, as a card.
+    case ask(CaptainLine)
+
+    public var id: String {
+        switch self {
+        case .words(let l), .note(let l), .answer(let l), .ask(let l): return l.id
+        case .delegation(let id, _): return id
+        }
+    }
+}
+
+/// A task's state that ends its run.
+private let ended: Set<String> = ["done", "failed", "canceled"]
+
+/// The chat's lines as rows: a run's task row leaves once its finish note
+/// is in, and the tasks one answer queued (same time) share a card.
+public func captainRows(_ lines: [CaptainLine]) -> [CaptainRow] {
+    let finished = Set(lines.filter { $0.kind == .status && ended.contains($0.state ?? "") }.compactMap(\.run))
+    var out: [CaptainRow] = []
+    for l in lines {
+        switch l.kind {
+        case .task:
+            if let r = l.run, finished.contains(r) { continue }
+            if case .delegation(let id, var group)? = out.last, group[0].createdAt == l.createdAt {
+                group.append(l)
+                out[out.count - 1] = .delegation(id: id, lines: group)
+            } else {
+                out.append(.delegation(id: l.id, lines: [l]))
+            }
+        case .status, .handoff, .bounce, .recall: out.append(.note(l))
+        case .answer: out.append(.answer(l))
+        case .ask: out.append(.ask(l))
+        case .text, .other: out.append(.words(l))
+        }
+    }
+    return out
+}
+
+extension Board {
+    /// Sets project `n`'s Captain chat from `GET` or `POST`.
+    public mutating func load(captain chat: CaptainChat) {
+        captain[chat.workspace] = chat.messages
+    }
+
+    /// A line from the stream: a known one (same `id`) is replaced in
+    /// place, a new one goes in by time.
+    public mutating func merge(captain n: Int, _ line: CaptainLine) {
+        var lines = captain[n] ?? []
+        if let i = lines.firstIndex(where: { $0.id == line.id }) {
+            lines[i] = line
+        } else {
+            var at = lines.count
+            while at > 0 && lines[at - 1].createdAt > line.createdAt { at -= 1 }
+            lines.insert(line, at: at)
+        }
+        captain[n] = lines
+    }
+}

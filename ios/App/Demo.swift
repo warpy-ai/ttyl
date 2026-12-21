@@ -259,6 +259,7 @@ enum Demo {
 
     static func artifactBytes(_ id: String, version n: Int) -> Data {
         if let body = bodies["\(id) \(n)"] { return Data(body.utf8) }
+        if let body = canvasBodies[id] { return Data(body.utf8) }
         if let e = extras.first(where: { $0.ref.id == id }) { return Data(e.body.utf8) }
         let lines = notesLines
         let body = n == 1

@@ -82,6 +82,8 @@ public enum StreamEvent: Equatable, Sendable {
     case session(SessionView)
     /// The owner picked another look on the Mac.
     case appearance(Appearance)
+    /// A Captain chat line is new, or a task line's state changed.
+    case captain(workspace: Int, line: CaptainLine)
     case other(String)
 }
 
@@ -155,6 +157,9 @@ extension StreamFrame: Decodable {
             event = .session(try c.decode(SessionView.self, forKey: .session))
         case "appearance":
             event = .appearance(try c.decode(Appearance.self, forKey: .appearance))
+        case "router_chat":
+            event = .captain(workspace: try c.decode(Int.self, forKey: .workspace),
+                             line: try c.decode(CaptainLine.self, forKey: .message))
         default:
             event = .other(type)
         }

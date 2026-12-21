@@ -1,10 +1,12 @@
 import SwiftUI
 import TtylKit
 
-/// One mate's conversation, with its helpers as tabs under the header. While
+/// One mate's conversation (canvas I2, frame 3), with its helpers as tabs
+/// under the header. Its replies sit on the ground, yours in bubbles. While
 /// it works, each run of its steps is one quiet row that opens them in a
-/// sheet; when the turn ends they fold into one line you can open again.
-/// The status line opens the mate's project.
+/// sheet, and its live line ends the conversation; when the turn ends they
+/// fold into one line you can open again. The button top right opens the
+/// mate's project; its name holds the mate's actions.
 struct MateScreen: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -37,8 +39,7 @@ struct MateScreen: View {
             VStack(spacing: 0) {
                 header(mate)
                 if !helpers.isEmpty { tabs(mate, helpers) }
-                Rectangle().fill(Theme.line).frame(height: 1)
-                conversation(shown)
+                conversation(shown).overlay(alignment: .top) { ChatFade() }
                 MateComposer(mate: shown, focused: $typing)
             }
             .background(Theme.bg.ignoresSafeArea())
@@ -51,6 +52,12 @@ struct MateScreen: View {
                 model.open(new)
             }
             .onChange(of: typing) { _, on in onTyping(on) }
+            // The Captain's chat says which of its messages this mate's work came from.
+            .task(id: mate.workspace) {
+                let n = mate.workspace
+                guard isCurrent, model.board.workspaces[n]?.crew == true, model.board.captain[n] == nil else { return }
+                await model.loadCaptain(n)
+            }
             .task {
                 // `-demo -demoFocusComposer`: start typing, for screenshots of the open field.
                 guard Self.focusesComposer, isCurrent else { return }
@@ -74,7 +81,7 @@ struct MateScreen: View {
             }
         } else {
             VStack(spacing: 12) {
-                Text("This mate closed.").font(.system(size: 17, weight: .semibold))
+                Text("This mate closed.").font(.step(.nav))
                 Button("Back") { dismiss() }.buttonStyle(ChipStyle())
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -94,67 +101,34 @@ struct MateScreen: View {
 
     // ---- header and tabs ---------------------------------------------------
 
+    /// Back, the mate's tile and name with its agent and state under them,
+    /// and the project's screen. The name opens the mate's actions: stop
+    /// it while it runs, its sessions, Later, Settle and Restart.
     private func header(_ mate: Mate) -> some View {
-        HStack(spacing: 10) {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.left").font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                    .frame(width: 44, height: 44)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Back")
-            Button { model.path.append(.project(mate.workspace)) } label: {
-                HStack(spacing: 10) {
-                    GlyphTile(slot: mate.slot, size: 32)
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 5) {
-                            Text(verbatim: "#\(mate.number)").font(Theme.mono(13, .medium)).foregroundStyle(Theme.dim)
-                            if let name = mate.name {
-                                Text(verbatim: name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                            }
-                        }
-                        HStack(spacing: 4) {
-                            (Text(statusLine(mate)).foregroundStyle(statusColor(mate))
-                                + Text(verbatim: place(mate)).foregroundStyle(Theme.dim))
-                                .lineLimit(1)
-                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(Theme.faint)
-                        }
-                        .font(.system(size: 12.5))
-                    }
-                }
-                .foregroundStyle(Theme.text)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(Text("Opens the project"))
-            Spacer()
-            if mate.status == .running {
-                Button { model.stop(mate.id) } label: {
-                    RoundedRectangle(cornerRadius: 3).fill(Theme.text).frame(width: 11, height: 11)
-                        .frame(width: 36, height: 36)
-                        .background(Theme.surface, in: Circle())
-                        .overlay(Circle().stroke(Theme.edge))
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(t("Stop {name}", ["name": mate.label]))
-            }
+        ChatHeader(onBack: { dismiss() }, onPanel: { model.path.append(.project(mate.workspace)) }) {
             Menu {
+                if mate.status == .running {
+                    Button(t("Stop {name}", ["name": mate.label]), systemImage: "stop.fill", role: .destructive) { model.stop(mate.id) }
+                }
                 Button("Sessions", systemImage: "clock.arrow.circlepath") { showSessions = true }
                 Button("Later", systemImage: "moon") { model.later(mate.id) }
                 Button("Settle", systemImage: "checkmark") { model.settle(mate.id) }
                 Button("Restart", systemImage: "arrow.clockwise") { model.restart(mate.id) }
             } label: {
-                Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                    .frame(width: 44, height: 44)
+                ChatTitle(name: mate.label, line: subline(mate)) { MateTile(slot: mate.slot, size: 24) }
             }
-            .accessibilityLabel("More")
+            .accessibilityHint(Text(t("Shows what you can do with it")))
         }
-        .padding(.horizontal, 6)
-        .padding(.top, 4)
-        .padding(.bottom, 8)
+    }
+
+    /// "Codex · working": the mate's agent and its state, amber when it
+    /// asks, red when it crashed.
+    private func subline(_ m: Mate) -> Text {
+        let look = MateLook(m, model.board)
+        let state = look.state == .error || m.waitsForRoom ? m.statusNote ?? look.tag : look.tag
+        let words = [agentName(model.agents.agent(of: m.model)?.label), state].compactMap { $0 }.joined(separator: " · ")
+        let color = look.state == .ask ? Theme.ask : look.state == .error ? Theme.errorText : Theme.dim
+        return Text(verbatim: words).foregroundStyle(color)
     }
 
     private func tabs(_ mate: Mate, _ helpers: [Mate]) -> some View {
@@ -173,12 +147,12 @@ struct MateScreen: View {
         return Button { tab = m.id == mateId ? nil : m.id } label: {
             HStack(spacing: 6) {
                 if m.isHelper {
-                    Circle().fill(state == .ask ? Theme.ask : (state == .working ? Theme.running : Theme.faint))
+                    Circle().fill(state == .ask ? Theme.ask : (state == .working ? Theme.working : Theme.faint))
                         .frame(width: 7, height: 7)
                 }
                 Text(verbatim: title).lineLimit(1)
             }
-            .font(.system(size: 14, weight: on ? .semibold : .medium))
+            .font(.step(.chip))
             .foregroundStyle(on ? Theme.text : Theme.dim)
             .padding(.horizontal, 12)
             .frame(height: 40)
@@ -187,35 +161,6 @@ struct MateScreen: View {
             }
         }
         .buttonStyle(.plain)
-    }
-
-    /// " · ttyl · Claude Code": the mate's workspace and its agent.
-    private func place(_ m: Mate) -> String {
-        ([model.board.workspaces[m.workspace]?.name, model.agents.agent(of: m.model)?.label] as [String?])
-            .compactMap { $0 }.map { " · " + $0 }.joined()
-    }
-
-    private func statusLine(_ m: Mate) -> String {
-        var parts: [String] = []
-        switch m.status {
-        case .running where m.waitsForRoom: parts.append(m.statusNote ?? t("waiting"))
-        case .running: parts.append(t("running · {ago}", ["ago": Theme.ago(m.statusSince)]))
-        case .ask: parts.append(t("needs you"))
-        case .error: parts.append(m.statusNote ?? t("error"))
-        case .stalled: parts.append(t("stalled"))
-        case .waiting: parts.append(t("waiting"))
-        case .unreachable: parts.append(MateLook.offline(m))
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    private func statusColor(_ m: Mate) -> Color {
-        switch m.status {
-        case .running: return Theme.running
-        case .ask: return Theme.ask
-        case .error: return Theme.errorText
-        default: return Theme.dim
-        }
     }
 
     // ---- conversation ------------------------------------------------------
@@ -239,43 +184,56 @@ struct MateScreen: View {
                 // laid out, so a scroll to the end landed short, opened at the
                 // top, or left the screen blank until you scrolled. A load is
                 // at most a page of messages, cheap to lay out in full.
-                VStack(alignment: .leading, spacing: 14) {
+                // Each row keeps its own room above and below, as the canvas spaces them.
+                VStack(alignment: .leading, spacing: 0) {
+                    if let task = captainTask(m) {
+                        FromCaptainChip(tag: task.tag) { model.path.append(.captain(m.workspace)) }
+                    }
                     if messages.isEmpty && turn == nil {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                     }
                     ForEach(messages) { msg in
                         if msg.id == firstWhileAway { AwayDivider() }
-                        if msg.id == anchor, let turn { TurnSteps(turn: turn) { steps = $0 } }
+                        if msg.id == anchor, let turn { TurnSteps(turn: turn) { steps = $0 }.padding(.vertical, 4) }
                         MessageRow(message: msg)
                     }
+                    if let pr = m.prs.last, m.finishedPr == nil, pr.state != .closed {
+                        PullChips(pr: pr, loads: isCurrent)
+                    }
                     if let turn, turn.isRunning || anchor == nil, turn.entries.count > 0 || turn.draft != nil {
-                        TurnSteps(turn: turn) { steps = $0 }
+                        TurnSteps(turn: turn) { steps = $0 }.padding(.vertical, 4)
                     }
                     if let last = messages.last(where: { $0.role == .mate }), !last.options.isEmpty,
                        last.id == messages.last?.id {
-                        FlowChips(options: last.options) { model.send($0, to: m.id) }
+                        FlowChips(options: last.options) { model.send($0, to: m.id) }.padding(.vertical, 8)
                     }
                     // This mate handed work to a name nobody has: it waits for you.
                     ForEach(model.board.proposals.filter { $0.from == m.id }) { r in
                         ProposalCard(route: r)
+                            .padding(.vertical, 8)
                             .transition(Motion.slide(.bottom, reduce: reduceMotion))
                     }
-                    if let a = approval {
-                        ApprovalInline(approval: a, onDenyNote: { denying = a },
-                                       onReview: { model.path.append(.review(m.parent ?? m.id)) })
-                    } else if let mg = merge {
-                        MergeInline(merge: mg, onSendNote: { declining = mg })
-                    } else if let pr = m.finishedPr {
-                        FinishedCard(pr: pr)
-                            .transition(Motion.slide(.bottom, reduce: reduceMotion))
+                    Group {
+                        if let a = approval {
+                            ApprovalInline(approval: a, onDenyNote: { denying = a },
+                                           onReview: { model.path.append(.review(m.parent ?? m.id)) })
+                        } else if let mg = merge {
+                            MergeInline(merge: mg, onSendNote: { declining = mg })
+                        } else if let pr = m.finishedPr {
+                            FinishedCard(pr: pr)
+                                .transition(Motion.slide(.bottom, reduce: reduceMotion))
+                        }
                     }
+                    .padding(.vertical, 8)
                     Color.clear.frame(height: 1).id("end")
                         .onGeometryChange(for: Bool.self) { g in
                             g.frame(in: .scrollView).minY > (g.bounds(of: .scrollView)?.height ?? .infinity) + 240
                         } action: { scrolledUp = $0 }
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 16)
+                .padding(.horizontal, 20)
+                .padding(.top, 4)
+                // The composer's top is 32 pt under the last line, as the canvas has it.
+                .padding(.bottom, 31)
                 .animation(reduceMotion ? nil : Motion.settle, value: model.board.proposals.map(\.id))
             }
             // Scrolling keeps the keyboard up, to read back while typing. A tap
@@ -320,6 +278,11 @@ struct MateScreen: View {
         // Each conversation scrolls on its own: a helper's tab opens at its
         // latest, not at the offset the last one was left at.
         .id(m.id)
+    }
+
+    /// The Captain's newest task for this mate, when its work came from the Captain.
+    private func captainTask(_ m: Mate) -> CaptainLine? {
+        model.board.captain[m.workspace]?.last { $0.kind == .task && $0.mateId == m.id }
     }
 
     /// The steps sheet follows the turn as it moves on: new steps, their
@@ -373,10 +336,11 @@ struct MessageRow: View {
 
     private func note(_ text: String) -> some View {
         Text(verbatim: text)
-            .font(.system(size: 12.5))
+            .font(.step(.cap))
             .foregroundStyle(Theme.faint)
             .frame(maxWidth: .infinity)
             .multilineTextAlignment(.center)
+            .padding(.vertical, 8)
     }
 
     @ViewBuilder
@@ -388,7 +352,7 @@ struct MessageRow: View {
                     // A page's message to its mate (docs/ARTIFACTS-PHASE-3.md, C8):
                     // what you did on the page, sent by the page.
                     Text(t("from the page {title}", ["title": page.title]))
-                        .font(.system(size: 12))
+                        .font(.step(.cap))
                         .foregroundStyle(Theme.faint)
                 }
                 if !message.attachments.isEmpty {
@@ -396,19 +360,17 @@ struct MessageRow: View {
                         .padding(.leading, 60)
                 }
                 if !message.text.isEmpty {
-                    HStack {
-                        Spacer(minLength: 60)
-                        Text(message.text)
-                            .font(.system(size: Theme.Size.body))
-                            // Your edit or comments on a doc, as ttyld told the mate: the diff can be long.
-                            .lineLimit(message.artifact == nil ? nil : 6)
-                            .padding(.horizontal, 14).padding(.vertical, 9)
-                            .background(Theme.raised, in: UnevenRoundedRectangle(
-                                topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 6, topTrailingRadius: 18))
-                            .textSelection(.enabled)
-                            // You took it back: it stays, faded, so the mate's stop reads in place.
-                            .opacity(message.withdrawn ? 0.45 : 1)
-                    }
+                    Text(message.text)
+                        .type(.body)
+                        // Your edit or comments on a doc, as ttyld told the mate: the diff can be long.
+                        .lineLimit(message.artifact == nil ? nil : 6)
+                        .padding(Theme.Metric.bubblePadding)
+                        .background(Theme.raised, in: RoundedRectangle(cornerRadius: Theme.Metric.bubbleRadius))
+                        .textSelection(.enabled)
+                        // You took it back: it stays, faded, so the mate's stop reads in place.
+                        .opacity(message.withdrawn ? 0.45 : 1)
+                        // The canvas caps the words at 290 pt, inside the bubble's padding.
+                        .frame(maxWidth: Theme.Metric.bubbleWidth + 32, alignment: .trailing)
                 }
                 if let artifact = message.artifact {
                     ArtifactCard(ref: artifact)
@@ -416,23 +378,25 @@ struct MessageRow: View {
                 if let route = message.route, route.chipped {
                     RouteChipView(route: route, withdrawn: message.withdrawn)
                 } else if message.withdrawn {
-                    Text("withdrawn").font(.system(size: 12)).foregroundStyle(Theme.faint)
+                    Text("withdrawn").font(.step(.cap)).foregroundStyle(Theme.faint)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.vertical, 10)
         case .mate:
             VStack(alignment: .leading, spacing: 4) {
                 if let from = message.from {
-                    Text(t("from {name}", ["name": from])).font(.system(size: 12)).foregroundStyle(Theme.faint)
+                    Text(t("from {name}", ["name": from])).font(.step(.cap)).foregroundStyle(Theme.faint)
+                        .padding(.top, 8)
                 }
                 if let artifact = message.artifact {
                     // An artifact message's text is just its title, which the card shows.
-                    ArtifactCard(ref: artifact)
+                    ArtifactCard(ref: artifact).padding(.vertical, 8)
                 } else if let file = message.file {
                     // A sent file's text is just its name, which the card shows.
-                    FileCard(source: .sent(file))
+                    FileCard(source: .sent(file)).padding(.vertical, 8)
                 } else {
-                    MarkdownView(message.text)
+                    ChatText(text: message.text, room: 8)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -461,21 +425,21 @@ struct ApprovalInline: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Circle().fill(Theme.ask).frame(width: 8, height: 8)
-                Text(ReviewView.title(approval)).font(.system(size: Theme.Size.body, weight: .semibold))
+                PathIcon(d: ChatIcon.ask).stroke(Theme.ask, size: 16, width: 2)
+                Text(ReviewView.title(approval)).font(.step(.row))
                 Spacer()
                 Button("Details", action: onReview)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.step(.chip))
                     .foregroundStyle(Theme.dim)
                     .buttonStyle(.plain)
                     .frame(minHeight: 32)
             }
             if !approval.inputPreview.isEmpty {
-                Text(verbatim: approval.inputPreview).font(Theme.mono(13)).lineLimit(expanded ? nil : 4)
+                Text(verbatim: approval.inputPreview).font(.step(.code)).lineLimit(expanded ? nil : 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shown = $0 }
                     .background(alignment: .topLeading) {
-                        Text(verbatim: approval.inputPreview).font(Theme.mono(13))
+                        Text(verbatim: approval.inputPreview).font(.step(.code))
                             .fixedSize(horizontal: false, vertical: true)
                             .hidden()
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { full = $0 }
@@ -501,9 +465,7 @@ struct ApprovalInline: View {
                 .buttonStyle(PillButtonStyle(primary: true, height: 42))
             }
         }
-        .padding(14)
-        .background(Theme.ask.opacity(0.07), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.ask.opacity(0.35)))
+        .askCard(Theme.ask)
     }
 }
 
@@ -522,16 +484,16 @@ struct MergeInline: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Circle().fill(Theme.ask).frame(width: 8, height: 8)
-                Text(t("Asks you to merge")).font(.system(size: Theme.Size.body, weight: .semibold))
+                PathIcon(d: ChatIcon.ask).stroke(Theme.ask, size: 16, width: 2)
+                Text(t("Asks you to merge")).font(.step(.row))
                 Spacer()
                 Button(merge.pr) { if let url = URL(string: merge.url) { openURL(url) } }
-                    .font(Theme.mono(13))
+                    .font(.step(.code))
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.dim)
             }
             if !merge.summary.isEmpty {
-                Text(verbatim: merge.summary).font(.system(size: 14)).foregroundStyle(Theme.dim)
+                Text(verbatim: merge.summary).font(.step(.sub)).foregroundStyle(Theme.dim)
             }
             if !merge.set.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -541,10 +503,10 @@ struct MergeInline: View {
                             Text(verbatim: mark.glyph)
                                 .foregroundStyle(mark.ok == true ? Theme.ok : (mark.ok == false ? Theme.errorText : Theme.faint))
                             Button(p.id) { if let url = URL(string: p.url) { openURL(url) } }
-                                .font(Theme.mono(12.5))
+                                .font(.step(.code))
                                 .buttonStyle(.plain)
                             if let title = p.title {
-                                Text(verbatim: title).font(.system(size: 12.5)).foregroundStyle(Theme.dim).lineLimit(1)
+                                Text(verbatim: title).font(.step(.cap)).foregroundStyle(Theme.dim).lineLimit(1)
                             }
                         }
                     }
@@ -552,17 +514,17 @@ struct MergeInline: View {
             }
             if choice == .waiting {
                 Text(t("Waiting until every one is green. ttyl merges them all then."))
-                    .font(.system(size: 13)).foregroundStyle(Theme.faint)
+                    .font(.step(.sub)).foregroundStyle(Theme.faint)
             } else if choice == .mixed || choice == .none {
                 Text(choice == .mixed ? t("Only some of these are green.") : t("None of these is green yet."))
-                    .font(.system(size: 13)).foregroundStyle(Theme.faint)
+                    .font(.step(.sub)).foregroundStyle(Theme.faint)
             }
             if let note = merge.note {
                 Text(verbatim: merge.set.isEmpty ? t("Couldn't merge: {note}", ["note": note]) : note)
-                    .font(.system(size: 13)).foregroundStyle(Theme.errorText)
+                    .font(.step(.sub)).foregroundStyle(Theme.errorText)
             }
             if merge.state == .merging {
-                Text(t("Merging…")).font(.system(size: 13)).foregroundStyle(Theme.faint)
+                Text(t("Merging…")).font(.step(.sub)).foregroundStyle(Theme.faint)
             }
             HStack(spacing: 8) {
                 Button(action: onSendNote) {
@@ -578,9 +540,7 @@ struct MergeInline: View {
                 mergeButton
             }
         }
-        .padding(14)
-        .background(Theme.ask.opacity(0.07), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.ask.opacity(0.35)))
+        .askCard(Theme.ask)
     }
 
     private var merging: Bool { merge.state == .merging }
@@ -631,12 +591,12 @@ struct FinishedCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Circle().fill(Theme.ok).frame(width: 8, height: 8)
-                Text(t("Finished")).font(.system(size: Theme.Size.body, weight: .semibold))
+                Text(t("Finished")).font(.step(.row))
                 Spacer()
-                Text(verbatim: "#\(pr.number)").font(Theme.mono(13)).foregroundStyle(Theme.dim)
+                Text(verbatim: "#\(pr.number)").font(.step(.code)).foregroundStyle(Theme.dim)
             }
             if let title = pr.title {
-                Text(verbatim: title).font(.system(size: 14)).foregroundStyle(Theme.text)
+                Text(verbatim: title).font(.step(.sub)).foregroundStyle(Theme.text)
             }
             HStack(spacing: 8) {
                 Button(t("Open PR")) {
@@ -647,10 +607,49 @@ struct FinishedCard: View {
                     .buttonStyle(PillButtonStyle(primary: true, height: 42))
             }
         }
-        .padding(14)
-        .background(Theme.ok.opacity(0.07), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.ok.opacity(0.35)))
+        .askCard(Theme.ok)
         .sheet(isPresented: $diffing) { PullDiffView(pr: pr).presentationDetents([.large]) }
+    }
+}
+
+/// The mate's open pull request as two chips under its words (canvas I2):
+/// the PR, which opens it, and what it changes, which opens its diff.
+private struct PullChips: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.openURL) private var openURL
+    let pr: PrLink
+    /// The page on screen: only it fetches what the PR changes.
+    let loads: Bool
+    @State private var detail: PullDetail?
+    @State private var diffing = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button { if let url = URL(string: pr.url) { openURL(url) } } label: {
+                ChatChip(text: "#\(pr.number)") {
+                    PathIcon(d: ChatIcon.pull).stroke(Theme.text.opacity(0.85), size: 15)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(t("Open PR"))
+            if let d = detail {
+                Button { diffing = true } label: { ChatChip(text: Self.changes(d)) { EmptyView() } }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(t("Open diff"))
+            }
+        }
+        .padding(.vertical, 8)
+        .task(id: loads ? pr.id : nil) {
+            guard loads, detail?.number != pr.number else { return }
+            detail = try? await model.pullDetail(repo: pr.repo, number: pr.number)
+        }
+        .sheet(isPresented: $diffing) { PullDiffView(pr: pr).presentationDetents([.large]) }
+    }
+
+    /// "3 files · +84 −21".
+    static func changes(_ d: PullDetail) -> String {
+        let args: [String: Any] = ["n": d.changedFiles, "add": d.additions, "del": d.deletions]
+        return d.changedFiles == 1 ? t("1 file · +{add} −{del}", args) : t("{n} files · +{add} −{del}", args)
     }
 }
 
@@ -671,7 +670,7 @@ struct PullDiffView: View {
                 case nil:
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .failure(let f):
-                    Text(verbatim: f.message).font(.system(size: 15)).foregroundStyle(Theme.errorText)
+                    Text(verbatim: f.message).font(.step(.body)).foregroundStyle(Theme.errorText)
                         .multilineTextAlignment(.center).padding(24)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .success(let detail):
@@ -698,7 +697,7 @@ struct PullDiffView: View {
 
     private func fileSection(_ file: PullFile) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: file.path).font(Theme.mono(12.5)).foregroundStyle(Theme.text)
+            Text(verbatim: file.path).font(.step(.code)).foregroundStyle(Theme.text)
                 .padding(.horizontal, 14).padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.raised)
@@ -717,7 +716,7 @@ struct FlowChips: View {
     var body: some View {
         FlowLayout(spacing: 8) {
             ForEach(options, id: \.self) { o in
-                Button(o) { onPick(o) }.buttonStyle(ChipStyle())
+                Button(o) { onPick(o) }.buttonStyle(OptionStyle())
             }
         }
     }
@@ -729,9 +728,9 @@ private struct AwayDivider: View {
     var body: some View {
         HStack(spacing: 10) {
             Rectangle().fill(Theme.line).frame(height: 1)
-            Text(t("While you were away").uppercased())
-                .font(.system(size: 11, weight: .semibold)).tracking(0.8)
-                .foregroundStyle(Theme.faint)
+            Text(t("While you were away"))
+                .font(.step(.section))
+                .foregroundStyle(Theme.dim)
                 .fixedSize()
             Rectangle().fill(Theme.line).frame(height: 1)
         }

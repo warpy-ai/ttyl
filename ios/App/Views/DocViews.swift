@@ -18,6 +18,15 @@ struct DocView: View {
     let id: String
     let version: Int
     let text: String
+    /// Full screen on a project (canvas I3): who made it and when over the
+    /// doc, set at the body size with the canvas's headings. Its margin
+    /// shows once it has comments or you choose to comment.
+    var screen: Screen?
+
+    struct Screen {
+        var meta: String
+        var commenting: Bool
+    }
 
     /// Each version's diff to the one shown, by "<from>><to>"; nil when
     /// there is none, as for a pruned version.
@@ -58,16 +67,25 @@ struct DocView: View {
 
     var body: some View {
         let l = layout()
+        let margin = screen.map { $0.commenting || !(model.board.comments[id] ?? []).isEmpty } ?? true
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    if let screen {
+                        Text(verbatim: screen.meta)
+                            .type(.cap)
+                            .foregroundStyle(Theme.dim)
+                            .padding(.leading, margin ? 38 : 0)
+                    }
                     if !l.adrift.isEmpty { adrift(l.adrift) }
                     ForEach(Array(l.blocks.enumerated()), id: \.offset) { i, b in
-                        row(i, b, here: l.byBlock[i] ?? [], writing: composing.map { Markdown.blockOf(l.blocks, line: $0.line) == i } ?? false)
+                        row(i, b, here: l.byBlock[i] ?? [], writing: composing.map { Markdown.blockOf(l.blocks, line: $0.line) == i } ?? false,
+                            margin: margin)
+                            .padding(.top, screen == nil ? (b.item ? 0 : 8) : Self.gap(after: i > 0 ? l.blocks[i - 1] : nil, b))
                             .id(i)
                     }
                 }
-                .padding(.leading, 6)
+                .padding(.leading, margin ? 6 : 20)
                 .padding(.trailing, 20)
                 .padding(.top, 10)
                 .padding(.bottom, 40)
@@ -83,36 +101,57 @@ struct DocView: View {
         .task(id: "\(version) \(l.from)") { await loadDiffs(l.from) }
     }
 
-    private func row(_ i: Int, _ b: DocBlock, here: [PlacedComment], writing: Bool) -> some View {
+    private func row(_ i: Int, _ b: DocBlock, here: [PlacedComment], writing: Bool, margin: Bool) -> some View {
         let open = here.filter(\.comment.isOpen).count
         return HStack(alignment: .top, spacing: 2) {
-            Button { compose(b.line) } label: {
-                Text(verbatim: open > 0 ? "\(open)" : "+")
-                    .font(.system(size: open > 0 ? 12 : 15, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(open > 0 ? Theme.bg : Theme.held)
-                    .frame(width: 22, height: 22)
-                    .background(open > 0 ? Theme.text : Color.clear, in: Circle())
-                    .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(open > 0
-                ? t("Comment on line {line}; {n} open", ["line": b.line, "n": open])
-                : t("Comment on line {line}", ["line": b.line]))
+            if margin { marginButton(b, open: open) }
             VStack(alignment: .leading, spacing: 8) {
-                MarkdownView(blocks: b.blocks, size: 16)
-                    .padding(.top, 7)
+                if screen != nil {
+                    ScreenBlock(blocks: b.blocks)
+                } else {
+                    MarkdownView(blocks: b.blocks)
+                        .padding(.top, 7)
+                }
                 ForEach(here, id: \.comment.id) { p in DocNote(comment: p.comment, shown: version) }
                 if writing, let spot = composing { composer(spot) }
             }
         }
-        .padding(.top, b.item ? 0 : 8)
+    }
+
+    /// The space above block `b` full screen, as the canvas's margins
+    /// collapse: a title keeps 8 above and 10 below, a heading 18 and 6,
+    /// other blocks 10 apart and list items 4.
+    private static func gap(after prev: DocBlock?, _ b: DocBlock) -> CGFloat {
+        func level(_ b: DocBlock) -> Int? {
+            if case .heading(let level, _) = b.blocks.first { return level }
+            return nil
+        }
+        if prev?.item == true && b.item { return 4 }
+        let below: CGFloat = prev.map { p in level(p).map { $0 == 1 ? 10 : 6 } ?? 10 } ?? 8
+        let above: CGFloat = level(b).map { $0 == 1 ? 8 : 18 } ?? 0
+        return max(below, above)
+    }
+
+    private func marginButton(_ b: DocBlock, open: Int) -> some View {
+        Button { compose(b.line) } label: {
+            Text(verbatim: open > 0 ? "\(open)" : "+")
+                .font((open > 0 ? Font.step(.section) : Font.step(.row)).monospacedDigit())
+                .foregroundStyle(open > 0 ? Theme.bg : Theme.held)
+                .frame(width: 22, height: 22)
+                .background(open > 0 ? Theme.text : Color.clear, in: Circle())
+                .frame(width: 36, height: 36)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(open > 0
+            ? t("Comment on line {line}; {n} open", ["line": b.line, "n": open])
+            : t("Comment on line {line}", ["line": b.line]))
     }
 
     private func adrift(_ list: [PlacedComment]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("On lines that changed since")
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.step(.section))
                 .foregroundStyle(Theme.dim)
             ForEach(list, id: \.comment.id) { p in DocNote(comment: p.comment, shown: version) }
         }
@@ -124,7 +163,7 @@ struct DocView: View {
         VStack(alignment: .trailing, spacing: 8) {
             TextField(t("Comment on line {line} for the mate", ["line": spot.line]), text: $draft, axis: .vertical)
                 .lineLimit(1...6)
-                .font(.system(size: 15))
+                .font(.step(.body))
                 .focused($typing)
                 .disabled(posting)
                 .padding(.horizontal, 12)
@@ -134,7 +173,7 @@ struct DocView: View {
                 .onAppear { typing = true }
             if let error {
                 Text(verbatim: error)
-                    .font(.system(size: 13))
+                    .font(.step(.sub))
                     .foregroundStyle(Theme.errorText)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -191,6 +230,30 @@ struct DocView: View {
     }
 }
 
+/// A doc's block full screen, set as the canvas sets a doc: text at the
+/// body size a step under the titles' ink, a title at 24 / 30 and a
+/// heading at 19 / 26.
+private struct ScreenBlock: View {
+    let blocks: [MarkdownBlock]
+
+    var body: some View {
+        if blocks.count == 1, case .heading(let level, let text) = blocks[0] {
+            let (size, line): (CGFloat, CGFloat) = level == 1 ? (24, 30) : (19, 26)
+            let gap = max(0, line - (UIFont(name: Theme.face(.semibold), size: size)?.lineHeight ?? size * 1.21))
+            Text(MarkdownView.inline(text))
+                .font(Theme.sans(size, .semibold, relativeTo: level == 1 ? .title : .title3))
+                .lineSpacing(gap)
+                .padding(.vertical, gap / 2)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+        } else {
+            MarkdownView(blocks: blocks, size: Theme.Step.body.size)
+                .foregroundStyle(Theme.text.opacity(0.85))
+                .padding(.vertical, Theme.leading(Theme.Step.body.size) / 2)
+        }
+    }
+}
+
 /// One comment: what you said, where, and whether the mate has it yet.
 struct DocNote: View {
     let comment: ArtifactComment
@@ -205,11 +268,11 @@ struct DocNote: View {
             ?? (c.sentAt != nil ? t("sent to the mate") : t("not sent yet"))
         VStack(alignment: .leading, spacing: 4) {
             Text(verbatim: c.body)
-                .font(.system(size: 15))
+                .font(.step(.body))
                 .foregroundStyle(c.isOpen ? Theme.text : Theme.dim)
                 .fixedSize(horizontal: false, vertical: true)
             Text(verbatim: place + " · " + state)
-                .font(.system(size: 12.5))
+                .font(.step(.cap))
                 .foregroundStyle(c.isOpen ? Theme.faint : Theme.ok)
         }
         .padding(.leading, 14)
@@ -251,7 +314,7 @@ struct DocEditorView: View {
         VStack(spacing: 0) {
             if case .editing(_, _, _, let error?) = edit {
                 Text(verbatim: error)
-                    .font(.system(size: 13))
+                    .font(.step(.sub))
                     .foregroundStyle(Theme.errorText)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
@@ -262,7 +325,7 @@ struct DocEditorView: View {
                     .transition(Motion.slide(.top, reduce: reduceMotion))
             }
             TextEditor(text: $text)
-                .font(Theme.mono(14))
+                .font(.step(.code))
                 .scrollContentBackground(.hidden)
                 .textInputAutocapitalization(.sentences)
                 .disabled({ if case .saving = edit { return true } else { return false } }())
@@ -313,14 +376,14 @@ struct StaleEdit: View {
             Text(verbatim: mine
                 ? t("v{n} was saved elsewhere while you edited v{base}. Your text is still here.", ["n": latest, "base": base])
                 : t("The mate published v{n} while you edited v{base}. Your text is still here.", ["n": latest, "base": base]))
-                .font(.system(size: 14, weight: .medium))
+                .font(.step(.chip))
                 .fixedSize(horizontal: false, vertical: true)
             ArtifactChangesView(id: view.id, from: base, to: latest)
                 .frame(height: 150)
                 .background(Theme.bg, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
             if let error = ready?.error {
-                Text(verbatim: error).font(.system(size: 13)).foregroundStyle(Theme.errorText)
+                Text(verbatim: error).font(.step(.sub)).foregroundStyle(Theme.errorText)
             }
             if let theirs = ready?.theirs {
                 VStack(alignment: .leading, spacing: 8) {

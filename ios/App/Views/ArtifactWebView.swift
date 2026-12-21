@@ -319,12 +319,12 @@ private struct GrantPrompt: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 12) {
                 Image(systemName: grant.symbol)
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.step(.row))
                     .foregroundStyle(Theme.ask)
                     .frame(width: 36, height: 36)
                     .background(Theme.ask.opacity(0.14), in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
                 Text(verbatim: grant.asking)
-                    .font(.system(size: Theme.Size.body, weight: .medium))
+                    .font(.step(.row))
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -358,7 +358,7 @@ struct ArtifactGrantsRow: View {
                 ForEach(view.grants, id: \.self) { grant in
                     Menu {
                         Section(grant.revokes) {
-                            Button(role: .destructive) { revoke(grant) } label: { Text("Revoke") }
+                            Button(role: .destructive) { Self.revoke(grant, on: view, model) } label: { Text("Revoke") }
                         }
                     } label: {
                         HStack(spacing: 5) {
@@ -374,7 +374,8 @@ struct ArtifactGrantsRow: View {
         }
     }
 
-    private func revoke(_ grant: ArtifactGrant) {
+    /// Takes `grant` back from the page; the artifact screen's menu does too.
+    static func revoke(_ grant: ArtifactGrant, on view: ArtifactView, _ model: AppModel) {
         Task {
             do { try await model.setGrant(view.id, grant, on: false) } catch { model.show(error) }
         }

@@ -40,6 +40,9 @@ enum Theme {
     static var held: Color { look[.held] }
     /// A running mate: ink, never the accent.
     static var running: Color { look[.running] }
+    /// The dot of a project or mate at work in a list: blue, the first
+    /// mate tint, as the canvas draws it.
+    static var working: Color { tint(slot: 0) }
     /// The one primary action on a screen. Never a status.
     static var accent: Color { look[.accent] }
     /// Text on the accent.
@@ -97,17 +100,130 @@ enum Theme {
 
     // ---- type --------------------------------------------------------------
 
-    /// Five sizes; hierarchy comes from weight and space.
-    enum Size {
-        static let title: CGFloat = 30
-        static let headline: CGFloat = 17
-        static let body: CGFloat = 15
-        static let callout: CGFloat = 13
-        static let caption: CGFloat = 11.5
+    /// The phone's type steps (canvas I6): Inter and JetBrains Mono, in
+    /// points, each with its line height. Weights are 400, 500 and 600.
+    /// Nothing is under 13 pt, and Dynamic Type scales every step from the
+    /// iOS text style it stands in for.
+    enum Step: CaseIterable {
+        /// Screen titles: Projects, Inbox, Artifacts.
+        case large
+        /// The header of a pushed screen; sheet titles.
+        case nav
+        /// Every message, the Captain's and a mate's alike; input text.
+        case body
+        /// A project or mate at the start of a row.
+        case row
+        /// Update lines, a row's second line, status.
+        case sub
+        /// Chips and buttons in a card, card heads.
+        case chip
+        /// Group names, in sentence case.
+        case section
+        /// Times, counts, sublines under a nav title.
+        case cap
+        /// Commands, paths, logs.
+        case code
+
+        var size: CGFloat {
+            switch self {
+            case .large: return 30
+            case .nav, .body, .row: return 17
+            case .sub: return 15
+            case .chip, .section, .code: return 14
+            case .cap: return 13
+            }
+        }
+
+        var lineHeight: CGFloat {
+            switch self {
+            case .large: return 36
+            case .nav, .row: return 22
+            case .body: return 25
+            case .sub: return 20
+            case .chip, .section, .cap: return 18
+            case .code: return 21
+            }
+        }
+
+        var weight: Font.Weight {
+            switch self {
+            case .large, .nav: return .semibold
+            case .row, .chip, .section: return .medium
+            case .body, .sub, .cap, .code: return .regular
+            }
+        }
+
+        /// Letter spacing in points: the large title is set tight.
+        var tracking: CGFloat { self == .large ? -0.6 : 0 }
+
+        var textStyle: Font.TextStyle {
+            switch self {
+            case .large: return .largeTitle
+            case .nav: return .headline
+            case .body, .row: return .body
+            case .sub: return .subheadline
+            case .chip, .section, .code: return .callout
+            case .cap: return .footnote
+            }
+        }
+
+        var font: Font { self == .code ? Theme.mono(size, relativeTo: textStyle) : Theme.sans(size, weight, relativeTo: textStyle) }
     }
 
-    static func mono(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .monospaced)
+    /// Inter at `size`, scaled with Dynamic Type like `style`. 700 is gone:
+    /// a bolder weight reads as 600.
+    static func sans(_ size: CGFloat, _ weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body) -> Font {
+        .custom(face(weight), size: size, relativeTo: style)
+    }
+
+    /// JetBrains Mono at `size`. Only its regular weight ships, so a
+    /// heavier one is set regular too.
+    static func mono(_ size: CGFloat, _ weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .callout) -> Font {
+        .custom(monoFace, size: size, relativeTo: style)
+    }
+
+    static let monoFace = "JetBrainsMono-Regular"
+
+    /// The gap between lines that gives Inter at `size` the body's line
+    /// height ratio, 25 over 17.
+    static func leading(_ size: CGFloat) -> CGFloat {
+        let natural = UIFont(name: face(.regular), size: size)?.lineHeight ?? size * 1.21
+        return max(0, size * Step.body.lineHeight / Step.body.size - natural)
+    }
+
+    static func face(_ weight: Font.Weight) -> String {
+        switch weight {
+        case .regular, .light, .thin, .ultraLight: return "Inter-Regular"
+        case .medium: return "Inter-Medium"
+        default: return "Inter-SemiBold"
+        }
+    }
+
+    /// The sizes the canvas fixes, in points (I6, "Sizes").
+    enum Metric {
+        /// A project's row and its mark.
+        static let projectRow: CGFloat = 54
+        static let projectMark: CGFloat = 30
+        /// An update line under a project, and its mate's glyph.
+        static let updateLine: CGFloat = 30
+        static let updateGlyph: CGFloat = 20
+        /// A mate's row on the project screen, and its glyph.
+        static let mateRow: CGFloat = 56
+        static let mateGlyph: CGFloat = 30
+        /// The composer: its height, corner and round buttons.
+        static let composer: CGFloat = 54
+        static let composerRadius: CGFloat = 28
+        static let composerButton: CGFloat = 40
+        /// A card's corner and padding, and the buttons in it.
+        static let cardRadius: CGFloat = 20
+        static let cardPadding = EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)
+        static let cardButton: CGFloat = 36
+        /// Your message's bubble.
+        static let bubbleRadius: CGFloat = 22
+        static let bubblePadding = EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)
+        static let bubbleWidth: CGFloat = 290
+        /// The least a control takes.
+        static let touch: CGFloat = 44
     }
 
     // ---- tints -------------------------------------------------------------
@@ -303,7 +419,41 @@ extension Color {
     }
 }
 
+extension Font {
+    /// A type step's font, without its line height: for a `Text` joined
+    /// to others. Use `.type(_:)` on a view.
+    static func step(_ s: Theme.Step) -> Font { s.font }
+}
+
+/// A step's font with its line box: the gap between lines, and half of it
+/// above the first and below the last, as CSS sets a line height.
+private struct TypeStep: ViewModifier {
+    let step: Theme.Step
+    @ScaledMetric private var size: CGFloat
+    @ScaledMetric private var lineHeight: CGFloat
+
+    init(_ step: Theme.Step) {
+        self.step = step
+        _size = ScaledMetric(wrappedValue: step.size, relativeTo: step.textStyle)
+        _lineHeight = ScaledMetric(wrappedValue: step.lineHeight, relativeTo: step.textStyle)
+    }
+
+    func body(content: Content) -> some View {
+        let face = step == .code ? Theme.monoFace : Theme.face(step.weight)
+        let natural = UIFont(name: face, size: size)?.lineHeight ?? size * 1.21
+        let gap = max(0, lineHeight - natural)
+        content
+            .font(step.font)
+            .tracking(step.tracking)
+            .lineSpacing(gap)
+            .padding(.vertical, gap / 2)
+    }
+}
+
 extension View {
+    /// Sets a type step: its font, tracking and line height.
+    func type(_ step: Theme.Step) -> some View { modifier(TypeStep(step)) }
+
     /// A surface card with a hairline edge.
     func card(_ radius: CGFloat = Theme.Radius.card, border: Color = Theme.edge) -> some View {
         background(Theme.surface, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
@@ -320,7 +470,7 @@ struct PillButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 16, weight: .semibold))
+            .font(.step(.row))
             .frame(maxWidth: .infinity, minHeight: height)
             .foregroundStyle(primary ? Theme.onAccent : (destructive ? Theme.errorText : Theme.text))
             .background(primary ? Theme.accent : Theme.surface,
@@ -344,10 +494,10 @@ struct ChipStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 13, weight: .medium))
+            .font(.step(.chip))
             .foregroundStyle(primary ? Theme.onAccent : selected ? Theme.bg : Theme.text)
-            .padding(.horizontal, Theme.Space.s3)
-            .frame(minHeight: 32)
+            .padding(.horizontal, Theme.Space.s4)
+            .frame(minHeight: Theme.Metric.cardButton)
             .background(primary ? Theme.accent : selected ? Theme.text : Theme.surface, in: Capsule())
             .overlay { if !selected && !primary { Capsule().stroke(Theme.edge) } }
             .opacity(configuration.isPressed ? 0.7 : 1)
