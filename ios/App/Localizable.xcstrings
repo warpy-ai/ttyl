@@ -2171,6 +2171,16 @@
         }
       }
     },
+    "Opens {name}’s chat": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre a conversa de {name}"
+          }
+        }
+      }
+    },
     "Orange": {
       "localizations": {
         "pt-BR": {
@@ -3841,6 +3851,16 @@
         }
       }
     },
+    "To {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para {name}"
+          }
+        }
+      }
+    },
     "Tool": {
       "localizations": {
         "pt-BR": {
@@ -5337,6 +5357,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "{name} · líder"
+          }
+        }
+      }
+    },
+    "{name}, line {line}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{name}, linha {line}"
           }
         }
       }

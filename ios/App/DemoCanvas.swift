@@ -132,6 +132,16 @@ extension Demo {
         Attachment(name: "Launch plan", path: "", kind: .file, size: 0, artifact: "ca3"),
     ]
 
+    /// The log I5 sends, as the file viewer opens it from the reply's chip.
+    static let crashLog = (1...240).map { n -> String in
+        switch n {
+        case 212: return "08:41:07.912 wake: socket reopening"
+        case 213: return "08:41:07.913 keychain: locked, waiting for first unlock"
+        case 214: return "08:41:07.914 fatal: token read before unlock (errSecInteractionNotAllowed)"
+        default: return "08:41:\(String(format: "%06.3f", Double(n) * 0.031)) heartbeat ok"
+        }
+    }.joined(separator: "\n")
+
     @MainActor static func fillTray(_ tray: Attachments, project n: Int) {
         guard tray.isEmpty else { return }
         tray.add(saved: sent[0], thumb: screenshot)
@@ -174,7 +184,9 @@ extension Demo {
         case "sent":
             return [
                 CaptainLine(id: "cl1", role: "owner", text: "Why does the app crash on wake? Log and screen attached", createdAt: at, attachments: sent),
-                CaptainLine(id: "cl2", role: "router", text: "The log shows the socket reopening before the keychain unlocks. I gave it to eng.", createdAt: at + 2_000),
+                CaptainLine(id: "cl2", role: "router", text: "The log shows the socket reopening before the keychain unlocks. I gave it to eng.", createdAt: at + 2_000,
+                            refs: [.mate(id: "eng", name: "eng"),
+                                   .file(name: "crash.log", path: sent[1].path, message: "cl1", index: 1, line: 214)]),
             ]
         default: break
         }

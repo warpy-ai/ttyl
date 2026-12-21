@@ -221,6 +221,7 @@ private struct CaptainRowView: View {
                 }
             }
             ChatText(text: l.text).foregroundStyle(Theme.text)
+            if !l.refs.isEmpty { ReplyChips(refs: l.refs) }
         }
         .padding(.vertical, 10)
     }
@@ -290,6 +291,69 @@ private struct CaptainRowView: View {
             ChatText(text: l.text).foregroundStyle(Theme.text)
         }
         .padding(.vertical, 10)
+    }
+}
+
+/// What a Captain reply points at (I5, frame 3), as raised chips under it:
+/// "To eng" opens the chat of the mate it gave the work to, a file you sent
+/// opens in the file viewer, and an artifact in its own.
+private struct ReplyChips: View {
+    @EnvironmentObject var model: AppModel
+    let refs: [CaptainRef]
+    @State private var file: FileSource?
+    @State private var artifact: OpenArtifact?
+
+    var body: some View {
+        FlowLayout(spacing: 8) {
+            ForEach(refs, id: \.self) { chip($0) }
+        }
+        // 12 pt under the words with the row's 6: the canvas's 25 pt lines leave that much.
+        .padding(.top, 6)
+        .sheet(item: $file) { s in FileSheet(source: s) }
+        .sheet(item: $artifact) { o in ArtifactSheet(ref: o.ref, latest: o.latest) }
+    }
+
+    @ViewBuilder
+    private func chip(_ ref: CaptainRef) -> some View {
+        switch ref {
+        case .mate(let id, let name):
+            let mate = model.board.mates[id]
+            Button { model.path.append(.mate(id)) } label: {
+                ChatChip(text: t("To {name}", ["name": mate?.label ?? name])) {
+                    PathIcon(d: ChatIcon.handed).stroke(Theme.dim, size: 15, width: 2)
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(mate == nil)
+            .accessibilityHint(Text(t("Opens {name}’s chat", ["name": mate?.label ?? name])))
+        case .file(let name, let path, let message, let index, let line):
+            Button {
+                let kind: AttachmentKind = FileKind(name: name) == .image ? .image : .file
+                file = .attached(messageId: message, index: index,
+                                 Attachment(name: name, path: path, kind: kind, size: 0))
+            } label: {
+                ChatChip(text: line.map { t("{name}, line {line}", ["name": name, "line": $0]) } ?? name) {
+                    PathIcon(d: AttachIcon.file).stroke(Theme.text.opacity(0.85), size: 15)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(Text(t("Opens the file")))
+        case .artifact(let id, let title):
+            Button {
+                let known = model.board.artifacts[id] ?? model.projectArtifacts.values.joined().first { $0.id == id }
+                artifact = OpenArtifact(ref: ArtifactRef(id: id, title: title, kind: known?.kind ?? .doc,
+                                                         version: known?.latest ?? 1),
+                                        latest: known?.latest)
+            } label: {
+                ChatChip(text: title) {
+                    PathIcon(d: PathIcon.artifacts).stroke(Theme.text.opacity(0.85), size: 15)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(Text(t("Opens the artifact")))
+        case .other:
+            EmptyView()
+        }
     }
 }
 
