@@ -1,6 +1,7 @@
 // A chat box: one mate's conversation in a borderless, semi-transparent
 // window (docs/DESIGN.md, "Chat box" and "Ask moments").
 
+import { isSteerNote, SteerNote } from '../components/CrewBounds.tsx'
 import { glyph } from '../lib/attach.ts'
 import { ImageGrid } from '../components/ImageGrid.tsx'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
@@ -323,6 +324,9 @@ export const Message = memo(function Message({
         <div className="msg search-note" title={time}>
           <Search search={m.search} onOpen={onOpen} />
         </div>
+      ) : m.role === 'system' && isSteerNote(m.text) ? (
+        // A change the Captain made to this mate, inside the crew's bounds (S4).
+        <SteerNote text={m.text} time={time} />
       ) : m.role === 'system' && m.run ? (
         // A handoff this mate made, or a merge it asked for.
         <HandoffCard bridge={bridge} text={m.text} time={time} mates={mates ?? []} live={live} />

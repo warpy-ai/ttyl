@@ -961,6 +961,35 @@ const MIGRATIONS: &[&str] = &[
         held_at    INTEGER NOT NULL,
         PRIMARY KEY (workspace, run)
     )",
+    // Who last steered a mate's model, effort or mode (`owner` or `captain`),
+    // when, and whether the owner pinned it (docs/CREW-STEERING.md).
+    "ALTER TABLE mates ADD COLUMN steer_by TEXT",
+    "ALTER TABLE mates ADD COLUMN steer_at INTEGER",
+    "ALTER TABLE mates ADD COLUMN steer_pinned INTEGER NOT NULL DEFAULT 0",
+    // A workspace's crew bounds (core/bounds.rs), as JSON (`Bounds`); NULL
+    // is none. `previous` is what an undo puts back, `set_line` the router
+    // chat line of the last set.
+    "CREATE TABLE IF NOT EXISTS crew_bounds (
+        workspace  INTEGER PRIMARY KEY,
+        bounds     TEXT,
+        previous   TEXT,
+        can_undo   INTEGER NOT NULL DEFAULT 0,
+        set_line   TEXT
+    )",
+    // A `bounds` card's or line's bounds, and a `steer` line's change (JSON).
+    "ALTER TABLE router_chat ADD COLUMN bounds TEXT",
+    "ALTER TABLE router_chat ADD COLUMN steer TEXT",
+    // What a Captain rule already acted on (core/steer_rules.rs), such as a
+    // bounce line it raised effort for, so it acts once.
+    "CREATE TABLE IF NOT EXISTS captain_steers (
+        cause    TEXT PRIMARY KEY,
+        mate_id  TEXT NOT NULL,
+        at       INTEGER NOT NULL
+    )",
+    // A mate's Captain changes and asks, read when its turn starts.
+    "CREATE INDEX IF NOT EXISTS router_chat_mate ON router_chat(ask_mate, kind)
+     WHERE ask_mate IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS router_chat_run ON router_chat(run, kind) WHERE run IS NOT NULL",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

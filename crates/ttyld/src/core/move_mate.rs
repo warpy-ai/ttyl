@@ -263,6 +263,7 @@ impl Core {
                 global: false,
                 invited: BTreeSet::new(),
                 role: None,
+                steer: Default::default(),
             };
             if rec.workspace != 1 {
                 workspaces::ensure(&inner.db, rec.workspace)?;

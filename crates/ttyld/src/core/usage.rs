@@ -108,6 +108,7 @@ impl Core {
     /// Sends a mate's held messages now: one (`msg_id`) or every one that
     /// is due. `true` when something was released.
     pub(super) fn release_held(
+        &self,
         inner: &mut Inner,
         mate_id: &str,
         msg_id: Option<&str>,
@@ -127,7 +128,7 @@ impl Core {
             )?,
         };
         if n > 0 {
-            flush(inner, mate_id)?;
+            self.flush(inner, mate_id)?;
         }
         Ok(n > 0)
     }
@@ -151,7 +152,7 @@ impl Core {
             if !inner.live.contains_key(&id) {
                 continue;
             }
-            if let Ok(true) = Self::release_held(&mut inner, &id, None, now) {
+            if let Ok(true) = self.release_held(&mut inner, &id, None, now) {
                 Self::audit(&inner, "held_released", Some(&id), "limit reset");
                 if let Some(l) = inner.live.get_mut(&id) {
                     l.last_user_msg_at = Some(now);

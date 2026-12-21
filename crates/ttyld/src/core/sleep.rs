@@ -202,7 +202,7 @@ impl Core {
                 return;
             }
             if pending(&inner, id, now) {
-                let _ = flush(&mut inner, id);
+                let _ = self.flush(&mut inner, id);
                 self.refresh(&mut inner, id, true);
                 return;
             }
@@ -220,6 +220,8 @@ impl Core {
             return;
         };
         l.asleep = Some(now);
+        // It wakes on the model its record names.
+        l.model_due = None;
         // Its turn is over with its session: the worker's own word for it
         // would come on a channel that is gone by then.
         self.end_turn(l, id, now);

@@ -16,14 +16,19 @@ impl Core {
             return Err(CoreError::BadRequest("answer something".into()));
         }
         let text = truncate(text, 4_000);
-        let mate_id = {
+        let (mate_id, steer) = {
             let inner = self.lock();
             let mate = router_chat::open_ask(&inner.db, n, ask)?;
             open_live(&inner, &mate).map_err(|_| {
                 CoreError::Conflict(format!("the mate that asked (`{mate}`) is no longer open"))
             })?;
-            mate
+            (mate, router_chat::ask_steer(&inner.db, ask))
         };
+        // The Captain asked, as the mate, to allow a change the bounds keep
+        // from it (core/steer_rules.rs): the answer is for the Captain.
+        if let Some((steer, options)) = steer {
+            return self.answer_steer_ask(ask, &mate_id, steer, &options, &text);
+        }
         self.send(SendMessage {
             targets: Targets {
                 all: false,

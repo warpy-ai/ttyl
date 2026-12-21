@@ -16,6 +16,14 @@ export interface WindowState {
   expanded?: boolean
 }
 
+/** `MateView.steer`: `by` is `owner` or `captain`, empty while nobody steered it. */
+export interface Steer {
+  by: '' | 'owner' | 'captain'
+  at: number
+  /** Set by any owner change of model, effort or mode; the Captain leaves a pinned mate alone. */
+  pinned: boolean
+}
+
 export interface MateView {
   id: string
   number: number
@@ -37,6 +45,8 @@ export interface MateView {
   effort?: string | null
   /** What it may do without asking. Older ttyld builds leave it out (ask). */
   permission_mode?: PermissionMode
+  /** Who last set its model, effort or mode, and whether the Captain may change them (docs/CREW-STEERING.md). */
+  steer?: Steer
   /** The mode its agent really runs in, when that isn't the chosen one (no Auto of its own, say). Older ttyld builds leave it out. */
   mode_applied?: PermissionMode | null
   /** The model id its session reported running (`claude-opus-5-5`). Older ttyld builds leave it out. */
@@ -826,6 +836,8 @@ export type StreamEvent =
   | { type: 'merge_removed'; id: string }
   /** A router chat line is new, or a task line's state changed (same `id`: replace it). */
   | { type: 'router_chat'; workspace: number; message: RouterChatLine }
+  /** A workspace's crew bounds changed (docs/CREW-STEERING.md): read them again. */
+  | { type: 'crew_bounds'; workspace: number }
   /** A mate consulted another, read its box or searched memory (R4). */
   | { type: 'talk'; talk: TalkView }
   /** A consult, box read or handoff between mates started or ended (same `id`: replace it; #874). */

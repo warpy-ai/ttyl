@@ -29,6 +29,8 @@ import { keyLabel } from '../lib/keys.ts'
 import { modelLabel } from '../lib/agents.ts'
 import { pickModel } from './InlineComposer.tsx'
 import { RouterMark } from '../components/TalkIcon.tsx'
+import { BoundsSummary } from '../components/CrewBounds.tsx'
+import { useCrewBounds } from '../lib/crewBounds.ts'
 
 interface Draft {
   name: string
@@ -82,6 +84,25 @@ function RouterRow({ bridge }: { bridge: Bridge }) {
           {t('Settings › Captain')}
         </button>
       </span>
+    </Field>
+  )
+}
+
+/**
+ * The crew's bounds (docs/CREW-STEERING.md): read-only here, since they live
+ * in the Captain chat, where the link goes.
+ */
+function BoundsRow({ bridge, workspace }: { bridge: Bridge; workspace: number }) {
+  const { view } = useCrewBounds(bridge, workspace)
+  const open = async () => {
+    await bridge.setWorkspace(workspace)
+    bridge.showRouter()
+    await bridge.hideManage()
+  }
+  if (!view) return null
+  return (
+    <Field label={t('Crew bounds')} hint={t('How far the Captain may change the mates on its own. Set them in its chat, in words or on its wheel.')}>
+      <BoundsSummary bounds={view.bounds} onOpen={() => void open().catch(() => {})} />
     </Field>
   )
 }
@@ -365,6 +386,7 @@ export function WorkspaceSettings({
                 <ChatWithChoice value={draft.chatWith} onChange={(chatWith) => set({ chatWith })} />
               </Field>
               <RouterRow bridge={bridge} />
+              <BoundsRow bridge={bridge} workspace={workspace} />
               <Field label={t('Context')} hint={t('Every mate here reads this first, and again when it changes.')}>
                 <textarea
                   rows={3}

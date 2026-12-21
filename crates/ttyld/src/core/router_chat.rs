@@ -18,8 +18,9 @@ use std::time::Duration;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use ttyl_api::api::{
-    AttachIn, Attachment, AttachmentKind, RouterBounce, RouterChat, RouterChatMessage,
-    RouterChatTask, RouterConsultCancelled, RouterMessageKind, RouterWait, StreamEvent,
+    AttachIn, Attachment, AttachmentKind, Bounds, RouterBounce, RouterChat, RouterChatMessage,
+    RouterChatTask, RouterConsultCancelled, RouterMessageKind, RouterSteer, RouterWait,
+    StreamEvent,
 };
 
 use super::crew_queue::NEW;
@@ -82,6 +83,14 @@ tasks and chat already answer.\n\
 - A question that needs the code read is a task, not an answer; the mates only know what they \
 remember.\n\
 - Queue at most 3 tasks per answer; `tasks` is empty when nothing should be queued.\n\
+- When the owner asks to limit what the crew may run (its permission, effort or models), add \
+\"bounds\": {\"max_mode\": \"plan|ask|accept_edits|auto\", \"effort_min\": \"low\", \
+\"effort_max\": \"xhigh\", \"models\": [\"<a model as mates name it, such as opus or \
+codex/gpt-5.5, or an agent id such as claude, codex or gemini for all its models>\"], \
+\"rules\": {\"raise_on_bounce\": true, \"switch_on_cap\": true, \"lower_on_easy\": false, \
+\"ask_before_auto\": true}} with what they asked for, and say in the reply that it is a \
+proposal: nothing changes until they set it. `max_mode` is never auto while \
+`ask_before_auto` is on.\n\
 - Keep the reply to a few lines.";
 
 fn deadline() -> Duration {
@@ -100,6 +109,8 @@ pub(super) struct Answer {
     pub dropped: usize,
     /// Mates it wants to ask, as (mate, question), up to [`MAX_CONSULTS`].
     pub consults: Vec<(String, String)>,
+    /// Crew bounds it proposes (core/bounds.rs), posted as a card.
+    pub bounds: Option<Bounds>,
 }
 
 /// Reads the router's raw answer. Text that isn't a JSON object with a
@@ -112,6 +123,7 @@ pub(super) fn parse(raw: &str) -> Answer {
             tasks: Vec::new(),
             dropped: 0,
             consults: Vec::new(),
+            bounds: None,
         };
     };
     let mut tasks = Vec::new();
@@ -141,6 +153,9 @@ pub(super) fn parse(raw: &str) -> Answer {
             }
         }
     }
+    let bounds = obj
+        .get("bounds")
+        .and_then(|b| serde_json::from_value(b.clone()).ok());
     let mut reply = text(obj.get("reply"));
     if reply.is_empty() && tasks.is_empty() && consults.is_empty() {
         reply = truncate(raw.trim(), SAY_CHARS);
@@ -150,11 +165,12 @@ pub(super) fn parse(raw: &str) -> Answer {
         tasks,
         dropped,
         consults,
+        bounds,
     }
 }
 
 const COLUMNS: &str =
-    "id, role, text, tasks, created_at, kind, run, state, from_label, to_label, state_at, talk_id, ask_mate, options, answer, attachments, bounce";
+    "id, role, text, tasks, created_at, kind, run, state, from_label, to_label, state_at, talk_id, ask_mate, options, answer, attachments, bounce, bounds, steer";
 
 fn kind_str(k: RouterMessageKind) -> &'static str {
     match k {
@@ -166,6 +182,8 @@ fn kind_str(k: RouterMessageKind) -> &'static str {
         RouterMessageKind::Ask => "ask",
         RouterMessageKind::Bounce => "bounce",
         RouterMessageKind::Recall => "recall",
+        RouterMessageKind::Bounds => "bounds",
+        RouterMessageKind::Steer => "steer",
     }
 }
 
@@ -178,6 +196,8 @@ fn kind_of(s: &str) -> RouterMessageKind {
         "ask" => RouterMessageKind::Ask,
         "bounce" => RouterMessageKind::Bounce,
         "recall" => RouterMessageKind::Recall,
+        "bounds" => RouterMessageKind::Bounds,
+        "steer" => RouterMessageKind::Steer,
         _ => RouterMessageKind::Text,
     }
 }
@@ -212,6 +232,12 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<RouterChatMessage> {
             .unwrap_or_default(),
         bounce: r
             .get::<_, Option<String>>(16)?
+            .and_then(|b| serde_json::from_str(&b).ok()),
+        bounds: r
+            .get::<_, Option<String>>(17)?
+            .and_then(|b| serde_json::from_str(&b).ok()),
+        steer: r
+            .get::<_, Option<String>>(18)?
             .and_then(|b| serde_json::from_str(&b).ok()),
     })
 }
@@ -317,6 +343,8 @@ struct Extra<'a> {
     options: Option<&'a [String]>,
     attachments: &'a [Attachment],
     bounce: Option<&'a RouterBounce>,
+    bounds: Option<&'a Bounds>,
+    steer: Option<&'a RouterSteer>,
 }
 
 fn store(
@@ -326,10 +354,11 @@ fn store(
     body: &str,
     tasks: &[RouterChatTask],
     at: i64,
-) -> rusqlite::Result<()> {
+) -> rusqlite::Result<String> {
     store_as(db, n, role, body, tasks, at, Extra::default())
 }
 
+/// Stores a message and returns its id.
 fn store_as(
     db: &Connection,
     n: u32,
@@ -338,14 +367,16 @@ fn store_as(
     tasks: &[RouterChatTask],
     at: i64,
     x: Extra,
-) -> rusqlite::Result<()> {
+) -> rusqlite::Result<String> {
+    let id = new_id("rc");
     db.execute(
         "INSERT INTO router_chat (id, workspace, role, text, tasks, created_at, kind, run,
                                   task_id, state, from_label, to_label, emitted, state_at,
-                                  ask_mate, options, attachments, bounce)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?6, ?13, ?14, ?15, ?16)",
+                                  ask_mate, options, attachments, bounce, bounds, steer)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?6, ?13, ?14, ?15, ?16,
+                 ?17, ?18)",
         params![
-            new_id("rc"),
+            id,
             n,
             role,
             body,
@@ -363,9 +394,11 @@ fn store_as(
             (!x.attachments.is_empty())
                 .then(|| serde_json::to_string(x.attachments).unwrap_or_default()),
             x.bounce.and_then(|b| serde_json::to_string(b).ok()),
+            x.bounds.and_then(|b| serde_json::to_string(b).ok()),
+            x.steer.and_then(|b| serde_json::to_string(b).ok()),
         ],
     )?;
-    Ok(())
+    Ok(id)
 }
 
 /// A crew event about a run the router started refreshes its `task`
@@ -1088,7 +1121,7 @@ pub(super) fn post_ask(
             ..Default::default()
         },
     ) {
-        Ok(()) => true,
+        Ok(_) => true,
         Err(e) => {
             tracing::warn!("couldn't relay the ask of {mate_id}: {e}");
             false
@@ -1128,6 +1161,202 @@ pub(super) fn answer_ask(db: &Connection, id: &str, text: &str) {
     ) {
         tracing::warn!("couldn't close the ask {id}: {e}");
     }
+}
+
+/// A `bounds` card or line (core/bounds.rs): `state` `proposed` for a card,
+/// which carries `options`, or `set` or `undone` for a line. Returns its id.
+pub(super) fn post_bounds(
+    db: &Connection,
+    n: u32,
+    text: &str,
+    state: &str,
+    bounds: Option<&Bounds>,
+    options: &[String],
+) -> rusqlite::Result<String> {
+    store_as(
+        db,
+        n,
+        "router",
+        text,
+        &[],
+        now_ms(),
+        Extra {
+            kind: Some(RouterMessageKind::Bounds),
+            state: Some(state),
+            options: (!options.is_empty()).then_some(options),
+            bounds,
+            ..Default::default()
+        },
+    )
+}
+
+/// The proposed bounds card `id` of workspace `n`: the bounds it holds.
+pub(super) fn open_bounds_card(db: &Connection, n: u32, id: &str) -> Result<Bounds> {
+    let row: Option<(Option<String>, Option<String>)> = db
+        .query_row(
+            "SELECT state, bounds FROM router_chat
+             WHERE id = ?1 AND workspace = ?2 AND kind = 'bounds'",
+            params![id, n],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    match row {
+        None => Err(CoreError::NotFound(format!(
+            "no bounds card `{id}` in workspace {n}"
+        ))),
+        Some((Some(s), Some(b))) if s == "proposed" => serde_json::from_str(&b)
+            .map_err(|e| CoreError::Internal(anyhow::anyhow!("card `{id}`'s bounds: {e}"))),
+        Some(_) => Err(CoreError::Conflict(format!(
+            "`{id}` is not a proposed bounds card"
+        ))),
+    }
+}
+
+/// A router note that belongs to no run, such as which mates new bounds
+/// move: a `status` line with no state. Returns its id.
+pub(super) fn post_note(db: &Connection, n: u32, text: &str) -> rusqlite::Result<String> {
+    store_as(
+        db,
+        n,
+        "router",
+        text,
+        &[],
+        now_ms(),
+        Extra {
+            kind: Some(RouterMessageKind::Status),
+            ..Default::default()
+        },
+    )
+}
+
+/// One change the Captain made to mate `mate_id` (core/bounds.rs): a
+/// `steer` line in state `done`, about `run` when the mate holds one.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn post_steer(
+    db: &Connection,
+    n: u32,
+    mate_id: &str,
+    run: Option<&str>,
+    from_label: &str,
+    to_label: &str,
+    text: &str,
+    steer: &RouterSteer,
+) -> rusqlite::Result<String> {
+    store_as(
+        db,
+        n,
+        "router",
+        text,
+        &[],
+        now_ms(),
+        Extra {
+            kind: Some(RouterMessageKind::Steer),
+            run,
+            state: Some("done"),
+            from_label: Some(from_label),
+            to_label: Some(to_label),
+            ask_mate: Some(mate_id),
+            steer: Some(steer),
+            ..Default::default()
+        },
+    )
+}
+
+/// Moves line `id` to `state` and sends it again with the same id.
+pub(super) fn set_state(db: &Connection, id: &str, state: &str) {
+    answer_proposal(db, id, state);
+}
+
+/// The Captain asks the owner, as mate `mate_id`, to allow what the bounds
+/// keep from it for `run`: an `ask` in state `open` whose `steer` is the
+/// change allowing it makes (core/steer_rules.rs).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn post_steer_ask(
+    db: &Connection,
+    n: u32,
+    mate_id: &str,
+    label: &str,
+    run: &str,
+    text: &str,
+    options: &[String],
+    steer: &RouterSteer,
+) -> rusqlite::Result<String> {
+    store_as(
+        db,
+        n,
+        "router",
+        text,
+        &[],
+        now_ms(),
+        Extra {
+            kind: Some(RouterMessageKind::Ask),
+            run: Some(run),
+            state: Some("open"),
+            from_label: Some(label),
+            ask_mate: Some(mate_id),
+            options: Some(options),
+            steer: Some(steer),
+            ..Default::default()
+        },
+    )
+}
+
+/// Ask `id`'s change and options, when the Captain posted it to allow one.
+pub(super) fn ask_steer(db: &Connection, id: &str) -> Option<(RouterSteer, Vec<String>)> {
+    let (steer, options): (Option<String>, Option<String>) = db
+        .query_row(
+            "SELECT steer, options FROM router_chat WHERE id = ?1 AND kind = 'ask'",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .ok()?;
+    let steer = serde_json::from_str(&steer?).ok()?;
+    let options = options
+        .and_then(|o| serde_json::from_str(&o).ok())
+        .unwrap_or_default();
+    Some((steer, options))
+}
+
+/// The `steer` line `id` of workspace `n` while it stands: the mate it
+/// changed and the change.
+pub(super) fn open_steer(db: &Connection, n: u32, id: &str) -> Result<(String, RouterSteer)> {
+    let row: Option<(Option<String>, Option<String>, Option<String>)> = db
+        .query_row(
+            "SELECT ask_mate, state, steer FROM router_chat
+             WHERE id = ?1 AND workspace = ?2 AND kind = 'steer'",
+            params![id, n],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    match row {
+        None => Err(CoreError::NotFound(format!(
+            "no Captain change `{id}` in workspace {n}"
+        ))),
+        Some((Some(mate), Some(state), Some(steer))) if state == "done" => {
+            let steer = serde_json::from_str(&steer)
+                .map_err(|e| CoreError::Internal(anyhow::anyhow!("change `{id}`: {e}")))?;
+            Ok((mate, steer))
+        }
+        Some(_) => Err(CoreError::Conflict(format!(
+            "change `{id}` is already undone"
+        ))),
+    }
+}
+
+/// A `steer` line's timer ran out or no longer applies; it goes out again.
+pub(super) fn end_timer(db: &Connection, id: &str) {
+    if let Err(e) = db.execute(
+        "UPDATE router_chat SET steer = json_set(steer, '$.timer', json('false')), emitted = 0
+         WHERE id = ?1",
+        [id],
+    ) {
+        tracing::warn!("couldn't end the timer of {id}: {e}");
+    }
+}
+
+/// One line as the chat shows it.
+pub(super) fn line(db: &Connection, id: &str) -> rusqlite::Result<RouterChatMessage> {
+    load(db, id)
 }
 
 /// A line the router posts on its own, such as a routine aimed at the router
@@ -1463,7 +1692,7 @@ impl Core {
             }
             None => Err(CoreError::Conflict("no router agent is available".into())),
         };
-        let (reply, wanted, dropped) = match answer {
+        let (reply, wanted, dropped, proposed) = match answer {
             Ok(raw) => {
                 let mut a = parse(&raw);
                 if !a.consults.is_empty() {
@@ -1520,6 +1749,7 @@ impl Core {
                             }
                             a.dropped += b.dropped;
                             a.tasks = tasks;
+                            a.bounds = a.bounds.or(b.bounds);
                             a.reply = if b.reply.is_empty() {
                                 format!("The mates answered:\n{heard}")
                             } else {
@@ -1533,17 +1763,19 @@ impl Core {
                         }
                     }
                 }
-                (a.reply, a.tasks, a.dropped)
+                (a.reply, a.tasks, a.dropped, a.bounds)
             }
             Err(e) if e.is_timeout() => (
                 "I didn't answer in time. Nothing was queued; say it again.".to_owned(),
                 Vec::new(),
                 0,
+                None,
             ),
             Err(e) => (
                 format!("I couldn't answer: {e}. Nothing was queued."),
                 Vec::new(),
                 0,
+                None,
             ),
         };
         let queued = {
@@ -1560,6 +1792,9 @@ impl Core {
             }
             let at = now_ms();
             store(&inner.db, n, "router", &reply, &queued, at)?;
+            if let Some(b) = &proposed {
+                self.propose_bounds(&inner.db, n, b);
+            }
             for t in &queued {
                 store_as(
                     &inner.db,

@@ -7,10 +7,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
+import type { Bounds } from './steer.ts'
 import type { Attachment, MergeView } from './types.ts'
 
 export type RouterChatTask = { id: string; run: string; stage: string; task: string }
-export type RouterMessageKind = 'text' | 'task' | 'handoff' | 'status' | 'answer' | 'ask' | 'bounce' | 'recall'
+export type RouterMessageKind = 'text' | 'task' | 'handoff' | 'status' | 'answer' | 'ask' | 'bounce' | 'recall' | 'bounds' | 'steer'
 /** A task's state: the run's, as ttyld reads it from the crew tasks. */
 export type RouterTaskState = 'ready' | 'running' | 'blocked' | 'done' | 'failed' | 'canceled'
 /** An attachment on an owner line: `path` is the contract; ttyld adds the rest when it knows it. */
@@ -51,7 +52,17 @@ export type RouterChatLine = {
   waits?: RouterWait[]
   /** A `bounce` line's facts, for its card; older ttyld builds leave them out. */
   bounce?: RouterBounce
+  /** A `bounds` line's bounds: proposed (a card, with `options`), set, or put back by an undo. */
+  bounds?: Bounds
+  /** A `steer` line's change, and an `ask` for a setting outside the bounds (Auto for one run). */
+  steer?: RouterSteer
 }
+/**
+ * One change the Captain made to a mate, inside the bounds: `field` is
+ * `model`, `effort` or `permission_mode`; `""` is the default. A `timer`
+ * change the Captain undoes on its own, at `until` when it is a time.
+ */
+export type RouterSteer = { field: string; from: string; to: string; timer?: boolean; until?: number }
 /**
  * What a bounce says about its run (`to_label` is the stage it came back to):
  * the stage that sent it back, how many rounds it made, the map's limit and
@@ -121,6 +132,8 @@ export type RouterRow =
   | { kind: 'recall'; line: RouterChatLine }
   | { kind: 'fanout'; line: RouterChatLine }
   | { kind: 'bounce'; line: RouterChatLine; live: boolean }
+  | { kind: 'bounds'; line: RouterChatLine }
+  | { kind: 'steer'; line: RouterChatLine }
 
 export function routerRows(lines: RouterChatLine[]): RouterRow[] {
   // Only a status line that ended the run finishes it: a stuck or proposal note doesn't.
@@ -144,6 +157,8 @@ export function routerRows(lines: RouterChatLine[]): RouterRow[] {
     else if (kind === 'answer') out.push({ kind: 'answer', line: l })
     else if (kind === 'ask') out.push({ kind: 'ask', line: l })
     else if (kind === 'recall') out.push({ kind: 'recall', line: l })
+    else if (kind === 'bounds') out.push({ kind: 'bounds', line: l })
+    else if (kind === 'steer') out.push({ kind: 'steer', line: l })
     else out.push({ kind: 'words', line: l })
   }
   return out
