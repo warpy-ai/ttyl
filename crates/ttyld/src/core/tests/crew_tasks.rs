@@ -878,8 +878,28 @@ async fn merged_reviews_stay_terminal_across_restarts_and_idle_sweeps() {
             params![now - 2, now + 2],
         )
         .unwrap();
+        let review_handoff = Handing {
+            from: t.eng.id.clone(),
+            at: now + 3,
+            ..handoff("Review o/r#1020")
+        };
+        super::super::crew_tasks::create(
+            db,
+            "old-review",
+            &review_handoff,
+            "review",
+            "review",
+            &[],
+            "completed",
+            None,
+        );
         super::super::crew_tasks::set_state(db, "ready", "ready");
         crew_claims::take_direct(db, &handoff(follow_up), "eng", &t.eng.id).unwrap();
+        db.execute(
+            "UPDATE crew_claims SET claimed_at = ?1 WHERE task = ?2",
+            params![now + 4, follow_up],
+        )
+        .unwrap();
         for id in ["ready", "revised", "next"] {
             assert!(super::super::crew_tasks::enqueue(db, id, 0, None));
         }
@@ -898,7 +918,7 @@ async fn merged_reviews_stay_terminal_across_restarts_and_idle_sweeps() {
         db.execute(
             "INSERT INTO merges (id, mate_id, run, repo, number, summary, state, created_at)
              VALUES ('merged', ?1, 'shared-run', 'o/r', 1020, 'merged', 'merged', ?2)",
-            params![t.eng.id, now],
+            params![t.rev2.id, now + 4],
         )
         .unwrap();
         db.execute(

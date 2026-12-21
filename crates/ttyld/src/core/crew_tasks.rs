@@ -456,17 +456,30 @@ pub(super) fn reconcile_merged(db: &Connection) {
     }
 }
 
-/// Correlate a merge request or a PR reply to the slice that produced it.
-fn tasks_for_merge(db: &Connection, workspace: u32, repo: &str, number: u64) -> Vec<String> {
-    let rows: Vec<(String, Option<String>)> = db
+/// Correlate a merge request, PR reply or outgoing review to its source slice.
+fn tasks_for_merge(
+    db: &Connection,
+    workspace: u32,
+    repo: &str,
+    number: u64,
+    closes: &[u64],
+) -> Vec<String> {
+    let rows: Vec<(String, Option<String>, Option<String>)> = db
         .prepare(
-            "SELECT c.task_id, NULL FROM merges m JOIN crew_claims c
+            "WITH outgoing(run, sender, task, at, stage) AS (
+                 SELECT run, from_id, task, handed_at, stage FROM crew_tasks
+                 WHERE workspace = ?1 AND stage = 'review' AND instr(task, ?3) > 0
+                 UNION
+                 SELECT run, from_id, task, created_at, 'direct' FROM handoffs
+                 WHERE instr(task, ?3) > 0
+             )
+             SELECT c.task_id, NULL, NULL FROM merges m JOIN crew_claims c
                ON c.run = m.run AND c.mate_id = m.mate_id
               AND m.created_at >= c.claimed_at AND (c.ended_at IS NULL OR m.created_at < c.ended_at)
              WHERE m.repo = ?2 AND m.number = ?3 AND m.state = 'merged'
                AND c.workspace = ?1 AND c.task_id IS NOT NULL
              UNION
-             SELECT c.task_id, r.text FROM mate_prs p
+             SELECT c.task_id, r.text, NULL FROM mate_prs p
              JOIN messages r ON r.mate_id = p.mate_id AND r.role = 'mate'
                AND r.created_at <= p.created_at
              JOIN handoffs h ON h.msg_id = r.reply_to AND h.to_id = r.mate_id
@@ -474,21 +487,34 @@ fn tasks_for_merge(db: &Connection, workspace: u32, repo: &str, number: u64) -> 
                AND c.task = h.task AND c.handed_at = h.created_at
              WHERE p.repo = ?2 AND p.number = ?3 AND p.state = 'merged'
                AND c.workspace = ?1 AND c.task_id IS NOT NULL
-               AND instr(r.text, '/pull/' || ?3) > 0",
+               AND instr(r.text, '/pull/' || ?3) > 0
+             UNION
+             SELECT c.task_id, h.task, h.stage FROM outgoing h JOIN crew_claims c ON c.id = (
+                 SELECT src.id FROM crew_claims src
+                 WHERE src.workspace = ?1 AND src.run = h.run AND src.mate_id = h.sender
+                   AND src.claimed_at <= h.at
+                 ORDER BY src.claimed_at DESC, src.rowid DESC LIMIT 1
+             )
+             WHERE c.task_id IS NOT NULL AND c.stage <> 'review'",
         )
         .and_then(|mut s| {
             s.query_map(params![workspace, repo, number], |r| {
-                Ok((r.get(0)?, r.get(1)?))
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
             })
             .map(|rows| rows.flatten().collect())
         })
         .unwrap_or_default();
     rows.into_iter()
-        .filter_map(|(id, reply)| {
-            reply.is_none_or(|text| {
-                let links = super::prs::pr_urls(&text);
-                matches!(links.as_slice(), [(r, n)] if r.eq_ignore_ascii_case(repo) && *n == number)
-            }).then_some(id)
+        .filter_map(|(id, text, stage)| {
+            let matched = match (text, stage) {
+                (Some(task), Some(stage)) => settled_task(&stage, &task, repo, number, closes),
+                (Some(reply), None) => {
+                    let links = super::prs::pr_urls(&reply);
+                    matches!(links.as_slice(), [(r, n)] if r.eq_ignore_ascii_case(repo) && *n == number)
+                }
+                (None, _) => true,
+            };
+            matched.then_some(id)
         })
         .collect()
 }
@@ -542,7 +568,7 @@ pub(super) fn drop_for_pr(
     // name it: its issues stay open, and a mate's claim is its own to end.
     let closes: &[u64] = if merged { closes } else { &[] };
     let correlated = if merged {
-        tasks_for_merge(db, workspace, repo, number)
+        tasks_for_merge(db, workspace, repo, number, closes)
     } else {
         Vec::new()
     };
