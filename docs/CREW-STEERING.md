@@ -279,10 +279,28 @@ A screen-reader copy carries the same words with the full labels.
 | Change candidate | The 3 px sector, the plate and the dashed link follow the pointer, no easing |
 | Commit or leave | The fan shrinks into the knob over 140 ms; the readout and hints fade out |
 
+The closed knob has motion of its own (`useKnobState` and `--near` in
+`SteerWheel.tsx`). As the pointer nears, a halo grows in around the 22 px
+button. While a change is out, an accent arc spins round it. When the change
+lands, the accent sweeps once round the gauge. While a press drags, the hub
+takes the accent and shows its reticle. These states are the only place the
+wheel uses the accent.
+
 With reduced motion, open and close are a 100 ms fade with no growth. The
-sound hooks (ring change, option cross, set, leave) hang off the wheel's
-`go`, `choose`, `enter`, `back`, `commit` and `close` transitions, and knob
-motion stays a separate concern.
+halo and reticle fade, the spinner blinks, and the sweep is a single flash.
+
+**Sounds** (`lib/sound.ts`, off unless *Interface sounds* is on in Settings ›
+General):
+
+- `near` when the pointer reaches a knob.
+- `grab` and `release` for a press.
+- `ring` for a ring change, and also for moving from the rim's provider tier
+  to its model tier or back.
+- `cross` for each option crossed on any ring or tier, pitched by its index.
+- `disabled`, once, for landing on what can't be chosen.
+- `take` for a set that changes something, `remove` for a leave.
+- In crew mode, `ruler` for a range end, `toggle` for allowing or dropping,
+  and `pin` for posting the bounds.
 
 ## Input
 
