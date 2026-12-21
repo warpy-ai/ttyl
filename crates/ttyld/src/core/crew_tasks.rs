@@ -370,6 +370,7 @@ fn pr_refs(text: &str) -> Vec<(Option<String>, u64)> {
 /// Whether `text` names `repo#number` and nothing else. Refs to the issues
 /// the pull request closes (`closes`) count as the pull request itself, so a
 /// task that names only its issue ("Fix #910" for #911) matches too.
+#[cfg(test)]
 pub(super) fn names_only(text: &str, repo: &str, number: u64, closes: &[u64]) -> bool {
     names_only_in(text, None, true, repo, number, closes)
 }
@@ -480,14 +481,7 @@ pub(super) fn drop_for_pr(
     // A pull request closed without merging only takes the queued tasks that
     // name it: its issues stay open, and a mate's claim is its own to end.
     let closes: &[u64] = if merged { closes } else { &[] };
-    let queued: Vec<(
-        String,
-        Option<String>,
-        String,
-        String,
-        String,
-        Option<String>,
-    )> = db
+    let queued: Vec<QueueRow> = db
         .prepare(
             "SELECT id, task_id, task, run, stage, context FROM crew_queue WHERE workspace = ?1",
         )
@@ -536,15 +530,7 @@ pub(super) fn drop_for_pr(
     if !merged {
         return ended_mates;
     }
-    let claimed: Vec<(
-        String,
-        Option<String>,
-        String,
-        String,
-        String,
-        String,
-        Option<String>,
-    )> = db
+    let claimed: Vec<ClaimRow> = db
         .prepare(
             "SELECT id, task_id, task, run, stage, mate_id, context FROM crew_claims
              WHERE workspace = ?1 AND state = 'claimed'",
@@ -650,15 +636,7 @@ pub(super) fn settled_pr(
 /// claim that lapsed after the merge put its task back, and the merge's own
 /// `drop_for_pr` had already run.
 pub(super) fn drop_settled_queued(db: &Connection) {
-    let queued: Vec<(
-        String,
-        Option<String>,
-        String,
-        String,
-        String,
-        u32,
-        Option<String>,
-    )> = db
+    let queued: Vec<SweepRow> = db
         .prepare("SELECT id, task_id, task, run, stage, workspace, context FROM crew_queue")
         .and_then(|mut s| {
             s.query_map([], |r| {
@@ -717,6 +695,33 @@ pub(super) fn closes_of(db: &Connection, repo: &str, number: u64) -> Vec<u64> {
     .map(|c| c.split(',').filter_map(|n| n.parse().ok()).collect())
     .unwrap_or_default()
 }
+
+type QueueRow = (
+    String,
+    Option<String>,
+    String,
+    String,
+    String,
+    Option<String>,
+);
+type ClaimRow = (
+    String,
+    Option<String>,
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+);
+type SweepRow = (
+    String,
+    Option<String>,
+    String,
+    String,
+    String,
+    u32,
+    Option<String>,
+);
 
 /// A new task for a pull request replaces the review tasks queued for the
 /// same one in its stage (older heads): they are canceled as `superseded`.
