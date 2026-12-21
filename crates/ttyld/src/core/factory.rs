@@ -1267,7 +1267,8 @@ impl Core {
             )
             .optional()
             .map_err(|e| e.to_string())?;
-        let run = Self::review_claim_run(inner, mate_id, &repo, number)
+        let run = Self::review_claim(inner, mate_id, &repo, number)
+            .map(|(_, run)| run)
             .or_else(|| current_run(inner, mate_id));
         let id = match existing {
             Some(id) => {
@@ -1329,33 +1330,35 @@ impl Core {
     /// End the review claim `mate_id` holds on `repo#number`. A claim on
     /// another pull request goes on.
     fn end_review_claim(inner: &Inner, mate_id: &str, repo: &str, number: u64, why: &str) {
-        if let Some(run) = Self::review_claim_run(inner, mate_id, repo, number) {
-            super::crew_claims::complete(
-                &inner.db,
-                mate_id,
-                Some(&run),
-                super::crew_tasks::Outcome::Done,
-                why,
-            );
+        if let Some((id, _)) = Self::review_claim(inner, mate_id, repo, number) {
+            super::crew_claims::complete_claim(&inner.db, &id, why);
         }
     }
 
-    fn review_claim_run(inner: &Inner, mate_id: &str, repo: &str, number: u64) -> Option<String> {
+    fn review_claim(
+        inner: &Inner,
+        mate_id: &str,
+        repo: &str,
+        number: u64,
+    ) -> Option<(String, String)> {
         let closes = super::crew_tasks::closes_of(&inner.db, repo, number);
         let mut stmt = inner
             .db
             .prepare(
-                "SELECT run, task FROM crew_claims
+                "SELECT id, run, task FROM crew_claims
              WHERE mate_id = ?1 AND state = 'claimed' AND stage = 'review'
              ORDER BY claimed_at DESC, rowid DESC",
             )
             .ok()?;
         let mut rows = stmt
-            .query_map([mate_id], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))
+            .query_map([mate_id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get::<_, String>(2)?))
+            })
             .ok()?
             .flatten();
-        rows.find_map(|(run, task)| {
-            super::crew_tasks::settled_task("review", &task, repo, number, &closes).then_some(run)
+        rows.find_map(|(id, run, task)| {
+            super::crew_tasks::settled_task("review", &task, repo, number, &closes)
+                .then_some((id, run))
         })
     }
 

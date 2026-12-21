@@ -960,8 +960,8 @@ export function buildLanes(events: CrewEvent[], mates: string[], since: number, 
       parked = []
     }
     // Closes the open stretches of `run` (all of them for null), and returns them.
-    const close = (at: number, state: SegState, run: string | null = null) => {
-      const shut = open.filter((o) => run === null || o.run === run)
+    const close = (at: number, state: SegState, run: string | null = null, epoch?: number) => {
+      const shut = open.filter((o) => (run === null || o.run === run) && (epoch === undefined || o.epoch === epoch))
       for (const o of shut) {
         o.to = at
         // A wait that ended stays a wait: it is what the owner looks for.
@@ -999,7 +999,8 @@ export function buildLanes(events: CrewEvent[], mates: string[], since: number, 
           if (into.run === e.run && into.epoch === epoch) into.slot ??= slot
         } else open.push({ from: e.at, to: now, state: 'running', label: e.run ?? '', run: e.run, epoch, slot, stage, rework, handed: null })
       } else if (e.kind === 'claim_done') {
-        close(e.at, 'done', e.run)
+        const epoch = /^epoch (\d+):/.exec(e.detail)?.[1]
+        close(e.at, 'done', e.run, epoch === undefined ? undefined : Number(epoch))
       } else if (e.kind === 'claim_lost' || e.kind === 'claim_refused') {
         close(e.at, 'failed', e.run)
         if (e.kind === 'claim_lost' && e.run) {

@@ -793,6 +793,44 @@ async fn request_merge_ends_the_review_claim() {
     assert_eq!(state(&t, "review o/r#7").0, "completed");
 }
 
+#[tokio::test]
+async fn request_merge_keeps_a_direct_claim_on_the_same_run() {
+    let t = team();
+    let review = "Review o/r#7";
+    handoff_needs(&t, "review", review, &[]).unwrap();
+    let (reviewer, epoch, run): (String, i64, String) =
+        t.f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT mate_id, epoch, run FROM crew_claims WHERE task = ?1",
+                [review],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+    let direct_epoch = epoch + 1;
+    claim_row(&t, &reviewer, &run, direct_epoch);
+    {
+        let mut inner = t.f.core.lock();
+        inner
+            .db
+            .execute(
+                "UPDATE crew_claims SET stage = 'direct', task = 'Verify the native app'
+             WHERE mate_id = ?1 AND run = ?2 AND epoch = ?3",
+                params![reviewer, run, direct_epoch],
+            )
+            .unwrap();
+        t.f.core
+            .on_request_merge(&mut inner, &reviewer, "o/r#7", "ready")
+            .unwrap();
+        assert_eq!(
+            crew_claims::held_on(&inner.db, &reviewer, Some(&run)),
+            Some((direct_epoch, run, "direct".into()))
+        );
+    }
+    assert_eq!(state(&t, review).0, "completed");
+}
+
 /// The crew's own task format names an issue too; with no `closes` row yet
 /// (a first card), the claim still ends.
 #[tokio::test]

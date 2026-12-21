@@ -539,6 +539,38 @@ pub(super) fn complete(
     n > 0
 }
 
+/// Complete one lease when the caller can identify the work it settled.
+pub(super) fn complete_claim(db: &Connection, id: &str, reason: &str) {
+    let updated = db.query_row(
+        "UPDATE crew_claims SET state = 'completed', ended_at = ?2, reason = ?3
+         WHERE id = ?1 AND state = 'claimed'
+         RETURNING workspace, task_id, mate_id, run, epoch",
+        params![id, now_ms(), reason],
+        |r| {
+            Ok((
+                r.get::<_, u32>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, i64>(4)?,
+            ))
+        },
+    );
+    if let Ok((ws, task, mate, run, epoch)) = updated {
+        if let Some(task) = task {
+            crew_tasks::ended(db, ws, &task, "completed", reason);
+        }
+        crew_events::record(
+            db,
+            ws,
+            "claim_done",
+            Some(&mate),
+            Some(&run),
+            &format!("epoch {epoch}: {reason}"),
+        );
+    }
+}
+
 impl Core {
     /// The `complete` tool: the mate's claim is done without a handoff.
     pub(super) fn on_complete(
