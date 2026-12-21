@@ -285,6 +285,8 @@ input, textarea, [contenteditable] { caret-color: var(--cursor); }
 .tab-card .routine-next { flex: none; display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; color: var(--text-dim); font-size: 11px; }
 .tab-card .note { color: var(--text-dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab-card .panel-status { display: flex; margin-top: 2px; font-size: 11px; }
+.tab-card .panel-status.working { display: flex; }
+.tab-card .panel-status .doing { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tab-card kbd { margin-top: 1px; padding: 2px 4px; border-radius: 4px; background: var(--fill-soft); font: 500 11px/1 var(--mono); color: var(--text-dim); }
 .tab-card .empty { padding: 2px 0 4px; color: var(--text-dim); }
 .tab-card .empty b { color: var(--text); font-weight: 500; }
