@@ -1350,10 +1350,11 @@ impl Core {
              ORDER BY claimed_at DESC, rowid DESC",
             )
             .ok()?;
-        let rows = stmt
+        let mut rows = stmt
             .query_map([mate_id], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))
-            .ok()?;
-        rows.flatten().find_map(|(run, task)| {
+            .ok()?
+            .flatten();
+        rows.find_map(|(run, task)| {
             super::crew_tasks::settled_task("review", &task, repo, number, &closes).then_some(run)
         })
     }
