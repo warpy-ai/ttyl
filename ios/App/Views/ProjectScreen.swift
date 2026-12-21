@@ -65,10 +65,10 @@ struct ProjectScreen: View {
             WorkspaceMark(mates: model.board.roster(of: n).filter { $0.workspace == n }, size: 44)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: WorkspaceStory.title(n, model.board))
-                    .font(.system(size: 22, weight: .bold)).tracking(-0.2).lineLimit(1)
+                    .font(.step(.nav)).tracking(-0.2).lineLimit(1)
                 if let folder = model.board.workspaces[n]?.folder {
                     Text(verbatim: shortHomePath(folder))
-                        .font(Theme.mono(12))
+                        .font(.step(.code))
                         .foregroundStyle(Theme.dim)
                         .lineLimit(1)
                 }
@@ -108,7 +108,7 @@ struct ProjectScreen: View {
         let on = tab == to
         return Button { withAnimation(Motion.fade) { tab = to } } label: {
             Text(verbatim: title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.step(.chip))
                 .foregroundStyle(on ? Theme.text : Theme.dim)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(on ? Theme.raised : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -124,7 +124,7 @@ struct ProjectScreen: View {
     private func roster(_ p: Project) -> some View {
         Section {
             if p.roster.isEmpty {
-                Text("No mates here yet.").font(.system(size: 14)).foregroundStyle(Theme.dim)
+                Text("No mates here yet.").font(.step(.sub)).foregroundStyle(Theme.dim)
                     .listRowBackground(rowBackground)
             }
             ForEach(p.roster) { r in
@@ -143,7 +143,7 @@ struct ProjectScreen: View {
                         .foregroundStyle(Theme.dim)
                         .frame(width: 34, height: 34)
                         .overlay(Circle().stroke(Theme.faint, style: StrokeStyle(lineWidth: 1.2, dash: [3, 3])))
-                    Text("Add a mate").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text)
+                    Text("Add a mate").font(.step(.row)).foregroundStyle(Theme.text)
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
@@ -158,7 +158,7 @@ struct ProjectScreen: View {
         Section {
             if p.backlog.isEmpty {
                 Text(loaded ? t("Nothing in the backlog. Import sessions on the Mac.") : t("Loading…"))
-                    .font(.system(size: 14)).foregroundStyle(Theme.dim)
+                    .font(.step(.sub)).foregroundStyle(Theme.dim)
                     .listRowBackground(rowBackground)
             }
             ForEach(p.backlog) { s in
@@ -166,7 +166,7 @@ struct ProjectScreen: View {
                     HStack(spacing: 10) {
                         BacklogRow(session: s)
                         Text("Pick up")
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.step(.chip))
                             .padding(.horizontal, 12)
                             .frame(height: 34)
                             .background(Theme.raised, in: Capsule())
@@ -183,7 +183,7 @@ struct ProjectScreen: View {
         }
         Section {
             if loaded && p.sessions.isEmpty {
-                Text("No sessions yet.").font(.system(size: 14)).foregroundStyle(Theme.dim)
+                Text("No sessions yet.").font(.step(.sub)).foregroundStyle(Theme.dim)
                     .listRowBackground(rowBackground)
             }
             ForEach(p.sessions) { s in
@@ -240,25 +240,25 @@ struct RosterRowView: View {
             StatusCell(mate: m, state: CellState(look.state, status: m.status), size: 34)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(verbatim: m.label).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                    Text(verbatim: m.label).font(.step(.row)).lineLimit(1)
                     if row.lead {
                         Image(systemName: "crown.fill").font(.system(size: 10)).foregroundStyle(Theme.ask)
                             .accessibilityLabel(t("lead"))
                     }
                     if row.guest {
                         Text("guest")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.step(.section))
                             .foregroundStyle(Theme.dim)
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Theme.raised, in: Capsule())
                     }
-                    Text(verbatim: look.tag).font(.system(size: 13)).foregroundStyle(look.color)
+                    Text(verbatim: look.tag).font(.step(.sub)).foregroundStyle(look.color)
                 }
                 Text(verbatim: [agent, modelName == agent ? nil : modelName].compactMap { $0 }.joined(separator: " · "))
-                    .font(.system(size: 12.5)).foregroundStyle(Theme.dim).lineLimit(1)
+                    .font(.step(.cap)).foregroundStyle(Theme.dim).lineLimit(1)
             }
             Spacer(minLength: 6)
-            Text(verbatim: Theme.ago(m.statusSince)).font(.system(size: 12)).foregroundStyle(Theme.dim)
+            Text(verbatim: Theme.ago(m.statusSince)).font(.step(.cap)).foregroundStyle(Theme.dim)
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
@@ -276,15 +276,15 @@ struct BacklogRow: View {
         let gone = session.imported?.gone == true
         HStack(spacing: 10) {
             Image(systemName: "tray")
-                .font(.system(size: 14, weight: .medium))
+                .font(.step(.chip))
                 .foregroundStyle(Theme.dim)
                 .frame(width: 28, height: 28)
                 .background(Theme.raised, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: session.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                Text(verbatim: session.title).font(.step(.row)).lineLimit(1)
                 Text(verbatim: [model.agents.label(of: session.agent), gone ? t("folder gone") : nil, Theme.ago(session.lastActive)]
                     .compactMap { $0 }.joined(separator: " · "))
-                    .font(Theme.mono(11.5)).foregroundStyle(gone ? Theme.ask : Theme.faint).lineLimit(1)
+                    .font(.step(.code)).foregroundStyle(gone ? Theme.ask : Theme.faint).lineLimit(1)
             }
             Spacer(minLength: 0)
         }
@@ -303,10 +303,10 @@ struct ProjectSessionRow: View {
         HStack(spacing: 10) {
             if let mate { GlyphTile(slot: mate.slot, size: 28) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: session.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                Text(verbatim: session.title).font(.step(.row)).lineLimit(1)
                 Text(verbatim: [mate?.tag, SessionRow.state(session.state), Theme.ago(session.updatedAt)]
                     .compactMap { $0 }.joined(separator: " · "))
-                    .font(Theme.mono(11.5)).foregroundStyle(Theme.faint).lineLimit(1)
+                    .font(.step(.code)).foregroundStyle(Theme.faint).lineLimit(1)
             }
         }
         .padding(.vertical, 2)

@@ -25,9 +25,9 @@ struct SettingsView: View {
                             Circle().fill(model.connection == .live ? Theme.ok : Theme.error).frame(width: 8, height: 8)
                             Text(model.board.host.isEmpty ? (model.pairing?.macName ?? "Mac") : model.board.host)
                         }
-                        Text(connectionText).font(.system(size: 12.5)).foregroundStyle(Theme.faint)
+                        Text(connectionText).font(.step(.cap)).foregroundStyle(Theme.faint)
                         if let p = model.pairing {
-                            Text(verbatim: "\(p.address):\(p.port)").font(Theme.mono(12)).foregroundStyle(Theme.faint)
+                            Text(verbatim: "\(p.address):\(p.port)").font(.step(.code)).foregroundStyle(Theme.faint)
                         }
                     }
                 }
@@ -40,7 +40,7 @@ struct SettingsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Quiet hours")
                             Text("23:00 to 08:00, approvals and crashes still come through")
-                                .font(.system(size: 12.5)).foregroundStyle(Theme.faint)
+                                .font(.step(.cap)).foregroundStyle(Theme.faint)
                         }
                     }
                 }
@@ -49,7 +49,7 @@ struct SettingsView: View {
                     Toggle(isOn: .constant(false)) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Live Activity")
-                            Text("Arrives with push notifications").font(.system(size: 12.5)).foregroundStyle(Theme.faint)
+                            Text("Arrives with push notifications").font(.step(.cap)).foregroundStyle(Theme.faint)
                         }
                     }
                     .disabled(true)
@@ -74,7 +74,7 @@ struct SettingsView: View {
                     Button("Unpair this phone", role: .destructive) { confirmUnpair = true }
                 } footer: {
                     Text(t("ttyl {version} · protocol {n}", ["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", "n": 2]))
-                        .font(Theme.mono(12))
+                        .font(.step(.code))
                 }
                 .listRowBackground(Theme.surface)
             }

@@ -5,7 +5,7 @@ import TtylKit
 /// Used for mate replies and for `.md` files, so it only needs the text.
 struct MarkdownView: View {
     let blocks: [MarkdownBlock]
-    var size: CGFloat = 15
+    var size: CGFloat = Theme.Step.body.size
 
     init(_ text: String, size: CGFloat = 15) {
         self.init(blocks: Markdown.blocks(text), size: size)
@@ -31,30 +31,30 @@ struct MarkdownView: View {
         switch block {
         case .heading(let level, let text):
             Text(Self.inline(text))
-                .font(.system(size: headingSize(level), weight: level <= 2 ? .bold : .semibold))
+                .font(Theme.sans(headingSize(level), .semibold))
                 .padding(.top, level <= 2 ? size * 0.5 : size * 0.25)
                 .fixedSize(horizontal: false, vertical: true)
         case .paragraph(let text):
             Text(Self.inline(text))
-                .font(.system(size: size))
-                .lineSpacing(3)
+                .font(Theme.sans(size))
+                .lineSpacing(Theme.leading(size))
                 .fixedSize(horizontal: false, vertical: true)
         case .item(let marker, let depth, let text):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(verbatim: marker)
-                    .font(marker.hasSuffix(".") ? .system(size: size).monospacedDigit() : .system(size: size))
+                    .font(marker.hasSuffix(".") ? Theme.sans(size).monospacedDigit() : Theme.sans(size))
                     .foregroundStyle(marker == "☑" ? Theme.ok : Theme.dim)
                     .frame(minWidth: 14, alignment: .trailing)
                 Text(Self.inline(text))
-                    .font(.system(size: size))
-                    .lineSpacing(3)
+                    .font(Theme.sans(size))
+                    .lineSpacing(Theme.leading(size))
                     .strikethrough(marker == "☑", color: Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.leading, CGFloat(depth) * 18)
         case .quote(let text):
             Text(Self.inline(text))
-                .font(.system(size: size))
+                .font(Theme.sans(size))
                 .foregroundStyle(Theme.dim)
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) {
@@ -62,7 +62,7 @@ struct MarkdownView: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
         case .code(let language, let text):
-            CodeBlock(language: language, text: text, size: size - 2)
+            CodeBlock(language: language, text: text)
         case .table(let rows):
             TableBlock(rows: rows, size: size - 1)
         case .rule:
@@ -86,7 +86,7 @@ struct MarkdownView: View {
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
         let code = a.runs.filter { $0.inlinePresentationIntent?.contains(.code) == true }.map(\.range)
         for range in code {
-            a[range].font = Theme.mono(14)
+            a[range].font = .step(.code)
             a[range].backgroundColor = Theme.raised
         }
         return a
@@ -97,13 +97,13 @@ struct MarkdownView: View {
 struct CodeBlock: View {
     let language: String?
     let text: String
-    var size: CGFloat = 13
+    var size: CGFloat = Theme.Step.code.size
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(verbatim: language ?? "")
-                    .font(Theme.mono(11))
+                    .font(.step(.code))
                     .foregroundStyle(Theme.faint)
                 Spacer()
                 Button {
@@ -142,7 +142,7 @@ struct TableBlock: View {
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
                             Text(MarkdownView.inline(cell))
-                                .font(.system(size: size, weight: r == 0 ? .semibold : .regular))
+                                .font(Theme.sans(size, r == 0 ? .medium : .regular))
                                 .frame(minWidth: 60, maxWidth: 260, alignment: .leading)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(.horizontal, 10)

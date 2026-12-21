@@ -62,7 +62,7 @@ struct MateComposer: View {
         VStack(spacing: 0) {
             TextField(placeholder, text: $draft, axis: .vertical)
                 .lineLimit(1...(open ? 6 : 1))
-                .font(.system(size: Theme.Size.body))
+                .font(.step(.body))
                 .focused(focused)
                 .accessibilityLabel(placeholder)
                 .padding(.leading, 6)
@@ -134,8 +134,8 @@ struct MateComposer: View {
                         draft = SlashCommands.insert(c, into: draft)
                     } label: {
                         HStack(spacing: 10) {
-                            Text(verbatim: "/\(c)").font(Theme.mono(14, .medium)).foregroundStyle(Theme.text)
-                            Text(verbatim: commandHint(c)).font(.system(size: 13)).foregroundStyle(Theme.dim).lineLimit(1)
+                            Text(verbatim: "/\(c)").font(.step(.code)).foregroundStyle(Theme.text)
+                            Text(verbatim: commandHint(c)).font(.step(.sub)).foregroundStyle(Theme.dim).lineLimit(1)
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 16)
@@ -156,8 +156,8 @@ struct MateComposer: View {
     private func queuedRow(_ q: QueuedMessage) -> some View {
         HStack(spacing: 10) {
             Text(q.holdUntil.map { t("at {time}", ["time": Theme.clock($0)]) } ?? t("queued"))
-                .font(Theme.mono(12)).foregroundStyle(Theme.ask)
-            Text(verbatim: q.text).font(.system(size: 14)).lineLimit(1)
+                .font(.step(.code)).foregroundStyle(Theme.ask)
+            Text(verbatim: q.text).font(.step(.sub)).lineLimit(1)
             Spacer(minLength: 4)
             Button("Send now") { model.sendNow(mate.id, queued: q.id) }
                 .buttonStyle(ChipStyle())
@@ -178,7 +178,7 @@ struct MateComposer: View {
                 Text(atReset ? t("Sends at {time}", ["time": Theme.clock(until)]) : t("Limit until {time}", ["time": Theme.clock(until)]))
                     .lineLimit(1)
             }
-            .font(.system(size: 12.5, weight: .medium))
+            .font(.step(.section))
             .foregroundStyle(Theme.errorText)
             .padding(.horizontal, 10).frame(height: 32)
             .background(Theme.error.opacity(0.12), in: Capsule())
@@ -283,7 +283,7 @@ struct ModelChip: View {
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold))
                     .foregroundStyle(Theme.faint)
             }
-            .font(.system(size: 13, weight: .medium))
+            .font(.step(.chip))
             .padding(.horizontal, 6)
             .frame(height: 44)
             .contentShape(Rectangle())

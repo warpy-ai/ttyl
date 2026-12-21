@@ -487,7 +487,7 @@ struct CombOverview: View {
         let name = model.board.host.isEmpty ? (model.pairing?.macName ?? "Mac") : model.board.host
         return HStack(spacing: 7) {
             Circle().fill(model.connection == .live ? Theme.ok : Theme.faint).frame(width: 7, height: 7)
-            Text(verbatim: name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+            Text(verbatim: name).font(.step(.chip)).lineLimit(1)
         }
         .foregroundStyle(Theme.text)
         .padding(.horizontal, 12)
@@ -519,15 +519,15 @@ struct CombOverview: View {
     private func caption(_ m: Mate?, project n: Int) -> some View {
         VStack(spacing: 4) {
             if let m {
-                Text(verbatim: m.label).font(.system(size: 17, weight: .semibold))
+                Text(verbatim: m.label).font(.step(.nav))
                     .foregroundStyle(Theme.text)
             }
             Text(verbatim: WorkspaceStory.title(n, model.board))
-                .font(.system(size: Theme.Size.callout))
+                .font(.step(.sub))
                 .foregroundStyle(Theme.dim)
             if let folder = model.board.workspaces[n]?.folder {
                 Text(verbatim: shortHomePath(folder))
-                    .font(Theme.mono(11))
+                    .font(.step(.code))
                     .foregroundStyle(Theme.faint)
             }
         }

@@ -28,7 +28,7 @@ struct TurnSteps: View {
                 ForEach(Array(turn.segments.enumerated()), id: \.offset) { _, segment in
                     switch segment {
                     case .text(let e):
-                        MarkdownView(e.text, size: 14).foregroundStyle(Theme.dim)
+                        MarkdownView(e.text, size: Theme.Step.sub.size).foregroundStyle(Theme.dim)
                             .transition(Motion.slide(.bottom, reduce: reduceMotion))
                     case .group(let g):
                         StepGroupRow(group: g, live: g.id == live) { onOpen(g) }
@@ -38,15 +38,15 @@ struct TurnSteps: View {
                 if let d = turn.draft, !d.text.isEmpty {
                     if d.kind == .thinking {
                         Text(verbatim: d.text).italic().lineLimit(2)
-                            .font(.system(size: 13)).foregroundStyle(Theme.faint)
+                            .font(.step(.sub)).foregroundStyle(Theme.faint)
                     } else {
                         (Text(verbatim: d.text) + Text(verbatim: " ▍").foregroundColor(Theme.dim))
-                            .font(.system(size: Theme.Size.body))
+                            .font(.step(.body))
                     }
                 }
                 if !turn.isRunning {
                     Button(t("Hide the steps")) { withAnimation(reduceMotion ? nil : Motion.settle) { open = false } }
-                        .font(.system(size: 12.5))
+                        .font(.step(.cap))
                         .foregroundStyle(Theme.faint)
                         .buttonStyle(.plain)
                 }
@@ -64,7 +64,7 @@ struct TurnSteps: View {
                     ]))
                     Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
                 }
-                .font(.system(size: 12.5))
+                .font(.step(.cap))
                 .foregroundStyle(Theme.faint)
                 .frame(minHeight: 32)
             }
@@ -89,11 +89,11 @@ private struct StepGroupRow: View {
                     Text(verbatim: summary.line(.app))
                     Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
                 }
-                .font(.system(size: 14, weight: .medium))
+                .font(.step(.chip))
                 .foregroundStyle(summary.failed > 0 ? Theme.errorText : Theme.dim)
                 if let latest {
                     Text(verbatim: latest.title)
-                        .font(.system(size: 13))
+                        .font(.step(.sub))
                         .foregroundStyle(latest.kind == .error ? Theme.errorText : Theme.faint)
                         .lineLimit(1)
                 }
@@ -122,7 +122,7 @@ struct StepsSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             Text(verbatim: StepSummary(group.steps, live: live).line(.app))
-                .font(.system(size: Theme.Size.headline, weight: .semibold))
+                .font(.step(.nav))
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, Theme.Space.s5)
                 .padding(.top, Theme.Space.s6)
@@ -170,7 +170,7 @@ private struct StepRow: View {
                             ProgressView().controlSize(.mini)
                         }
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.step(.section))
                             .foregroundStyle(Theme.faint)
                             .rotationEffect(.degrees(open ? 90 : 0))
                     }
@@ -205,13 +205,13 @@ private struct StepRow: View {
         switch step.kind {
         case .thinking:
             Text(verbatim: shown).italic()
-                .font(.system(size: 14))
+                .font(.step(.sub))
                 .foregroundStyle(Theme.dim)
                 .lineLimit(open ? nil : 2)
                 .multilineTextAlignment(.leading)
         default:
             Text(verbatim: shown)
-                .font(.system(size: 14.5))
+                .font(.step(.sub))
                 .foregroundStyle(step.kind == .error ? Theme.errorText : Theme.text)
                 .lineLimit(open ? nil : 1)
                 .multilineTextAlignment(.leading)
@@ -227,12 +227,12 @@ private struct StepRow: View {
                     OutputPanel(label: t("Output"), text: output, copyLabel: t("Copy the output"))
                 } else if outcome == .running {
                     Text(t("Running…"))
-                        .font(.system(size: Theme.Size.callout))
+                        .font(.step(.sub))
                         .foregroundStyle(Theme.faint)
                 }
                 if case .failed(let code) = outcome {
                     Text(code.map { t("Exited with code {n}", ["n": $0]) } ?? t("Failed"))
-                        .font(.system(size: Theme.Size.callout, weight: .medium))
+                        .font(.step(.chip))
                         .foregroundStyle(Theme.errorText)
                 }
             }
@@ -248,7 +248,7 @@ private struct StepMark: View {
 
     var body: some View {
         glyph
-            .font(.system(size: 12, weight: .semibold))
+            .font(.step(.section))
             .foregroundStyle(failed ? Theme.errorText : Theme.dim)
             .frame(width: 28, height: 28)
             .background(Theme.surface, in: Circle())
@@ -263,7 +263,7 @@ private struct StepMark: View {
         case .error: Image(systemName: "exclamationmark")
         default:
             switch step.stepKind {
-            case .run: Text(verbatim: ">_").font(Theme.mono(11, .bold))
+            case .run: Text(verbatim: ">_").font(.step(.code))
             case .edit: Image(systemName: "pencil")
             default: Image(systemName: "wrench")
             }
@@ -282,7 +282,7 @@ private struct OutputPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(verbatim: label)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.step(.section))
                     .foregroundStyle(Theme.faint)
                 Spacer()
                 Button {
@@ -294,7 +294,7 @@ private struct OutputPanel: View {
                     }
                 } label: {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                        .font(.system(size: 12))
+                        .font(.step(.cap))
                         .foregroundStyle(copied ? Theme.ok : Theme.dim)
                         .contentTransition(.symbolEffect(.replace))
                         .frame(width: 36, height: 30)
@@ -304,7 +304,7 @@ private struct OutputPanel: View {
             }
             .padding(.leading, Theme.Space.s3)
             Text(verbatim: text)
-                .font(Theme.mono(12.5))
+                .font(.step(.code))
                 .foregroundStyle(Theme.text)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -16,9 +16,9 @@ struct PairView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 Text("ttyl").font(Theme.mono(22, .semibold))
-                Text("Connect to your Mac").font(.system(size: 28, weight: .bold))
+                Text("Connect to your Mac").font(.step(.large))
                 Text("Your mates keep running on the Mac. This phone watches them and answers for you, over your own Tailscale network.")
-                    .font(.system(size: 15)).foregroundStyle(Theme.dim)
+                    .font(.step(.body)).foregroundStyle(Theme.dim)
                     .padding(.top, -8)
                 VStack(alignment: .leading, spacing: 14) {
                     step(1, t("Turn on Tailscale on this phone"), t("Signed in to the same account as the Mac"))
@@ -35,15 +35,15 @@ struct PairView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                     .frame(maxWidth: .infinity)
                     Text("You can also scan it with the Camera app.")
-                        .font(.system(size: 13)).foregroundStyle(Theme.faint)
+                        .font(.step(.sub)).foregroundStyle(Theme.faint)
                         .frame(maxWidth: .infinity)
                 }
                 if busy {
                     HStack(spacing: 10) { ProgressView(); Text("Pairing…") }
-                        .font(.system(size: 14)).frame(maxWidth: .infinity)
+                        .font(.step(.sub)).frame(maxWidth: .infinity)
                 }
                 if let error {
-                    Text(error).font(.system(size: 14)).foregroundStyle(Theme.errorText)
+                    Text(error).font(.step(.sub)).foregroundStyle(Theme.errorText)
                 }
                 Button(typing ? t("Scan the QR code instead") : t("Type the code instead")) {
                     withAnimation { typing.toggle() }
@@ -65,11 +65,11 @@ struct PairView: View {
 
     private var typeIn: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("The Mac's Tailscale name, shown under the QR code").font(.system(size: 13)).foregroundStyle(Theme.dim)
+            Text("The Mac's Tailscale name, shown under the QR code").font(.step(.sub)).foregroundStyle(Theme.dim)
             field("lucas-mbp.tail1234.ts.net", text: $address)
                 .textContentType(.URL)
                 .keyboardType(.URL)
-            Text("The code").font(.system(size: 13)).foregroundStyle(Theme.dim)
+            Text("The code").font(.step(.sub)).foregroundStyle(Theme.dim)
             field("ABCD-EFGH", text: $code)
                 .textInputAutocapitalization(.characters)
             Button("Pair") {
@@ -84,19 +84,19 @@ struct PairView: View {
         TextField(prompt, text: text)
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
-            .font(Theme.mono(15))
+            .font(.step(.code))
             .padding(14)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func step(_ n: Int, _ title: String, _ detail: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Text(verbatim: "\(n)").font(.system(size: 12, weight: .semibold))
+            Text(verbatim: "\(n)").font(.step(.section))
                 .frame(width: 24, height: 24)
                 .overlay(Circle().stroke(Theme.text, lineWidth: 1.5))
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 15))
-                Text(detail).font(.system(size: 13)).foregroundStyle(Theme.dim)
+                Text(title).font(.step(.body))
+                Text(detail).font(.step(.sub)).foregroundStyle(Theme.dim)
             }
         }
     }

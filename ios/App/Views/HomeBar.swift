@@ -159,7 +159,7 @@ struct HomeBar: View {
                 Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Theme.dim)
                 TextField(t("Search mates"), text: $search)
-                    .font(.system(size: 15))
+                    .font(.step(.body))
                     .focused($searching)
                     .submitLabel(.search)
                     .autocorrectionDisabled()
@@ -174,7 +174,7 @@ struct HomeBar: View {
                 }
                 Button { needsOnly.toggle() } label: {
                     Text("needs you")
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(.step(.section))
                         .foregroundStyle(needsOnly ? Theme.bg : Theme.text)
                         .padding(.horizontal, 10)
                         .frame(height: 28)
@@ -210,7 +210,7 @@ struct HomeBar: View {
         HStack(spacing: 8) {
             TextField(placeholder, text: $task, axis: .vertical)
                 .lineLimit(1...6)
-                .font(.system(size: 16))
+                .font(.step(.body))
                 .focused(composing)
                 // The field is only in the tree once `composing` is set, so focus it as it arrives.
                 .onAppear { DispatchQueue.main.async { composing.wrappedValue = true } }
@@ -257,7 +257,7 @@ struct HomeBar: View {
                 .accessibilityAddTraits(watch ? .isSelected : [])
             }
             Button(t("Cancel")) { collapse() }
-                .font(.system(size: 14, weight: .medium))
+                .font(.step(.chip))
                 .foregroundStyle(Theme.dim)
                 .padding(.horizontal, 12)
                 .frame(height: 36)
@@ -349,7 +349,7 @@ struct HomeBar: View {
                 if let icon { Image(systemName: icon).font(.system(size: 12, weight: .semibold)) }
                 Text(verbatim: title).lineLimit(1)
             }
-            .font(.system(size: 13.5, weight: .medium))
+            .font(.step(.chip))
             .foregroundStyle(on ? Theme.bg : Theme.text)
             .padding(.horizontal, 12)
             .frame(height: 34)
@@ -368,7 +368,7 @@ struct HomeBar: View {
     /// Where the message will go. For a new mate it opens to the workspace
     /// it starts in.
     @ViewBuilder private var routeLine: some View {
-        let line = Text(verbatim: route).font(.system(size: 12.5)).foregroundStyle(Theme.dim)
+        let line = Text(verbatim: route).font(.step(.cap)).foregroundStyle(Theme.dim)
             .lineLimit(1).minimumScaleFactor(0.85)
         if newMateOn {
             let groups = model.board.workspaceGroups
@@ -485,7 +485,7 @@ struct AskStrip: View {
                         .foregroundStyle(Theme.dim)
                 }
                 Text(verbatim: line)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.step(.chip))
                     .lineLimit(lines)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: lines == 1, vertical: false)
@@ -505,7 +505,7 @@ struct AskStrip: View {
                 .buttonStyle(ChipStyle())
             ReassignMenu(project: route.workspace, except: route.mateId) { model.reassign(route, to: $0) } label: {
                 Text(t("Reassign…"))
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.step(.chip))
                     .foregroundStyle(Theme.text)
                     .padding(.horizontal, 12)
                     .frame(minHeight: 32)

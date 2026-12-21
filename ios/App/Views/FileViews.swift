@@ -73,17 +73,17 @@ struct FileCard: View {
     private var card: some View {
         HStack(spacing: 12) {
             Image(systemName: source.kind.symbol)
-                .font(.system(size: 17, weight: .medium))
+                .font(.step(.row))
                 .foregroundStyle(Theme.text)
                 .frame(width: 40, height: 40)
                 .background(Theme.raised, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: source.name)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.step(.row))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(verbatim: FileKind.size(source.size) + " · " + Self.kindLabel(source))
-                    .font(.system(size: 12.5))
+                    .font(.step(.cap))
                     .foregroundStyle(Theme.faint)
             }
             Spacer(minLength: 4)
@@ -186,7 +186,7 @@ struct AttachmentStrip: View {
             ForEach(all.filter { $0.kind != .image }) { s in
                 if case .attached(_, _, let a) = s, a.kind == .folder {
                     Label { Text(verbatim: a.name) } icon: { Image(systemName: "folder") }
-                        .font(.system(size: 13.5))
+                        .font(.step(.sub))
                         .foregroundStyle(Theme.dim)
                         .padding(.horizontal, 10).frame(minHeight: 32)
                         .background(Theme.surface, in: Capsule())
@@ -222,7 +222,7 @@ struct FileSheet: View {
                         } else {
                             ProgressView()
                             Text(verbatim: t("Getting {name} from your Mac…", ["name": source.name]))
-                                .font(.system(size: 14)).foregroundStyle(Theme.dim)
+                                .font(.step(.sub)).foregroundStyle(Theme.dim)
                                 .multilineTextAlignment(.center)
                         }
                     }
@@ -304,7 +304,7 @@ struct FileViewer<Bar: View, Own: View>: View {
         case .markdown where !source:
             if let text = Self.text(url) {
                 ScrollView {
-                    MarkdownView(text, size: 16)
+                    MarkdownView(text)
                         .padding(.horizontal, 20)
                         .padding(.vertical, 18)
                 }
@@ -381,7 +381,7 @@ struct TextFileView: View {
                             .foregroundStyle(Theme.text)
                             .fixedSize(horizontal: !wrap, vertical: true)
                     }
-                    .font(Theme.mono(12.5))
+                    .font(.step(.code))
                 }
             }
             .textSelection(.enabled)
@@ -390,7 +390,7 @@ struct TextFileView: View {
         .overlay(alignment: .bottomTrailing) {
             Button { wrap.toggle() } label: {
                 Image(systemName: wrap ? "arrow.left.and.right.text.vertical" : "text.alignleft")
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.step(.row))
                     .foregroundStyle(Theme.text)
                     .frame(width: 44, height: 44)
                     .background(Theme.raised, in: Circle())

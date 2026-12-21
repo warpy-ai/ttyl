@@ -57,6 +57,13 @@ targets:
     info:
       path: Support/Info.plist
       properties:
+        # Inter and JetBrains Mono (SIL OFL 1.1, the licence is in each
+        # file's name table): the phone's type steps (App/Theme.swift).
+        UIAppFonts: &fonts
+          - Inter-Regular.ttf
+          - Inter-Medium.ttf
+          - Inter-SemiBold.ttf
+          - JetBrainsMono-Regular.ttf
         CFBundleDisplayName: ttyl
         CFBundleDevelopmentRegion: en
         # English and Brazilian Portuguese (docs/I18N.md); strings live in
@@ -110,6 +117,8 @@ targets:
       - App/Prefs.swift
       - App/Theme.swift
       - App/Localizable.xcstrings
+      - path: App/Fonts
+        buildPhase: resources
       - path: App/PrivacyInfo.xcprivacy
         buildPhase: resources
       - path: ../app/src/lib/themes.json
@@ -132,6 +141,7 @@ targets:
       path: Support/TtylShare-Info.plist
       properties:
         CFBundleDisplayName: ttyl
+        UIAppFonts: *fonts
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations:
           - en

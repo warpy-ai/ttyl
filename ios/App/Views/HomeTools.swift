@@ -53,7 +53,7 @@ struct HomeTools: View {
                         Text(verbatim: name).lineLimit(1)
                         Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
                     }
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(.step(.chip))
                 }
             }
         }
@@ -138,7 +138,7 @@ struct HomePanel: View {
         } label: {
             VStack(spacing: 6) {
                 Image(systemName: icon).font(.system(size: 20))
-                Text(verbatim: title).font(.system(size: 13, weight: .medium))
+                Text(verbatim: title).font(.step(.chip))
             }
             .foregroundStyle(Theme.text)
             .frame(maxWidth: .infinity, minHeight: 72)
@@ -195,9 +195,9 @@ struct HomePanel: View {
     private func row(_ name: String, hint: String, _ pick: @escaping () -> Void) -> some View {
         Button(action: pick) {
             HStack(spacing: 10) {
-                Text(verbatim: "/\(name)").font(Theme.mono(14)).foregroundStyle(Theme.text)
+                Text(verbatim: "/\(name)").font(.step(.code)).foregroundStyle(Theme.text)
                     .frame(minWidth: 84, alignment: .leading)
-                Text(verbatim: hint).font(.system(size: 13)).foregroundStyle(Theme.dim).lineLimit(1)
+                Text(verbatim: hint).font(.step(.sub)).foregroundStyle(Theme.dim).lineLimit(1)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)
@@ -247,10 +247,9 @@ struct HomePanel: View {
     // ---- shared pieces -----------------------------------------------------------
 
     private func header(_ title: String) -> some View {
-        Text(verbatim: title.uppercased())
-            .font(.system(size: 11, weight: .semibold))
-            .tracking(0.6)
-            .foregroundStyle(Theme.faint)
+        Text(verbatim: title)
+            .font(.step(.section))
+            .foregroundStyle(Theme.dim)
             .padding(.horizontal, 16)
             .padding(.top, 10)
             .padding(.bottom, 4)
@@ -259,7 +258,7 @@ struct HomePanel: View {
 
     private func note(_ line: String) -> some View {
         Text(verbatim: line)
-            .font(.system(size: 12.5))
+            .font(.step(.cap))
             .foregroundStyle(Theme.dim)
             .padding(.horizontal, 16)
             .padding(.top, 8)

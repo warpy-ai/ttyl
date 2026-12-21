@@ -42,7 +42,7 @@ struct WorkspaceStory: View {
                 footer(mate)
             } else {
                 Text("No mates here yet.")
-                    .font(.system(size: Theme.Size.body)).foregroundStyle(Theme.dim)
+                    .font(.step(.body)).foregroundStyle(Theme.dim)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -85,7 +85,7 @@ struct WorkspaceStory: View {
             (Text(verbatim: Self.title(n, model.board)).fontWeight(.semibold)
                 + Text(verbatim: pages.isEmpty ? "" : " · " + (fresh ? t("{i} of {n} new", at) : t("{i} of {n}", at)))
                 .foregroundStyle(Theme.dim))
-                .font(.system(size: 15))
+                .font(.step(.body))
                 .lineLimit(1)
             Spacer(minLength: 0)
             Button(action: close) {
@@ -117,17 +117,17 @@ struct WorkspaceStory: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 28)
                 HStack(spacing: 8) {
-                    Text(verbatim: m.label).font(.system(size: 14, weight: .semibold))
+                    Text(verbatim: m.label).font(.step(.chip))
                     Text(verbatim: look.tag)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.step(.section))
                         .foregroundStyle(look.color)
                         .padding(.horizontal, 8).padding(.vertical, 2)
                         .background(Theme.raised, in: Capsule())
-                    Text(verbatim: Theme.ago(m.statusSince)).font(.system(size: 14)).foregroundStyle(Theme.dim)
+                    Text(verbatim: Theme.ago(m.statusSince)).font(.step(.sub)).foregroundStyle(Theme.dim)
                 }
                 .padding(.top, 22)
                 Text(Self.inline(look.words))
-                    .font(.system(size: 22, weight: .medium))
+                    .font(.step(.nav))
                     .tracking(-0.2)
                     .lineSpacing(4)
                     .lineLimit(8)
@@ -145,7 +145,7 @@ struct WorkspaceStory: View {
             // Every mate opens on its conversation; an ask waits there.
             Button { go(.mate(m.id)) } label: {
                 Text(verbatim: ask ? t("Review the ask") : t("Open {name}", ["name": m.label]))
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.step(.chip))
                     .foregroundStyle(Theme.bg)
                     .padding(.horizontal, 16)
                     .frame(height: 40)
@@ -178,7 +178,7 @@ struct WorkspaceStory: View {
                 Button { showRoster = true } label: {
                     VStack(spacing: 2) {
                         Image(systemName: "chevron.up").font(.system(size: 14, weight: .bold))
-                        Text("Roster & backlog").font(.system(size: 13, weight: .medium))
+                        Text("Roster & backlog").font(.step(.chip))
                     }
                     .foregroundStyle(Theme.dim)
                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -196,7 +196,7 @@ struct WorkspaceStory: View {
             } else {
             HStack(spacing: 8) {
                 TextField(t("Reply to {name}…", ["name": m.label]), text: $reply)
-                    .font(.system(size: 16))
+                    .font(.step(.body))
                     .focused($replying)
                     .submitLabel(.send)
                     .onSubmit { send(to: m) }

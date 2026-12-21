@@ -89,7 +89,7 @@ struct Toast: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 14, weight: .medium))
+            .font(.step(.chip))
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)

@@ -88,7 +88,7 @@ struct DocView: View {
         return HStack(alignment: .top, spacing: 2) {
             Button { compose(b.line) } label: {
                 Text(verbatim: open > 0 ? "\(open)" : "+")
-                    .font(.system(size: open > 0 ? 12 : 15, weight: .semibold).monospacedDigit())
+                    .font((open > 0 ? Font.step(.section) : Font.step(.row)).monospacedDigit())
                     .foregroundStyle(open > 0 ? Theme.bg : Theme.held)
                     .frame(width: 22, height: 22)
                     .background(open > 0 ? Theme.text : Color.clear, in: Circle())
@@ -100,7 +100,7 @@ struct DocView: View {
                 ? t("Comment on line {line}; {n} open", ["line": b.line, "n": open])
                 : t("Comment on line {line}", ["line": b.line]))
             VStack(alignment: .leading, spacing: 8) {
-                MarkdownView(blocks: b.blocks, size: 16)
+                MarkdownView(blocks: b.blocks)
                     .padding(.top, 7)
                 ForEach(here, id: \.comment.id) { p in DocNote(comment: p.comment, shown: version) }
                 if writing, let spot = composing { composer(spot) }
@@ -112,7 +112,7 @@ struct DocView: View {
     private func adrift(_ list: [PlacedComment]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("On lines that changed since")
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.step(.section))
                 .foregroundStyle(Theme.dim)
             ForEach(list, id: \.comment.id) { p in DocNote(comment: p.comment, shown: version) }
         }
@@ -124,7 +124,7 @@ struct DocView: View {
         VStack(alignment: .trailing, spacing: 8) {
             TextField(t("Comment on line {line} for the mate", ["line": spot.line]), text: $draft, axis: .vertical)
                 .lineLimit(1...6)
-                .font(.system(size: 15))
+                .font(.step(.body))
                 .focused($typing)
                 .disabled(posting)
                 .padding(.horizontal, 12)
@@ -134,7 +134,7 @@ struct DocView: View {
                 .onAppear { typing = true }
             if let error {
                 Text(verbatim: error)
-                    .font(.system(size: 13))
+                    .font(.step(.sub))
                     .foregroundStyle(Theme.errorText)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -205,11 +205,11 @@ struct DocNote: View {
             ?? (c.sentAt != nil ? t("sent to the mate") : t("not sent yet"))
         VStack(alignment: .leading, spacing: 4) {
             Text(verbatim: c.body)
-                .font(.system(size: 15))
+                .font(.step(.body))
                 .foregroundStyle(c.isOpen ? Theme.text : Theme.dim)
                 .fixedSize(horizontal: false, vertical: true)
             Text(verbatim: place + " · " + state)
-                .font(.system(size: 12.5))
+                .font(.step(.cap))
                 .foregroundStyle(c.isOpen ? Theme.faint : Theme.ok)
         }
         .padding(.leading, 14)
@@ -251,7 +251,7 @@ struct DocEditorView: View {
         VStack(spacing: 0) {
             if case .editing(_, _, _, let error?) = edit {
                 Text(verbatim: error)
-                    .font(.system(size: 13))
+                    .font(.step(.sub))
                     .foregroundStyle(Theme.errorText)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
@@ -262,7 +262,7 @@ struct DocEditorView: View {
                     .transition(Motion.slide(.top, reduce: reduceMotion))
             }
             TextEditor(text: $text)
-                .font(Theme.mono(14))
+                .font(.step(.code))
                 .scrollContentBackground(.hidden)
                 .textInputAutocapitalization(.sentences)
                 .disabled({ if case .saving = edit { return true } else { return false } }())
@@ -313,14 +313,14 @@ struct StaleEdit: View {
             Text(verbatim: mine
                 ? t("v{n} was saved elsewhere while you edited v{base}. Your text is still here.", ["n": latest, "base": base])
                 : t("The mate published v{n} while you edited v{base}. Your text is still here.", ["n": latest, "base": base]))
-                .font(.system(size: 14, weight: .medium))
+                .font(.step(.chip))
                 .fixedSize(horizontal: false, vertical: true)
             ArtifactChangesView(id: view.id, from: base, to: latest)
                 .frame(height: 150)
                 .background(Theme.bg, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
             if let error = ready?.error {
-                Text(verbatim: error).font(.system(size: 13)).foregroundStyle(Theme.errorText)
+                Text(verbatim: error).font(.step(.sub)).foregroundStyle(Theme.errorText)
             }
             if let theirs = ready?.theirs {
                 VStack(alignment: .leading, spacing: 8) {

@@ -115,9 +115,9 @@ struct MateBubble: View {
         let d = max(14, size * 0.28)
         switch state {
         case .ask:
-            badgeCircle(Theme.ask, d) { Text(verbatim: "?").font(.system(size: d * 0.62, weight: .bold)) }
+            badgeCircle(Theme.ask, d) { Text(verbatim: "?").font(Theme.sans(d * 0.62, .semibold)) }
         case .error:
-            badgeCircle(Theme.error, d) { Text(verbatim: "!").font(.system(size: d * 0.62, weight: .bold)) }
+            badgeCircle(Theme.error, d) { Text(verbatim: "!").font(Theme.sans(d * 0.62, .semibold)) }
         case .reply:
             Circle().fill(Theme.text).frame(width: d * 0.62, height: d * 0.62)
                 .overlay(Circle().stroke(Theme.bg, lineWidth: 2))

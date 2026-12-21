@@ -38,29 +38,29 @@ struct ArtifactCard: View {
         Button { model.artifactOpen = OpenArtifact(ref: ref, latest: latest) } label: {
             HStack(spacing: 12) {
                 Image(systemName: ref.kind.symbol)
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.step(.row))
                     .foregroundStyle(Theme.text)
                     .frame(width: 40, height: 40)
                     .background(Theme.raised, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: ref.title)
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.step(.row))
                         .lineLimit(1)
                         .truncationMode(.middle)
                     HStack(spacing: 4) {
-                        Text(verbatim: "v\(ref.version)").font(Theme.mono(12))
+                        Text(verbatim: "v\(ref.version)").font(.step(.code))
                         if let newer {
                             Text(verbatim: "· " + t("v{n} is newer", ["n": newer]))
                         }
                     }
-                    .font(.system(size: 12.5))
+                    .font(.step(.cap))
                     .foregroundStyle(Theme.faint)
                 }
                 Spacer(minLength: 4)
                 if comments > 0 {
                     // Your comments still waiting for the mate (C10).
                     Label { Text(verbatim: "\(comments)") } icon: { Image(systemName: "text.bubble") }
-                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .font(.step(.section).monospacedDigit())
                         .foregroundStyle(Theme.text)
                         .padding(.horizontal, 8)
                         .frame(height: 24)
@@ -196,7 +196,7 @@ struct ArtifactSheet: View {
                 }
             }
             if let restoreError {
-                Text(verbatim: restoreError).font(.system(size: 13)).foregroundStyle(Theme.errorText)
+                Text(verbatim: restoreError).font(.step(.sub)).foregroundStyle(Theme.errorText)
             }
         }
         .padding(.horizontal, 16)
@@ -211,8 +211,8 @@ struct ArtifactSheet: View {
         let canSave = { if case .editing = edit { return true } else { return false } }()
         return HStack(spacing: 8) {
             Text(saving ? t("Saving…") : t("Editing v{n}", ["n": edit.base ?? 0]))
-                .font(.system(size: 14, weight: .semibold))
-            Text("Markdown").font(.system(size: 13)).foregroundStyle(Theme.faint)
+                .font(.step(.chip))
+            Text("Markdown").font(.step(.sub)).foregroundStyle(Theme.faint)
             Spacer(minLength: 0)
             Button("Cancel") {
                 if edit.dirty { confirmingCancel = true } else { model.edit(ref.id, .cancel) }
@@ -263,7 +263,7 @@ struct ArtifactSheet: View {
             } label: { EmptyView() }
         } label: {
             HStack(spacing: 4) {
-                Text(verbatim: "v\(shown.version)").font(Theme.mono(13))
+                Text(verbatim: "v\(shown.version)").font(.step(.code))
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold))
             }
         }
@@ -275,7 +275,7 @@ struct ArtifactSheet: View {
         Spacer(minLength: 0)
         if shown.moved {
             Text(t("Updated to v{n}", ["n": shown.version]))
-                .font(.system(size: 13, weight: .medium))
+                .font(.step(.chip))
                 .foregroundStyle(Theme.ok)
                 .transition(.opacity)
         } else if let newer = shown.available(view.latest) {
@@ -365,7 +365,7 @@ struct ArtifactChangesView: View {
 
     private func note(_ text: String, color: Color) -> some View {
         Text(verbatim: text)
-            .font(.system(size: 15))
+            .font(.step(.body))
             .foregroundStyle(color)
             .multilineTextAlignment(.center)
             .padding(24)
@@ -376,7 +376,7 @@ struct ArtifactChangesView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 Text(t("Changes from v{from} to v{to}", ["from": from, "to": to]))
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.step(.chip))
                     .foregroundStyle(Theme.dim)
                     .padding(.horizontal, 14)
                     .padding(.bottom, 8)
@@ -404,7 +404,7 @@ struct DiffRowsStack: View {
         switch r.kind {
         case .hunk, .note:
             Text(verbatim: r.text)
-                .font(Theme.mono(12))
+                .font(.step(.code))
                 .foregroundStyle(Theme.faint)
                 .lineLimit(1)
                 .padding(.horizontal, 14)
@@ -422,7 +422,7 @@ struct DiffRowsStack: View {
                     .foregroundStyle(Theme.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(Theme.mono(12.5))
+            .font(.step(.code))
             .padding(.horizontal, 14)
             .padding(.vertical, 1.5)
             .background(tint.opacity(0.14))

@@ -111,7 +111,7 @@ struct RouteChipView: View {
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold))
             }
         }
-        .font(.system(size: 12))
+        .font(.step(.cap))
         .foregroundStyle(Theme.faint)
         .padding(.horizontal, 10)
         .frame(minHeight: 28)
@@ -137,29 +137,29 @@ struct ProposalCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "person.crop.circle.badge.plus")
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.step(.row))
                     .foregroundStyle(Theme.ask)
                 Text(route.from.map { t("{name} proposes a new mate", ["name": model.tag($0)]) }
                      ?? (route.givable ? t("A new mate waits for you") : t("The import proposes a new mate")))
-                    .font(.system(size: Theme.Size.callout, weight: .medium))
+                    .font(.step(.chip))
                     .foregroundStyle(Theme.dim)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if showProject {
                     Text(verbatim: model.board.workspaces[route.workspace]?.name ?? "\(route.workspace)")
-                        .font(Theme.mono(11.5))
+                        .font(.step(.code))
                         .foregroundStyle(Theme.faint)
                 }
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: name).font(.system(size: Theme.Size.headline, weight: .semibold))
+                Text(verbatim: name).font(.step(.nav))
                 if !role.isEmpty {
-                    Text(verbatim: role).font(.system(size: 14)).foregroundStyle(Theme.dim).lineLimit(2)
+                    Text(verbatim: role).font(.step(.sub)).foregroundStyle(Theme.dim).lineLimit(2)
                 }
             }
             if let text = route.text, !text.isEmpty, text != role {
                 Text(verbatim: text)
-                    .font(.system(size: 14))
+                    .font(.step(.sub))
                     .lineLimit(3)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
@@ -175,7 +175,7 @@ struct ProposalCard: View {
                 if route.givable {
                     ReassignMenu(project: route.workspace, except: nil) { model.reassign(route, to: $0) } label: {
                         pill(t("Give to…"))
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.step(.row))
                             .foregroundStyle(Theme.text)
                             .frame(maxWidth: .infinity, minHeight: 42)
                             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -226,9 +226,9 @@ struct SessionsSheet: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Sessions").font(.system(size: 22, weight: .semibold))
+                        Text("Sessions").font(.step(.nav))
                         if let mate {
-                            Text(verbatim: mate.tag).font(.system(size: Theme.Size.callout)).foregroundStyle(Theme.dim)
+                            Text(verbatim: mate.tag).font(.step(.sub)).foregroundStyle(Theme.dim)
                         }
                     }
                     Spacer()
@@ -240,7 +240,7 @@ struct SessionsSheet: View {
                 }
                 if let sessions {
                     if sessions.isEmpty {
-                        Text("No sessions yet.").font(.system(size: 14)).foregroundStyle(Theme.dim)
+                        Text("No sessions yet.").font(.step(.sub)).foregroundStyle(Theme.dim)
                     } else {
                         VStack(spacing: 0) {
                             ForEach(Array(sessions.enumerated()), id: \.element.id) { i, s in
@@ -316,28 +316,28 @@ struct SessionRow: View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(verbatim: session.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                    Text(verbatim: session.title).font(.step(.row)).lineLimit(1)
                     if current {
                         Text("current")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.step(.section))
                             .foregroundStyle(Theme.running)
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Theme.running.opacity(0.12), in: Capsule())
                     }
                 }
                 if let line = session.outcome ?? session.lastMessage, !line.isEmpty {
-                    Text(verbatim: line).font(.system(size: 13)).foregroundStyle(Theme.dim).lineLimit(2)
+                    Text(verbatim: line).font(.step(.sub)).foregroundStyle(Theme.dim).lineLimit(2)
                 }
                 // The badge says current; the rest say where they stand.
                 Text(verbatim: current ? Theme.ago(session.updatedAt) : "\(Self.state(session.state)) · \(Theme.ago(session.updatedAt))")
-                    .font(Theme.mono(11.5))
+                    .font(.step(.code))
                     .foregroundStyle(Theme.faint)
             }
             Spacer(minLength: 4)
             if let onResume {
                 Button(action: onResume) {
                     Image(systemName: "arrow.uturn.backward")
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.step(.row))
                         .foregroundStyle(Theme.text)
                         .frame(width: 40, height: 40)
                         .background(Theme.raised, in: Circle())
@@ -348,7 +348,7 @@ struct SessionRow: View {
             }
             ReassignMenu(project: session.workspace, except: session.mateId) { model.reassign(session: session, to: $0) } label: {
                 Image(systemName: "arrow.triangle.swap")
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.step(.row))
                     .foregroundStyle(Theme.text)
                     .frame(width: 40, height: 40)
                     .background(Theme.raised, in: Circle())
@@ -380,16 +380,16 @@ struct RunRow: View {
         let holder = run.active?.mateId
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: run.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                Text(verbatim: run.title).font(.step(.row)).lineLimit(1)
                 Text(holder.map { t("now with {name}", ["name": model.tag($0)]) } ?? "")
-                    .font(.system(size: 13))
+                    .font(.step(.sub))
                     .foregroundStyle(Theme.dim)
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
             ReassignMenu(project: run.active?.workspace ?? 1, except: holder) { model.reassign(run: run, to: $0) } label: {
                 Image(systemName: "arrow.triangle.swap")
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.step(.row))
                     .foregroundStyle(Theme.text)
                     .frame(width: 40, height: 40)
                     .background(Theme.raised, in: Circle())

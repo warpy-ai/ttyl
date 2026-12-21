@@ -58,7 +58,7 @@ struct ShareView: View {
                 Circle().fill(dot).frame(width: 8, height: 8)
                 Text(verbatim: "ttyl · \(model.macName)").lineLimit(1)
             }
-            .font(.system(size: 16, weight: .semibold))
+            .font(.step(.row))
             .foregroundStyle(Theme.text)
             .accessibilityElement(children: .combine)
             Spacer()
@@ -80,10 +80,10 @@ struct ShareView: View {
                 .font(.system(size: 34, weight: .light))
                 .foregroundStyle(Theme.dim)
             Text(t("Open ttyl first"))
-                .font(.system(size: Theme.Size.headline, weight: .semibold))
+                .font(.step(.nav))
                 .foregroundStyle(Theme.text)
             Text(t("Sharing works once ttyl on this iPhone is paired with your Mac. Open ttyl, pair it if it asks, then share again."))
-                .font(.system(size: Theme.Size.body))
+                .font(.step(.body))
                 .foregroundStyle(Theme.dim)
                 .multilineTextAlignment(.center)
         }
@@ -117,11 +117,11 @@ struct ShareView: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: title)
-                    .font(.system(size: Theme.Size.body, weight: .semibold))
+                    .font(.step(.row))
                     .foregroundStyle(Theme.text)
                     .lineLimit(2)
                 Text(verbatim: detail)
-                    .font(.system(size: Theme.Size.callout))
+                    .font(.step(.sub))
                     .foregroundStyle(Theme.dim)
                     .lineLimit(1)
             }
@@ -168,7 +168,7 @@ struct ShareView: View {
             .background(Theme.deep, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             .animation(reduceMotion ? nil : Motion.settle, value: model.draft.imagesAs)
             Text(verbatim: picturesLine)
-                .font(.system(size: Theme.Size.callout))
+                .font(.step(.sub))
                 .foregroundStyle(Theme.dim)
                 .padding(.horizontal, 4)
         }
@@ -178,7 +178,7 @@ struct ShareView: View {
         let on = model.draft.imagesAs == way
         return Button { model.pictures(as: way) } label: {
             Text(verbatim: title)
-                .font(.system(size: Theme.Size.callout, weight: .semibold))
+                .font(.step(.chip))
                 .foregroundStyle(on ? Theme.text : Theme.dim)
                 .frame(maxWidth: .infinity, minHeight: 30)
                 .background(on ? Theme.raised : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -205,10 +205,9 @@ struct ShareView: View {
 
     private var sendTo: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(t("Send to").uppercased())
-                .font(.system(size: Theme.Size.caption, weight: .semibold))
-                .tracking(0.9)
-                .foregroundStyle(Theme.faint)
+            Text(t("Send to"))
+                .font(.step(.section))
+                .foregroundStyle(Theme.dim)
                 .padding(.horizontal, 4)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
@@ -239,7 +238,7 @@ struct ShareView: View {
             .sensoryFeedback(.selection, trigger: model.target)
             if let line = route {
                 Text(verbatim: line)
-                    .font(.system(size: Theme.Size.callout))
+                    .font(.step(.sub))
                     .foregroundStyle(Theme.dim)
                     .padding(.horizontal, 4)
             }
@@ -259,7 +258,7 @@ struct ShareView: View {
                 }
                 Text(verbatim: title).lineLimit(1)
             }
-            .font(.system(size: 13.5, weight: .medium))
+            .font(.step(.chip))
             .foregroundStyle(on ? Theme.bg : Theme.text)
             .padding(.horizontal, 12)
             .frame(height: 34)
@@ -298,13 +297,13 @@ struct ShareView: View {
         VStack(alignment: .leading, spacing: 8) {
             TextField(t("Add a note…"), text: $model.draft.note, axis: .vertical)
                 .lineLimit(3...8)
-                .font(.system(size: Theme.Size.body))
+                .font(.step(.body))
                 .foregroundStyle(Theme.text)
                 .disabled(model.phase != .ready)
             HStack(alignment: .bottom, spacing: 8) {
                 if let line = status {
                     Text(verbatim: line.text)
-                        .font(.system(size: Theme.Size.callout))
+                        .font(.step(.sub))
                         .foregroundStyle(line.error ? Theme.errorText : Theme.dim)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
@@ -363,16 +362,16 @@ struct ShareView: View {
     private func sent(_ title: String) -> some View {
         VStack(spacing: 10) {
             Image(systemName: "checkmark")
-                .font(.system(size: 22, weight: .bold))
+                .font(.step(.nav))
                 .foregroundStyle(Theme.ok)
                 .frame(width: 52, height: 52)
                 .overlay(Circle().stroke(Theme.ok, lineWidth: 2))
             Text(verbatim: title)
-                .font(.system(size: Theme.Size.headline, weight: .semibold))
+                .font(.step(.nav))
                 .foregroundStyle(Theme.text)
                 .multilineTextAlignment(.center)
             Text(t("Closes in a moment"))
-                .font(.system(size: Theme.Size.callout))
+                .font(.step(.sub))
                 .foregroundStyle(Theme.dim)
         }
         .frame(maxWidth: .infinity, minHeight: 180)

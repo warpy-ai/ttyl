@@ -74,7 +74,7 @@ struct MateScreen: View {
             }
         } else {
             VStack(spacing: 12) {
-                Text("This mate closed.").font(.system(size: 17, weight: .semibold))
+                Text("This mate closed.").font(.step(.nav))
                 Button("Back") { dismiss() }.buttonStyle(ChipStyle())
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -108,9 +108,9 @@ struct MateScreen: View {
                     GlyphTile(slot: mate.slot, size: 32)
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 5) {
-                            Text(verbatim: "#\(mate.number)").font(Theme.mono(13, .medium)).foregroundStyle(Theme.dim)
+                            Text(verbatim: "#\(mate.number)").font(.step(.code)).foregroundStyle(Theme.dim)
                             if let name = mate.name {
-                                Text(verbatim: name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                                Text(verbatim: name).font(.step(.row)).lineLimit(1)
                             }
                         }
                         HStack(spacing: 4) {
@@ -120,7 +120,7 @@ struct MateScreen: View {
                             Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
                                 .foregroundStyle(Theme.faint)
                         }
-                        .font(.system(size: 12.5))
+                        .font(.step(.cap))
                     }
                 }
                 .foregroundStyle(Theme.text)
@@ -178,7 +178,7 @@ struct MateScreen: View {
                 }
                 Text(verbatim: title).lineLimit(1)
             }
-            .font(.system(size: 14, weight: on ? .semibold : .medium))
+            .font(.step(.chip))
             .foregroundStyle(on ? Theme.text : Theme.dim)
             .padding(.horizontal, 12)
             .frame(height: 40)
@@ -373,7 +373,7 @@ struct MessageRow: View {
 
     private func note(_ text: String) -> some View {
         Text(verbatim: text)
-            .font(.system(size: 12.5))
+            .font(.step(.cap))
             .foregroundStyle(Theme.faint)
             .frame(maxWidth: .infinity)
             .multilineTextAlignment(.center)
@@ -388,7 +388,7 @@ struct MessageRow: View {
                     // A page's message to its mate (docs/ARTIFACTS-PHASE-3.md, C8):
                     // what you did on the page, sent by the page.
                     Text(t("from the page {title}", ["title": page.title]))
-                        .font(.system(size: 12))
+                        .font(.step(.cap))
                         .foregroundStyle(Theme.faint)
                 }
                 if !message.attachments.isEmpty {
@@ -399,7 +399,7 @@ struct MessageRow: View {
                     HStack {
                         Spacer(minLength: 60)
                         Text(message.text)
-                            .font(.system(size: Theme.Size.body))
+                            .font(.step(.body))
                             // Your edit or comments on a doc, as ttyld told the mate: the diff can be long.
                             .lineLimit(message.artifact == nil ? nil : 6)
                             .padding(.horizontal, 14).padding(.vertical, 9)
@@ -416,14 +416,14 @@ struct MessageRow: View {
                 if let route = message.route, route.chipped {
                     RouteChipView(route: route, withdrawn: message.withdrawn)
                 } else if message.withdrawn {
-                    Text("withdrawn").font(.system(size: 12)).foregroundStyle(Theme.faint)
+                    Text("withdrawn").font(.step(.cap)).foregroundStyle(Theme.faint)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         case .mate:
             VStack(alignment: .leading, spacing: 4) {
                 if let from = message.from {
-                    Text(t("from {name}", ["name": from])).font(.system(size: 12)).foregroundStyle(Theme.faint)
+                    Text(t("from {name}", ["name": from])).font(.step(.cap)).foregroundStyle(Theme.faint)
                 }
                 if let artifact = message.artifact {
                     // An artifact message's text is just its title, which the card shows.
@@ -462,20 +462,20 @@ struct ApprovalInline: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Circle().fill(Theme.ask).frame(width: 8, height: 8)
-                Text(ReviewView.title(approval)).font(.system(size: Theme.Size.body, weight: .semibold))
+                Text(ReviewView.title(approval)).font(.step(.row))
                 Spacer()
                 Button("Details", action: onReview)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.step(.chip))
                     .foregroundStyle(Theme.dim)
                     .buttonStyle(.plain)
                     .frame(minHeight: 32)
             }
             if !approval.inputPreview.isEmpty {
-                Text(verbatim: approval.inputPreview).font(Theme.mono(13)).lineLimit(expanded ? nil : 4)
+                Text(verbatim: approval.inputPreview).font(.step(.code)).lineLimit(expanded ? nil : 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shown = $0 }
                     .background(alignment: .topLeading) {
-                        Text(verbatim: approval.inputPreview).font(Theme.mono(13))
+                        Text(verbatim: approval.inputPreview).font(.step(.code))
                             .fixedSize(horizontal: false, vertical: true)
                             .hidden()
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { full = $0 }
@@ -523,15 +523,15 @@ struct MergeInline: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Circle().fill(Theme.ask).frame(width: 8, height: 8)
-                Text(t("Asks you to merge")).font(.system(size: Theme.Size.body, weight: .semibold))
+                Text(t("Asks you to merge")).font(.step(.row))
                 Spacer()
                 Button(merge.pr) { if let url = URL(string: merge.url) { openURL(url) } }
-                    .font(Theme.mono(13))
+                    .font(.step(.code))
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.dim)
             }
             if !merge.summary.isEmpty {
-                Text(verbatim: merge.summary).font(.system(size: 14)).foregroundStyle(Theme.dim)
+                Text(verbatim: merge.summary).font(.step(.sub)).foregroundStyle(Theme.dim)
             }
             if !merge.set.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -541,10 +541,10 @@ struct MergeInline: View {
                             Text(verbatim: mark.glyph)
                                 .foregroundStyle(mark.ok == true ? Theme.ok : (mark.ok == false ? Theme.errorText : Theme.faint))
                             Button(p.id) { if let url = URL(string: p.url) { openURL(url) } }
-                                .font(Theme.mono(12.5))
+                                .font(.step(.code))
                                 .buttonStyle(.plain)
                             if let title = p.title {
-                                Text(verbatim: title).font(.system(size: 12.5)).foregroundStyle(Theme.dim).lineLimit(1)
+                                Text(verbatim: title).font(.step(.cap)).foregroundStyle(Theme.dim).lineLimit(1)
                             }
                         }
                     }
@@ -552,17 +552,17 @@ struct MergeInline: View {
             }
             if choice == .waiting {
                 Text(t("Waiting until every one is green. ttyl merges them all then."))
-                    .font(.system(size: 13)).foregroundStyle(Theme.faint)
+                    .font(.step(.sub)).foregroundStyle(Theme.faint)
             } else if choice == .mixed || choice == .none {
                 Text(choice == .mixed ? t("Only some of these are green.") : t("None of these is green yet."))
-                    .font(.system(size: 13)).foregroundStyle(Theme.faint)
+                    .font(.step(.sub)).foregroundStyle(Theme.faint)
             }
             if let note = merge.note {
                 Text(verbatim: merge.set.isEmpty ? t("Couldn't merge: {note}", ["note": note]) : note)
-                    .font(.system(size: 13)).foregroundStyle(Theme.errorText)
+                    .font(.step(.sub)).foregroundStyle(Theme.errorText)
             }
             if merge.state == .merging {
-                Text(t("Merging…")).font(.system(size: 13)).foregroundStyle(Theme.faint)
+                Text(t("Merging…")).font(.step(.sub)).foregroundStyle(Theme.faint)
             }
             HStack(spacing: 8) {
                 Button(action: onSendNote) {
@@ -631,12 +631,12 @@ struct FinishedCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Circle().fill(Theme.ok).frame(width: 8, height: 8)
-                Text(t("Finished")).font(.system(size: Theme.Size.body, weight: .semibold))
+                Text(t("Finished")).font(.step(.row))
                 Spacer()
-                Text(verbatim: "#\(pr.number)").font(Theme.mono(13)).foregroundStyle(Theme.dim)
+                Text(verbatim: "#\(pr.number)").font(.step(.code)).foregroundStyle(Theme.dim)
             }
             if let title = pr.title {
-                Text(verbatim: title).font(.system(size: 14)).foregroundStyle(Theme.text)
+                Text(verbatim: title).font(.step(.sub)).foregroundStyle(Theme.text)
             }
             HStack(spacing: 8) {
                 Button(t("Open PR")) {
@@ -671,7 +671,7 @@ struct PullDiffView: View {
                 case nil:
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .failure(let f):
-                    Text(verbatim: f.message).font(.system(size: 15)).foregroundStyle(Theme.errorText)
+                    Text(verbatim: f.message).font(.step(.body)).foregroundStyle(Theme.errorText)
                         .multilineTextAlignment(.center).padding(24)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .success(let detail):
@@ -698,7 +698,7 @@ struct PullDiffView: View {
 
     private func fileSection(_ file: PullFile) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: file.path).font(Theme.mono(12.5)).foregroundStyle(Theme.text)
+            Text(verbatim: file.path).font(.step(.code)).foregroundStyle(Theme.text)
                 .padding(.horizontal, 14).padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.raised)
@@ -729,9 +729,9 @@ private struct AwayDivider: View {
     var body: some View {
         HStack(spacing: 10) {
             Rectangle().fill(Theme.line).frame(height: 1)
-            Text(t("While you were away").uppercased())
-                .font(.system(size: 11, weight: .semibold)).tracking(0.8)
-                .foregroundStyle(Theme.faint)
+            Text(t("While you were away"))
+                .font(.step(.section))
+                .foregroundStyle(Theme.dim)
                 .fixedSize()
             Rectangle().fill(Theme.line).frame(height: 1)
         }

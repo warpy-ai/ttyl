@@ -148,7 +148,7 @@ struct HomeView: View {
                 }
                 if groups.isEmpty {
                     Text(needsOnly && query.isEmpty ? t("Nothing needs you") : t("No mates match"))
-                        .font(.system(size: Theme.Size.body))
+                        .font(.step(.body))
                         .foregroundStyle(Theme.dim)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 40)
@@ -185,7 +185,7 @@ struct HomeView: View {
             if !isFolded {
                 if list.isEmpty {
                     Text("No mates yet")
-                        .font(.system(size: Theme.Size.callout))
+                        .font(.step(.sub))
                         .foregroundStyle(Theme.faint)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 10)
@@ -207,14 +207,14 @@ struct HomeView: View {
             Button { fold(n) } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: name)
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.step(.nav))
                         .lineLimit(1)
                     CountSummary.text(count, empty: list.isEmpty)
-                        .font(.system(size: Theme.Size.callout))
+                        .font(.step(.sub))
                         .lineLimit(1)
                     if let folder = board.workspaces[n]?.folder {
                         Text(verbatim: shortHomePath(folder))
-                            .font(Theme.mono(11.5))
+                            .font(.step(.code))
                             .foregroundStyle(Theme.faint)
                             .lineLimit(1)
                     }
@@ -275,7 +275,7 @@ struct TopBar: View {
                     HStack(spacing: 7) {
                         Circle().fill(dot).frame(width: 7, height: 7)
                         Text(verbatim: model.board.host.isEmpty ? (model.pairing?.macName ?? "Mac") : model.board.host)
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.step(.chip))
                             .lineLimit(1)
                     }
                     .foregroundStyle(Theme.text)
@@ -293,7 +293,7 @@ struct TopBar: View {
             }
             if case .offline(let why?) = model.connection {
                 Text(why)
-                    .font(.system(size: Theme.Size.callout))
+                    .font(.step(.sub))
                     .foregroundStyle(Theme.errorText)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -303,7 +303,7 @@ struct TopBar: View {
                 Text(mismatch == .updateMac
                      ? t("Update ttyl on your Mac to work with this version of the app.")
                      : t("Update the ttyl app on this iPhone to work with your Mac."))
-                    .font(.system(size: Theme.Size.callout))
+                    .font(.step(.sub))
                     .foregroundStyle(Theme.ask)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -344,7 +344,7 @@ struct UsageRing: View {
                         .rotationEffect(.degrees(-90))
                 }
                 .frame(width: 16, height: 16)
-                Text(verbatim: "\(Int(used))%").font(Theme.mono(13, .medium)).foregroundStyle(color)
+                Text(verbatim: "\(Int(used))%").font(.step(.code)).foregroundStyle(color)
             }
             .frame(minHeight: 44)
             .accessibilityElement(children: .ignore)
@@ -387,12 +387,11 @@ struct SectionLabel: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(title.uppercased())
-            Text(verbatim: "\(count)").font(Theme.mono(11, .medium))
+            Text(title)
+            Text(verbatim: "\(count)")
         }
-        .font(.system(size: 11, weight: .semibold))
-        .tracking(0.8)
-        .foregroundStyle(Theme.faint)
+        .font(.step(.section))
+        .foregroundStyle(Theme.dim)
         .padding(.horizontal, 4)
         .padding(.top, 8)
         .accessibilityAddTraits(.isHeader)
@@ -420,15 +419,15 @@ struct QueueRow: View {
                             Text(verbatim: role).foregroundStyle(Theme.dim)
                         }
                     }
-                    .font(.system(size: Theme.Size.body))
+                    .font(.step(.body))
                     .lineLimit(1)
                     Text(verbatim: note(bubble, cell))
-                        .font(.system(size: Theme.Size.callout))
+                        .font(.step(.sub))
                         .foregroundStyle(color(cell))
                         .lineLimit(1)
                     if cell == .error, let step = crashStep {
                         Text(t("Stopped at {step}", ["step": step]))
-                            .font(Theme.mono(12))
+                            .font(.step(.code))
                             .foregroundStyle(Theme.dim)
                             .lineLimit(1)
                     }
@@ -436,7 +435,7 @@ struct QueueRow: View {
                 .opacity(cell == .idle ? 0.55 : 1)
                 Spacer(minLength: 8)
                 Text(verbatim: word(bubble, cell))
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.step(.section))
                     .foregroundStyle(color(cell))
                 Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Theme.faint)
@@ -532,8 +531,8 @@ struct BriefingCard: View {
         let words = self.words
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(t("While you were away · since {time}", ["time": Theme.clock(briefing.since)]).uppercased())
-                    .font(.system(size: 12, weight: .semibold)).tracking(1)
+                Text(t("While you were away · since {time}", ["time": Theme.clock(briefing.since)]))
+                    .font(.step(.section))
                     .foregroundStyle(Theme.dim)
                 Spacer()
                 Button(action: onDismiss) {
@@ -557,7 +556,7 @@ struct BriefingCard: View {
                     }
                 }
             }
-            .font(.system(size: Theme.Size.headline))
+            .font(.step(.body))
             .padding(.trailing, 10)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(words.map { $0.text + $0.trail }.joined(separator: " "))
@@ -621,9 +620,9 @@ struct EmptyHome: View {
                 .accessibilityLabel("Start a mate")
             }
             .frame(height: 300)
-            Text("No mates yet").font(.system(size: 24, weight: .semibold))
+            Text("No mates yet").font(.step(.large))
             Text("Start one here and it runs on your Mac. Each mate joins the honeycomb, and the ones that need you go to the top of the list.")
-                .font(.system(size: Theme.Size.body))
+                .font(.step(.body))
                 .foregroundStyle(Theme.dim)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
@@ -641,7 +640,7 @@ struct Connecting: View {
             Spacer()
             ConnectingDots()
             Text(t("Connecting to {name}", ["name": name]))
-                .font(.system(size: Theme.Size.body))
+                .font(.step(.body))
                 .foregroundStyle(Theme.dim)
             Spacer()
             Spacer()
