@@ -28,6 +28,7 @@ fn an_answer_is_a_reply_and_up_to_three_tasks() {
             consults: Vec::new(),
             bounds: None,
             refs: Vec::new(),
+            route: None,
         }
     );
     // Prose around the object is fine; no object at all is the reply.

@@ -1005,6 +1005,29 @@ const MIGRATIONS: &[&str] = &[
     // What a Captain reply points at (JSON `RouterRef`s): the attachments it
     // names. The mates that took its tasks are read from the claims.
     "ALTER TABLE router_chat ADD COLUMN refs TEXT",
+    // A route change the owner asked Captain for (core/crew_map_route.rs):
+    // the typed edit (JSON) and the map and pin revisions it was drafted
+    // against, rechecked when the owner accepts the card.
+    "ALTER TABLE crew_map_proposals ADD COLUMN route TEXT",
+    "ALTER TABLE crew_map_proposals ADD COLUMN map_rev TEXT",
+    "ALTER TABLE crew_map_proposals ADD COLUMN pins_rev TEXT",
+    "ALTER TABLE crew_map_proposals ADD COLUMN base TEXT",
+    // The before-image of an accepted route change, for its guarded undo.
+    // `before_text` NULL is the default map (no file). `state` is
+    // `applying`, `applied` or `undoing`, so a restart mid-write finishes
+    // or rolls back from what is on disk.
+    "CREATE TABLE IF NOT EXISTS crew_map_route_undo (
+        workspace    INTEGER PRIMARY KEY,
+        card         TEXT NOT NULL,
+        state        TEXT NOT NULL,
+        stage        TEXT NOT NULL,
+        route        TEXT NOT NULL,
+        before_text  TEXT,
+        before_pins  TEXT NOT NULL,
+        after_rev    TEXT NOT NULL,
+        after_pins   TEXT NOT NULL,
+        at           INTEGER NOT NULL
+    )",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

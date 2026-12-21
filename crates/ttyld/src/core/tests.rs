@@ -9314,6 +9314,7 @@ mod crew_events;
 mod crew_feed;
 mod crew_guard;
 mod crew_map_apply;
+mod crew_map_route;
 mod crew_queue;
 mod crew_rubrics;
 mod crew_run_scores;

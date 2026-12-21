@@ -4948,9 +4948,14 @@ pub struct CrewMapSettings {
     /// holds, so the app can show its diff however far the chat has moved on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposal: Option<CrewMapProposal>,
-    /// Whether `POST .../crew/map/undo` has an automatic change to put back.
+    /// Whether `POST .../crew/map/undo` has a change to put back: the last
+    /// automatic apply, or the route change in `undo_route`.
     #[serde(default)]
     pub can_undo: bool,
+    /// The route change the owner accepted from Captain that undo puts
+    /// back, as a line (e.g. "Put `implement` → `qa` back to `review`").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo_route: Option<String>,
 }
 
 /// A map proposal the owner has not answered.
@@ -4960,6 +4965,10 @@ pub struct CrewMapProposal {
     pub card: String,
     /// The map the card proposes.
     pub text: String,
+    /// The map it was drafted against, when the card is a route change,
+    /// so its diff shows that change and nothing else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
 }
 
 /// The body of `PUT .../crew/map/settings`: what is left out stays.

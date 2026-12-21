@@ -147,13 +147,28 @@ impl Core {
     /// Saves workspace `n`'s map when it is valid, without touching pins.
     pub(super) fn save_crew_map_raw(&self, n: u32, text: &str) -> Result<CrewMapFile> {
         workspaces::check_n(n)?;
+        let out = {
+            let mut inner = self.lock();
+            Self::save_map_locked(&mut inner, n, text)?
+        };
+        self.emit_workspace(n)?;
+        Ok(out)
+    }
+
+    /// [`Self::save_crew_map_raw`] under a lock the caller already holds, so
+    /// a check made under the same lock still holds when the file is
+    /// written (`crew_map_route.rs`). The caller sends the workspace event.
+    pub(super) fn save_map_locked(
+        inner: &mut super::Inner,
+        n: u32,
+        text: &str,
+    ) -> Result<CrewMapFile> {
         if text.len() > MAX_TEXT {
             return Err(CoreError::BadRequest(format!(
                 "the map is over {} KB",
                 MAX_TEXT / 1024
             )));
         }
-        let mut inner = self.lock();
         let out = view(
             n,
             text.to_string(),
@@ -170,10 +185,8 @@ impl Core {
             ..out
         };
         super::crew_map_apply::settle_after_write(&inner.db, n);
-        Self::audit(&inner, "crew_map", None, &n.to_string());
-        Self::resend_context(&mut inner, n);
-        drop(inner);
-        self.emit_workspace(n)?;
+        Self::audit(inner, "crew_map", None, &n.to_string());
+        Self::resend_context(inner, n);
         Ok(out)
     }
 
@@ -182,23 +195,29 @@ impl Core {
         workspaces::check_n(n)?;
         {
             let mut inner = self.lock();
-            let path = crew::map_path(&inner.data_dir, n);
-            match std::fs::remove_file(&path) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(CoreError::Internal(e.into())),
-            }
-            super::crew_map_apply::settle_after_write(&inner.db, n);
-            Self::audit(&inner, "crew_map_reset", None, &n.to_string());
-            Self::resend_context(&mut inner, n);
+            Self::reset_map_locked(&mut inner, n)?;
         }
         self.emit_workspace(n)?;
         self.crew_map_file(n)
     }
 
+    /// [`Self::reset_crew_map`] under a lock the caller holds.
+    pub(super) fn reset_map_locked(inner: &mut super::Inner, n: u32) -> Result<()> {
+        let path = crew::map_path(&inner.data_dir, n);
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(CoreError::Internal(e.into())),
+        }
+        super::crew_map_apply::settle_after_write(&inner.db, n);
+        Self::audit(inner, "crew_map_reset", None, &n.to_string());
+        Self::resend_context(inner, n);
+        Ok(())
+    }
+
     /// Tells the app workspace `n` changed: a map edit can retire its lead
     /// or bring it back (`WorkspaceView.retired_lead`, #578).
-    fn emit_workspace(&self, n: u32) -> Result<()> {
+    pub(super) fn emit_workspace(&self, n: u32) -> Result<()> {
         let workspace = self.workspace(n)?;
         self.emit(StreamEvent::Workspace { workspace });
         Ok(())
