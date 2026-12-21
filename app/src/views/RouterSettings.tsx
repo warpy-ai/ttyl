@@ -66,7 +66,8 @@ export function RouterSettings({ bridge }: { bridge: Bridge }) {
     .filter((a) => a.installed)
     .flatMap((a) => a.models.map((m) => ({ pick: { agent: a.id, model: m.id } as RouterPick, label: `${a.label} · ${say(m.label)}` })))
   const now = view ? (view.pick ?? view.auto) : null
-  const modelHint = [t('Auto picks a fast model whose calls leave no history.'), routerAgentNotice(agents)].filter(Boolean).join(' ')
+  const unavailable = routerAgentNotice(agents)
+  const modelHint = [t('Auto picks a fast model whose calls leave no history.'), unavailable].filter(Boolean).join(' ')
 
   return (
     <Page title={t('Captain')}>
@@ -82,7 +83,7 @@ export function RouterSettings({ bridge }: { bridge: Bridge }) {
                   label={t('Captain model')}
                   options={[
                     { value: 'auto', label: t('Auto') },
-                    { value: 'pick', label: t('Pick one'), title: picks.length === 0 ? t('No agent is installed.') : undefined },
+                    { value: 'pick', label: t('Pick one'), title: picks.length === 0 ? unavailable ?? t('No agent is installed.') : undefined },
                   ]}
                   onChange={(v) => {
                     const first = view.auto ?? picks[0]?.pick

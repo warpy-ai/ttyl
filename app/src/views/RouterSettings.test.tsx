@@ -35,10 +35,10 @@ test('"Ask me which mate" flips back and says why when ttyld refuses it', async 
   host.remove()
 })
 
-test('settings explain why installed agents with router: false are unavailable', async () => {
-  const view: RouterView = { pick: { agent: 'claude', model: 'haiku' }, auto: null, answer_ms: {}, ask: false }
+test.each([true, false])('settings explain unavailable installed agents (eligible agent installed: %s)', async (eligible) => {
+  const view: RouterView = { pick: eligible ? { agent: 'claude', model: 'haiku' } : null, auto: null, answer_ms: {}, ask: false }
   const agents = [
-    { id: 'claude', label: 'Claude Code', maker: 'Anthropic', installed: true, effort: true, models: [{ id: 'haiku', label: 'Haiku', hint: '' }], router: true },
+    { id: 'claude', label: 'Claude Code', maker: 'Anthropic', installed: eligible, effort: true, models: [{ id: 'haiku', label: 'Haiku', hint: '' }], router: true },
     { id: 'antigravity', label: 'Antigravity', maker: 'Google', installed: true, effort: false, models: [{ id: 'antigravity', label: 'Antigravity', hint: '' }], keeps_history: true, router: false },
   ]
   const bridge = {
@@ -49,9 +49,11 @@ test('settings explain why installed agents with router: false are unavailable',
   const root = createRoot(host)
   await act(async () => root.render(<RouterSettings bridge={bridge} />))
   const labels = [...host.querySelectorAll('option')].map((o) => o.textContent)
-  expect(labels).toContain('Claude Code · Haiku')
+  expect(labels.includes('Claude Code · Haiku')).toBe(eligible)
   expect(labels.some((l) => l?.includes('Antigravity'))).toBe(false)
-  expect(host.textContent).toContain('The Captain needs quick calls. Antigravity can run mates only.')
+  const explanation = 'The Captain needs quick calls. Antigravity can run mates only.'
+  expect(host.textContent).toContain(explanation)
+  if (!eligible) expect(host.querySelector('[aria-label="Captain model"] button[title]')?.getAttribute('title')).toBe(explanation)
   await act(async () => root.unmount())
   host.remove()
 })
