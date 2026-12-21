@@ -165,7 +165,7 @@ test('files on the line: a drop attaches a chip, and the send carries {text, att
   const ta = el.querySelector('textarea')!
   await act(async () => void propsOf(ta).onChange!({ target: { value: 'what is wrong here?' } }))
   await act(async () => void enter(el))
-  expect(calls.filter((c) => c[0] === 'POST' && c[1].endsWith('/router/chat'))).toEqual([['POST', '/v1/workspaces/2/router/chat', { text: 'what is wrong here?', attachments: [{ path: '/Users/me/shot.png' }, { path: '/Users/me/notes.md' }] }]])
+  expect(calls.filter((c) => c[0] === 'POST' && c[1].endsWith('/router/chat'))).toEqual([['POST', '/v1/workspaces/2/router/chat', { text: 'what is wrong here?', client_turn: expect.any(String), attachments: [{ path: '/Users/me/shot.png' }, { path: '/Users/me/notes.md' }] }]])
   // Sent: the chips are gone from the line.
   expect(el.querySelectorAll('.inline-composer .inline-chip').length).toBe(0)
   await done()
@@ -238,6 +238,7 @@ test.each([false, true])('a delayed failed send merges with the newer draft (mou
   expect(restored.el.querySelector('textarea')!.value).toBe('first draft\nnewer edit')
   await act(async () => void enter(restored.el))
   expect(posts.at(-1)).toEqual({
+    client_turn: expect.any(String),
     text: 'first draft\nnewer edit',
     attachments: ['/up/shared.md', '/up/first.md', '/up/newer.md'].map((path) => ({ path })),
     artifacts: [2, 3].map((version) => ({ id: 'a_spec', version })),
@@ -408,7 +409,7 @@ test("the mic: a click listens, the next stops, and the words land in the Captai
   expect(el.querySelector('.inline-line .sendbar')).not.toBeNull()
   // After the bar's send window it says it to the Captain.
   await act(async () => void (await new Promise((r) => setTimeout(r, 700))))
-  expect(v.calls.filter((c) => c[0] === 'POST')).toEqual([['POST', '/v1/workspaces/2/router/chat', { text: 'what is blocked?' }]])
+  expect(v.calls.filter((c) => c[0] === 'POST')).toEqual([['POST', '/v1/workspaces/2/router/chat', { text: 'what is blocked?', client_turn: expect.any(String) }]])
   await done()
 })
 
