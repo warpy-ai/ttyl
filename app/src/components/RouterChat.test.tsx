@@ -19,14 +19,14 @@ isolate()
 const tick = () => act(async () => void (await new Promise((r) => setTimeout(r, 10))))
 
 type Listener = (ev: unknown) => void
-async function mount(bridge: Shell, mates: unknown[] = []) {
+async function mount(bridge: Shell, mates: unknown[] = [], onPeek?: (id: string) => void) {
   const b = bridge as unknown as { onEvent?: (cb: Listener) => () => void }
   b.onEvent ??= () => () => {}
   const { RouterPanel } = await import('./RouterChat.tsx')
   const el = document.createElement('div')
   document.body.appendChild(el)
   const root = createRoot(el)
-  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, name: 'ttyl', mates } as never)))
+  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, name: 'ttyl', mates, onPeek } as never)))
   await tick()
   return { el, done: () => act(async () => (root.unmount(), el.remove())) }
 }
@@ -46,6 +46,32 @@ const enter = (el: HTMLElement) => {
 }
 
 const texts = (el: HTMLElement) => [...el.querySelectorAll('.router-line .router-text')].map((p) => p.textContent)
+
+test("Captain replies open workspace mates, the newest matching artifact and exact HTTPS links", async () => {
+  const opened: unknown[] = []
+  const artifact = { id: 'a1', mate_id: 'c_1', workspace_id: 2, title: 'Plan', kind: 'doc', name: 'plan.md', latest: 3, updated_at: 4 }
+  const url = 'https://example.com/doc?tab=risks%20only#ready'
+  const text = `Ask #34 or #35 about plan.md and missing.md. See (${url}).`
+  const bridge = {
+    api: async (_method: string, path: string) => path === '/v1/artifacts?workspace=2'
+      ? [artifact, { ...artifact, id: 'a2', latest: 8, updated_at: 3 }, { ...artifact, id: 'outside', workspace_id: 3, updated_at: 9 }]
+      : { workspace: 2, messages: [{ id: 'reply', role: 'router', text, tasks: [], created_at: 1 }] },
+    openUrl: async (target: string) => void opened.push(target),
+    openArtifact: async (mate: string, ref: { id: string; version: number }) => void opened.push([mate, ref.id, ref.version]),
+  } as unknown as Shell
+  const { el, done } = await mount(bridge, [
+    { id: 'c_1', number: 34, name: 'implement', workspace: 2, status: 'idle' },
+    { id: 'c_2', number: 35, name: 'elsewhere', workspace: 3, status: 'idle' },
+  ], (id) => void opened.push(id))
+  const reply = el.querySelector('.router-line.router .router-text')!
+  const targets = [...reply.querySelectorAll<HTMLElement>('button, a')]
+  expect(reply.textContent).toBe(text)
+  expect(targets.map((target) => target.textContent)).toEqual(['#34', 'plan.md', url])
+  expect(reply.querySelector(':scope > code')?.textContent).toBe('missing.md')
+  for (const target of targets) await act(async () => target.click())
+  expect(opened).toEqual(['c_1', ['c_1', 'a1', 3], url])
+  await done()
+})
 
 test('says a line: shows it at once, then the router answer', async () => {
   let answer!: (v: unknown) => void

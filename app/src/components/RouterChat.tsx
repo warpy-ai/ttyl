@@ -12,7 +12,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import type { Bridge } from '../lib/bridge.ts'
 import { ENDED, askPath, consultCancelPath, fanoutPath, giveTo, holdPath, reassignPath, routerRows, routerHistory, runTagOf, sentArtifacts, useRouterChat, watching, withMerges, type BounceStage, type RouterChatAttachment, type RouterChatLine } from '../lib/routerChat.ts'
 import { shortLabel, talkingNow, useLiveTalks } from '../lib/talks.ts'
-import type { Attachment, LiveTalk, MateView, MergeView } from '../lib/types.ts'
+import type { ArtifactView, Attachment, LiveTalk, MateView, MergeView } from '../lib/types.ts'
 import { fromPath, preview, sizeLabel } from '../lib/attach.ts'
 import { Thumb } from './Thumb.tsx'
 import { ImageViewer, type ViewerImage } from './ImageViewer.tsx'
@@ -24,7 +24,7 @@ import { steerSound } from '../lib/sound.ts'
 import { MergeCard } from './MergeCard.tsx'
 import { RouterMark, TalkChip, TalkIcon, type TalkState } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
-import { CaptainArtifacts, CaptainText } from './CaptainReferences.tsx'
+import { CaptainArtifacts, CaptainReply, CaptainText, useCaptainArtifacts } from './CaptainReferences.tsx'
 import { InlineComposer, PanelCorner } from '../views/InlineComposer.tsx'
 import { useCrewBounds } from '../lib/crewBounds.ts'
 import { MODES } from '../lib/commands-builtin.ts'
@@ -603,14 +603,24 @@ function Attached({ bridge, files }: { bridge: Bridge; files: RouterChatAttachme
   )
 }
 
-function Words({ line, bridge }: { line: RouterChatLine; bridge: Bridge }) {
+function Words({ line, bridge, mates, artifactsByName, onOpen }: {
+  line: RouterChatLine
+  bridge: Bridge
+  mates: ReadonlyMap<number, MateView>
+  artifactsByName: ReadonlyMap<string, ArtifactView>
+  onOpen?: (id: string) => void
+}) {
   const owner = line.role === 'owner'
   const pending = line.id.startsWith('pending:')
   const artifacts = owner ? sentArtifacts(line.attachments) : []
   const files = line.attachments?.filter((a) => !a.artifact || a.artifact_version == null) ?? []
   return (
     <li id={lineId(line.id)} className={`router-line ${owner ? 'owner' : 'router'}${pending ? ' pending' : ''}`} title={`${owner ? t('You') : t('Captain')} ${new Date(line.created_at).toLocaleString()}`}>
-      {line.text && <p className="router-text">{owner ? <CaptainText bridge={bridge} text={line.text} /> : line.text}</p>}
+      {line.text && (
+        <p className="router-text">
+          {owner ? <CaptainText bridge={bridge} text={line.text} /> : <CaptainReply bridge={bridge} text={line.text} mates={mates} artifacts={artifactsByName} onOpen={onOpen} />}
+        </p>
+      )}
       {owner && files.length > 0 && <Attached bridge={bridge} files={files} />}
       <CaptainArtifacts bridge={bridge} artifacts={artifacts} />
     </li>
@@ -770,6 +780,16 @@ export function RouterPanel({
   onChatWith?(): void
 }) {
   const { lines, error, busy, say } = useRouterChat(bridge, workspace)
+  const workspaceArtifacts = useCaptainArtifacts(bridge, workspace)
+  const artifactsByName = useMemo(() => {
+    const byName = new Map<string, ArtifactView>()
+    for (const artifact of workspaceArtifacts?.values() ?? []) {
+      const name = artifact.name.toLowerCase()
+      const previous = byName.get(name)
+      if (!previous || artifact.updated_at > previous.updated_at) byName.set(name, artifact)
+    }
+    return byName
+  }, [workspaceArtifacts])
   const crewBounds = useCrewBounds(bridge, workspace)
   // Undo sits on the newest set, while ttyld can still put the previous bounds back.
   // Each mate's newest Captain change: it alone is a card, while it is new.
@@ -894,6 +914,7 @@ export function RouterPanel({
   // What the owner said here, newest first, for ↑ in the empty line.
   const said = routerHistory(lines)
   const contextMates = mates.filter((m) => (m.workspace ?? 1) === workspace)
+  const matesByNumber = new Map(contextMates.map((m) => [m.number, m]))
 
   const [moreOpen, setMoreOpen] = useState(false)
   // Router only gives the chat the whole window already: nothing to expand over.
@@ -1054,7 +1075,7 @@ export function RouterPanel({
             ) : r.kind === 'fanout' ? (
               <Fanout key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} mates={byId} />
             ) : (
-              <Words key={r.line.id} line={r.line} bridge={bridge} />
+              <Words key={r.line.id} line={r.line} bridge={bridge} mates={matesByNumber} artifactsByName={artifactsByName} onOpen={onPeek} />
             ),
           )}
           {asking.map((x) => (

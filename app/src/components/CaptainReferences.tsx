@@ -1,14 +1,16 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
+import { mergeArtifact } from '../lib/artifacts.ts'
 import { t } from '../lib/i18n/index.ts'
 import { keyIndex, matches } from '../lib/keys.ts'
 import { hashQuery, insertLink, matchLinkables, mateLinkables } from '../lib/linkables.ts'
-import { trimUrl } from '../lib/refs.ts'
+import { refSegments, trimUrl } from '../lib/refs.ts'
 import type { CaptainArtifact } from '../lib/routerChat.ts'
+import { label } from '../lib/store.ts'
 import type { ArtifactView, MateView } from '../lib/types.ts'
 
 const key = (a: CaptainArtifact) => `${a.id}:${a.version}`
-const detail = (a: CaptainArtifact) => `${a.name} · v${a.version}`
+const detail = (a: CaptainArtifact) => [a.publisher, a.name, `v${a.version}`].filter(Boolean).join(' · ')
 const url = (a: CaptainArtifact) => `/v1/artifacts/${encodeURIComponent(a.id)}/v/${a.version}/raw`
 
 export function addArtifacts(first: CaptainArtifact[], more: CaptainArtifact[]) {
@@ -58,6 +60,73 @@ export function CaptainText({ bridge, text }: { bridge: Bridge; text: string }) 
   })
 }
 
+export function CaptainUrls({ text }: { text: string }) {
+  const urls = new Set(
+    Array.from(text.matchAll(/https?:\/\/[^\s<>"'`“”‘’]+/gi), ([raw]) => trimUrl(raw))
+      .filter((url) => /^https?:\/\/.+/i.test(url)),
+  )
+  if (!urls.size) return null
+  return (
+    <div className="inline-chips" aria-label={t('Links in your message')}>
+      {[...urls].map((url) => (
+        <span key={url} tabIndex={0} className="inline-chip captain-url" title={url}>
+          <span className="inline-chip-name">{url}</span>
+        </span>
+      ))}
+    </div>
+  )
+}
+
+export function useCaptainArtifacts(bridge: Bridge, workspace: number) {
+  const [result, setResult] = useState<{ workspace: number; artifacts: Map<string, ArtifactView> }>()
+  useEffect(() => {
+    let live = true
+    const merge = (list: ArtifactView[]) => setResult((current) => ({
+      workspace,
+      artifacts: list.reduce(mergeArtifact, current?.workspace === workspace ? current.artifacts : new Map()),
+    }))
+    const off = bridge.onEvent?.((ev) => {
+      if (ev.type === 'artifact' && ev.artifact.workspace_id === workspace) merge([ev.artifact])
+    })
+    bridge.api<ArtifactView[]>('GET', `/v1/artifacts?workspace=${workspace}`)
+      .then((list) => {
+        if (live && Array.isArray(list)) merge(list.filter((a) => a.workspace_id === workspace))
+      })
+      .catch(() => {})
+    return () => { live = false; off?.() }
+  }, [bridge, workspace])
+  return result?.workspace === workspace ? result.artifacts : undefined
+}
+
+export function CaptainReply({ bridge, text, mates, artifacts, onOpen }: {
+  bridge: Bridge
+  text: string
+  mates: ReadonlyMap<number, MateView>
+  artifacts: ReadonlyMap<string, ArtifactView>
+  onOpen?: (id: string) => void
+}) {
+  return refSegments(text).map((seg, i) => {
+    if (seg.t === 'url') {
+      return <a key={i} href={seg.url} title={seg.url} onClick={(e) => {
+        e.preventDefault()
+        void bridge.openUrl(seg.url).catch(() => {})
+      }}>{seg.s}</a>
+    }
+    if (seg.t === 'hash') {
+      const mate = seg.repo ? undefined : mates.get(seg.n)
+      if (mate && onOpen) return <button key={i} type="button" className="ref-link" title={t('Open {name}', { name: label(mate) })} onClick={() => onOpen(mate.id)}>{seg.s}</button>
+    }
+    if (seg.t === 'code') {
+      const artifact = artifacts.get(seg.s.toLowerCase())
+      if (!artifact) return <code key={i}>{seg.s}</code>
+      return <button key={i} type="button" className="ref-link" title={t('Open {name}', { name: artifact.title || artifact.name })} onClick={() => {
+        void bridge.openArtifact(artifact.mate_id, { id: artifact.id, title: artifact.title, kind: artifact.kind, version: artifact.latest }).catch(() => {})
+      }}><code>{seg.s}</code></button>
+    }
+    return <Fragment key={i}>{seg.s}</Fragment>
+  })
+}
+
 type Options = {
   bridge: Bridge
   workspace?: number
@@ -95,18 +164,18 @@ export function useCaptainReferences({ bridge, workspace, mates, text, caret, fo
   const links = matchLinkables(mateLinkables(mates ?? []), hash ?? '')
   const prefix = /^(?:artifact|art):/i
   const query = (hash ?? '').replace(prefix, '').toLowerCase()
+  const publishers = new Map(mates?.map((m) => [m.id, label(m)]))
   const matching = /^[0-9]+$/.test(query) && !prefix.test(hash ?? '') ? [] : artifacts
-    .filter((a) => !query || [a.title, a.name, a.id].some((s) => s.toLowerCase().includes(query)))
+    .map((a) => ({ id: a.id, title: a.title, name: a.name, version: a.latest, publisher: publishers.get(a.mate_id) ?? a.mate_id }))
+    .filter((a) => !query || [a.title, a.name, a.id, a.publisher].some((s) => s?.toLowerCase().includes(query)))
     .slice(0, 12)
   const rows = [
-    ...matching.map((a) => {
-      const artifact = { id: a.id, title: a.title, name: a.name, version: a.latest }
-      const maker = mates?.find((m) => m.id === a.mate_id)
-      const sameSource = matching.some((other) => other.id !== a.id && other.title === a.title && other.name === a.name && other.latest === a.latest)
-      const source = [maker && `#${maker.number}`, sameSource && a.id, detail(artifact)].filter(Boolean).join(' · ')
+    ...matching.map((artifact) => {
+      const sameSource = matching.some((other) => other.id !== artifact.id && other.title === artifact.title && detail(other) === detail(artifact))
+      const source = [detail(artifact), sameSource && artifact.id].filter(Boolean).join(' · ')
       return {
         key: key(artifact),
-        title: a.title,
+        title: artifact.title,
         detail: source,
         tip: url(artifact),
         pick: () => {

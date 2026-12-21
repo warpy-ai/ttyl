@@ -25,7 +25,7 @@ import { EDIT_EVENT, type EditDetail } from '../lib/queue.ts'
 import { micCancel, micDown, micUp, usePanelVoice } from '../lib/panelVoice.ts'
 import { SEND_WINDOW_MS } from '../lib/voice.ts'
 import { VoiceOrb } from '../components/VoiceOrb.tsx'
-import { CaptainArtifacts, addArtifacts, useCaptainReferences } from '../components/CaptainReferences.tsx'
+import { CaptainArtifacts, CaptainUrls, addArtifacts, useCaptainReferences } from '../components/CaptainReferences.tsx'
 import { sentArtifacts, type CaptainArtifact, type RouterChatLine } from '../lib/routerChat.ts'
 import './inline.css'
 
@@ -366,6 +366,7 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
           setArtifacts((current) => current.filter((x) => x.id !== a.id || x.version !== a.version))
           field.current?.focus()
         }} />
+        {captain && <CaptainUrls text={text} />}
         <div className="slash-anchor">{slash.menu ?? references.menu}</div>
         <div className={`inline-line${hearing && !text ? ' hearing' : ''}`}>
           {hearing && (
