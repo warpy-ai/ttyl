@@ -2134,10 +2134,18 @@ async fn a_pick_names_a_model_bare_or_qualified_and_is_stored_qualified() {
         stored("opencode", Some("anthropic/claude-sonnet-4")),
         some("opencode", "opencode/anthropic/claude-sonnet-4")
     );
+    for (agent, model) in [("opencode", "opus"), ("cursor", "claude-opus-5-5")] {
+        let qualified = format!("{agent}/{model}");
+        assert_eq!(stored(agent, Some(model)), some(agent, &qualified));
+        assert_eq!(stored(agent, Some(&qualified)), some(agent, &qualified));
+    }
+    let previous = f.core.router().pick;
     // A model of another agent is no pick, and changes nothing.
     for (agent, model) in [
         ("codex", "claude-opus-5-5"),
+        ("codex", "codex/claude-opus-5-5"),
         ("codex", "opus"),
+        ("codex", "codex/opus"),
         ("codex", "gemini/gemini-3"),
         ("gemini", "codex/gpt-5.5"),
         ("claude", "codex/gpt-5.5"),
@@ -2147,5 +2155,5 @@ async fn a_pick_names_a_model_bare_or_qualified_and_is_stored_qualified() {
             "{agent} took {model}"
         );
     }
-    assert_eq!(f.core.router().pick.unwrap().agent, "opencode");
+    assert_eq!(f.core.router().pick, previous);
 }

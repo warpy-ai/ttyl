@@ -35,7 +35,7 @@ test('"Ask me which mate" flips back and says why when ttyld refuses it', async 
   host.remove()
 })
 
-test('agents with router: false (Antigravity) are excluded from the router model menu', async () => {
+test('settings explain why installed agents with router: false are unavailable', async () => {
   const view: RouterView = { pick: { agent: 'claude', model: 'haiku' }, auto: null, answer_ms: {}, ask: false }
   const agents = [
     { id: 'claude', label: 'Claude Code', maker: 'Anthropic', installed: true, effort: true, models: [{ id: 'haiku', label: 'Haiku', hint: '' }], router: true },
@@ -51,6 +51,7 @@ test('agents with router: false (Antigravity) are excluded from the router model
   const labels = [...host.querySelectorAll('option')].map((o) => o.textContent)
   expect(labels).toContain('Claude Code · Haiku')
   expect(labels.some((l) => l?.includes('Antigravity'))).toBe(false)
+  expect(host.textContent).toContain('The Captain needs quick calls. Antigravity can run mates only.')
   await act(async () => root.unmount())
   host.remove()
 })

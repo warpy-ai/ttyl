@@ -309,6 +309,7 @@ function AskFoot({ bridge, line, returnFocus }: { bridge: Bridge; line: LineFoot
         <PanelMic bridge={bridge} id={CAPTAIN} />
         <ModelPick
           defaultName={t('Fast model · Auto')}
+          notice={c.notice}
           agents={c.agents}
           current={pickModel(c.view?.pick)}
           forNew={false}

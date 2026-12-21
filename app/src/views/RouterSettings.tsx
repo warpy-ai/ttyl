@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { loadAgents, offeredAgents, say, useAgents, type AgentView } from '../lib/agents.ts'
+import { loadAgents, routerAgentNotice, routerAgents, say, useAgents, type AgentView } from '../lib/agents.ts'
 import type { RouterPick, RouterView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
 import { Card, Menu, Page, Row, Section, Seg, Switch } from '../components/SettingsKit.tsx'
@@ -62,10 +62,11 @@ export function RouterSettings({ bridge }: { bridge: Bridge }) {
     })
   }
   const choose = (pick: RouterPick | null) => patch({ pick })
-  const picks = offeredAgents(agents)
-    .filter((a) => a.installed && a.router !== false)
+  const picks = routerAgents(agents)
+    .filter((a) => a.installed)
     .flatMap((a) => a.models.map((m) => ({ pick: { agent: a.id, model: m.id } as RouterPick, label: `${a.label} · ${say(m.label)}` })))
   const now = view ? (view.pick ?? view.auto) : null
+  const modelHint = [t('Auto picks a fast model whose calls leave no history.'), routerAgentNotice(agents)].filter(Boolean).join(' ')
 
   return (
     <Page title={t('Captain')}>
@@ -75,7 +76,7 @@ export function RouterSettings({ bridge }: { bridge: Bridge }) {
         <>
           <Section title={t('Captain model')}>
             <Card>
-              <Row title={t('Model')} hint={t('Auto picks a fast model whose calls leave no history.')}>
+              <Row title={t('Model')} hint={modelHint}>
                 <Seg
                   value={view.pick ? 'pick' : 'auto'}
                   label={t('Captain model')}

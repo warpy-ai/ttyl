@@ -10,7 +10,7 @@ import { label } from '../lib/store.ts'
 import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { step, type Recall } from '../lib/history.ts'
 import { TYPE_EVENT, type TypeDetail } from '../lib/typing.ts'
-import { agentOf, agentView, loadAgents, routerAgents, useAgents } from '../lib/agents.ts'
+import { agentOf, agentView, loadAgents, routerAgentNotice, routerAgents, useAgents } from '../lib/agents.ts'
 import { ModelPick } from '../components/ModelPick.tsx'
 import { focusLine, knobFill, STEER_EVENT, SteerKnob, SteerWheel, useKnobState } from '../components/SteerWheel.tsx'
 import { OPEN_BOUNDS, patchOf, type Bounds, type Settings } from '../lib/steer.ts'
@@ -486,7 +486,7 @@ export function useCaptainModel(bridge: Bridge) {
       (e) => (setError(String((e as Error).message ?? e)), false),
     )
   }
-  return { agents: routerAgents(agents), view, error, setOpen, save }
+  return { agents: routerAgents(agents), notice: routerAgentNotice(agents), view, error, setOpen, save }
 }
 
 /** The workspace's crew bounds, for the Captain's wheel: `set` is the PUT. */
@@ -505,7 +505,7 @@ function CaptainModel({ bridge, returnFocus, crew }: { bridge: Bridge; returnFoc
   return (
     <span className="model-corner" title={c.error ?? undefined}>
       {c.error && <span className="inline-error" role="alert">{c.error}</span>}
-      <ModelPick defaultName={t('Fast model · Auto')} agents={c.agents} current={pickModel(c.view?.pick)} forNew={false} mate={null} onOpenChange={c.setOpen} onPick={(m) => void c.save(modelPick(m))} onSettings={() => {}} returnFocus={returnFocus} />
+      <ModelPick defaultName={t('Fast model · Auto')} notice={c.notice} agents={c.agents} current={pickModel(c.view?.pick)} forNew={false} mate={null} onOpenChange={c.setOpen} onPick={(m) => void c.save(modelPick(m))} onSettings={() => {}} returnFocus={returnFocus} />
       {crew && <SteerKnob id={CAPTAIN} fill={crew.bounds ? 1 : 0} state={knob} open={!!wheel} label={t('Steer the Captain')} onOpen={(at, drag, start) => setWheel({ at, drag, crew: start })} />}
       {wheel && crew && (
         <SteerWheel
