@@ -64,6 +64,12 @@ export const offeredAgents = (list: AgentView[] = agents, current?: string): Age
 /** The agents ttyl may use for internal router and classifier quick calls. */
 export const routerAgents = (list: AgentView[] = agents): AgentView[] => list.filter((a) => a.router !== false)
 
+/** Why an installed agent can appear in mate pickers but not for the Captain. */
+export function routerAgentNotice(list: AgentView[]): string | undefined {
+  const names = list.filter((a) => a.installed && a.router === false).map((a) => a.label)
+  if (names.length) return t('The Captain needs quick calls. {names} can run mates only.', { names: names.join(', ') })
+}
+
 /** ttyld's own labels and hints in the page's language; an agent's own words stay as it said them. */
 const BUILT_IN: Record<string, string> = {
   Default: t('Default'),

@@ -374,20 +374,28 @@ test('a fanout the CLI settled shows as moved on', async () => {
   await done()
 })
 
-test('the corner carries the router model picker: Auto until you pick, a pick saves to /v1/router', async () => {
+test('the Captain model corner shows the current pick and explains unavailable installed agents', async () => {
   const calls: [string, string, unknown][] = []
   const bridge = {
     api: (m: string, p: string, body?: unknown) => {
       calls.push([m, p, body])
       if (p === '/v1/router') return Promise.resolve({ pick: { agent: 'claude', model: 'haiku' }, auto: null, answer_ms: {}, ask: false })
-      if (p === '/v1/agents') return Promise.resolve([])
+      if (p === '/v1/agents') return Promise.resolve([
+        { id: 'claude', label: 'Claude Code', installed: true, router: true, models: [{ id: 'haiku', label: 'haiku' }] },
+        { id: 'antigravity', label: 'Antigravity', installed: true, router: false, models: [{ id: 'antigravity', label: 'Antigravity' }] },
+      ])
       return Promise.resolve({ workspace: 2, messages: [] })
     },
   } as unknown as Shell
   const { el, done } = await mount(bridge)
   // In the panel's bottom-right corner, where a box keeps its mate's model; not in the line.
   expect(el.querySelector('.inline-composer .model-corner')).toBeNull()
-  expect(el.querySelector('.router-main > .box-meta .model-corner .mp-chip')!.textContent).toContain('haiku')
+  const chip = el.querySelector<HTMLButtonElement>('.router-main > .box-meta .model-corner .mp-chip')!
+  expect(chip.textContent).toContain('haiku')
+  await act(async () => chip.click())
+  const picker = el.querySelector('.model-corner .mp-panel')!
+  expect(picker.textContent).toContain('The Captain needs quick calls. Antigravity can run mates only.')
+  expect(picker.querySelector('[data-id="antigravity"]')).toBeNull()
   await done()
 })
 

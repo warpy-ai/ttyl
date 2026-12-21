@@ -1652,6 +1652,7 @@ const ptBR: Record<string, string> = {
   'which agent picks the mate for a message with no target': 'qual agente escolhe o parça para uma mensagem sem destino',
   'Captain': 'Capitão',
   'Captain model': 'Modelo do Capitão',
+  'The Captain needs quick calls. {names} can run mates only.': 'O Capitão precisa fazer chamadas rápidas. {names} só podem rodar agentes.',
   'The Captain reads a message with no mate named and decides which mate should get it.': 'O Capitão lê uma mensagem sem parça citado e decide qual parça deve recebê-la.',
   'Auto picks a fast model whose calls leave no history.': 'O automático escolhe um modelo rápido cujas chamadas não ficam no histórico.',
   'Pick one': 'Escolher um',
