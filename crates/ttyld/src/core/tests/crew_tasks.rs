@@ -974,7 +974,8 @@ async fn merged_reviews_stay_terminal_across_restarts_and_idle_sweeps() {
         db.execute(
             "UPDATE crew_claims SET state = 'canceled', claimed_at = ?1, ended_at = ?2
              WHERE task_id = 'ready'",
-            params![now - 2, now + 2],
+            // Still held when the review goes out at now + 3.
+            params![now - 2, now + 5],
         )
         .unwrap();
         let review_handoff = Handing {
@@ -1076,4 +1077,51 @@ async fn merged_reviews_stay_terminal_across_restarts_and_idle_sweeps() {
         reviews.iter().map(|l| l.task.as_str()).collect::<Vec<_>>(),
         [revised, next]
     );
+}
+
+/// An outgoing review settles the slice its sender held when it was sent. A
+/// claim that ended earlier (and was requeued) is not that source.
+#[tokio::test]
+async fn an_outgoing_review_ignores_a_source_claim_that_ended_before_it() {
+    let t = team();
+    let db = &t.f.core.lock().db;
+    let mate = &t.rev1.id;
+    db.execute_batch(&format!(
+        "INSERT INTO crew_tasks (id, workspace, run, stage, role, state, from_id, from_label,
+                                 task, handed_at, created_at)
+         VALUES ('ta', 1, 'run-r', 'implement', 'eng', 'ready', 'pm', 'pm', 'Implement slice', 50, 50),
+                ('tb', 1, 'run-r', 'review', 'review', 'ready', '{mate}', 'r', 'Review o/r#7 at aaa', 300, 300);
+         INSERT INTO crew_queue (id, workspace, stage, role, run, from_id, from_label, task,
+                                 priority, prefer_until, enqueued_at, handed_at, task_id)
+         VALUES ('qa', 1, 'implement', 'eng', 'run-r', 'pm', 'pm', 'Implement slice', 0, 0, 250, 50, 'ta');
+         INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                                  lease_until, claimed_at, renewed_at, ended_at, from_id,
+                                  from_label, task, handed_at, task_id)
+         VALUES ('ca', 1, 'run-r', 'implement', 'eng', '{mate}', 'lost', 1, 0, 100, 100, 200,
+                 'pm', 'pm', 'Implement slice', 50, 'ta');"
+    ))
+    .unwrap();
+    let live = |db: &rusqlite::Connection| -> i64 {
+        db.query_row("SELECT COUNT(*) FROM crew_queue WHERE id = 'qa'", [], |r| {
+            r.get(0)
+        })
+        .unwrap()
+    };
+    crate::core::crew_tasks::drop_for_pr(db, 1, "o/r", 7, &[], true);
+    assert_eq!(live(db), 1, "requeued slice stays live");
+    let state: String = db
+        .query_row("SELECT state FROM crew_tasks WHERE id = 'ta'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_ne!(state, "completed");
+
+    // Control: the claim was still held when the review went out.
+    db.execute(
+        "UPDATE crew_claims SET ended_at = NULL, state = 'claimed' WHERE id = 'ca'",
+        [],
+    )
+    .unwrap();
+    crate::core::crew_tasks::drop_for_pr(db, 1, "o/r", 7, &[], true);
+    assert_eq!(live(db), 0, "held slice settles");
 }

@@ -514,6 +514,7 @@ fn tasks_for_merge(
                  SELECT src.id FROM crew_claims src
                  WHERE src.workspace = ?1 AND src.run = h.run AND src.mate_id = h.sender
                    AND src.claimed_at <= h.at
+                   AND (src.ended_at IS NULL OR h.at <= src.ended_at)
                  ORDER BY src.claimed_at DESC, src.rowid DESC LIMIT 1
              )
              WHERE c.task_id IS NOT NULL AND c.stage <> 'review'",
