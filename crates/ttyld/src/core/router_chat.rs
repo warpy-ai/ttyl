@@ -860,8 +860,19 @@ fn prompt(
             };
             if let (Some(id), Some(version)) = (&a.artifact, a.artifact_version) {
                 let source = a.artifact_source.as_deref().unwrap_or(&a.name);
+                let publisher: Option<String> = db
+                    .query_row(
+                        "SELECT COALESCE('#' || m.number || COALESCE(' ' || m.name, ''), a.mate_id)
+                         FROM artifacts a LEFT JOIN mates m ON m.id = a.mate_id
+                         WHERE a.id = ?1 AND a.workspace_id = ?2",
+                        params![id, n],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                let publisher =
+                    publisher.map_or_else(String::new, |p| format!(", published by {p}"));
                 out.push_str(&format!(
-                    "- {} (artifact, id: {id}, version: {version}, source: {source}): {}\n",
+                    "- {} (artifact, id: {id}, version: {version}, source: {source}{publisher}): {}\n",
                     a.name, a.path
                 ));
             } else {

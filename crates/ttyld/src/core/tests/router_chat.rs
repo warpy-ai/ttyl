@@ -1066,8 +1066,8 @@ async fn an_artifact_goes_with_a_say_by_id_and_reaches_the_mate_as_its_file() {
     assert_eq!(f.core.router_chat(1).unwrap().messages[0].attachments, *a);
     let (_, prompt, _) = asked(&f);
     assert!(prompt.contains(&format!(
-        "- Launch plan (artifact, id: {plan}, version: 1, source: launch.md): {}",
-        a[0].path
+        "- Launch plan (artifact, id: {plan}, version: 1, source: launch.md, published by #{} eng): {}",
+        maker.number, a[0].path
     )));
     let pm = named(&f.core, "pm", None);
     f.core.drain_queues();
@@ -1091,10 +1091,11 @@ async fn the_captain_receives_the_chosen_artifact_version_and_exact_url() {
     let f = routed_fixture();
     team_on(&f);
     let maker = named(&f.core, "eng", None);
-    let publish = |source, bytes: &[u8]| {
+    let designer = named(&f.core, "design", None);
+    let publish = |mate_id: &str, source, bytes: &[u8]| {
         f.core
             .publish_artifact(
-                &maker.id,
+                mate_id,
                 std::path::Path::new(source),
                 bytes,
                 Some("Launch plan"),
@@ -1102,10 +1103,10 @@ async fn the_captain_receives_the_chosen_artifact_version_and_exact_url() {
             .unwrap()
             .0
     };
-    let other = publish("/work/alternate.md", b"alternate");
-    let id = publish("/work/production.md", b"first");
-    publish("/work/production.md", b"selected");
-    publish("/work/production.md", b"newer");
+    let other = publish(&designer.id, "/work/production.md", b"alternate");
+    let id = publish(&maker.id, "/work/production.md", b"first");
+    publish(&maker.id, "/work/production.md", b"selected");
+    publish(&maker.id, "/work/production.md", b"newer");
     let msg = "Check this against https://example.com/launch?type=release&ref=a%2Bb#ready";
     let input: ttyl_api::api::RouterChatSay = serde_json::from_value(serde_json::json!({
         "text": msg, "artifacts": [{"id": id, "version": 2}]
@@ -1151,7 +1152,10 @@ async fn the_captain_receives_the_chosen_artifact_version_and_exact_url() {
     assert_eq!(std::fs::read(&a.path).unwrap(), b"selected");
     let (_, prompt, _) = asked(&f);
     assert!(prompt.contains(msg));
-    assert!(prompt.contains(&format!("id: {id}, version: 2, source: production.md")));
+    assert!(prompt.contains(&format!(
+        "id: {id}, version: 2, source: production.md, published by #{} eng",
+        maker.number
+    )));
     assert!(!prompt.contains(&other));
 }
 
