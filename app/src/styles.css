@@ -3910,22 +3910,22 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 /* R6, R6b: two raised cards (Settings) or two rows (New workspace); the chosen one ringed in the accent. */
 .chat-with { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .chat-with.compact { grid-template-columns: 1fr; gap: 8px; }
-.chat-with .chat-with-opt { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; background: var(--p-raised); box-shadow: inset 0 0 0 1px var(--edge); cursor: pointer; }
+.chat-with .chat-with-opt { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--edge); cursor: pointer; }
 .chat-with.compact .chat-with-opt { flex-direction: row; align-items: center; gap: 14px; padding: 10px; }
-.chat-with .chat-with-opt.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.chat-with .chat-with-opt.on { box-shadow: inset 0 0 0 1.5px var(--working); }
 .chat-with .chat-with-opt:focus-within { box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 3px var(--accent-ring); }
 .chat-with .chat-with-opt input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
-.chat-with-drawing { width: 100%; max-width: 168px; height: auto; display: block; }
-.chat-with.compact .chat-with-drawing { width: 96px; flex: none; }
-.chat-with-drawing .frame { fill: var(--window-bg); stroke: var(--edge); }
-.chat-with-drawing .dots { fill: var(--text-dim); opacity: 0.5; }
-.chat-with-drawing .pane { fill: var(--fill); }
-.chat-with-drawing .router { fill: var(--text-dim); }
-.chat-with-drawing .line { fill: var(--text-dim); opacity: 0.6; }
-.chat-with-drawing .mate.m0 { fill: var(--tint-6); }
-.chat-with-drawing .mate.m1 { fill: var(--tint-5); }
-.chat-with-drawing .mate.m2 { fill: var(--tint-8); }
-.chat-with-drawing .mate.m3 { fill: var(--tint-4); }
+.chat-with-drawing { display: block; flex: none; max-width: 100%; height: auto; border-radius: 8px; background: var(--window-bg); }
+.chat-with-drawing .dots, .chat-with-drawing .lead { fill: var(--hover); }
+.chat-with-drawing .pane { fill: var(--raised); }
+.chat-with-drawing .captain { fill: var(--text-dim); }
+.chat-with-drawing .line { fill: var(--faint); }
+.chat-with-drawing .tint { fill-opacity: 0.7; }
+.chat-with-drawing .m0 { fill: var(--tint-6); }
+.chat-with-drawing .m1 { fill: var(--tint-5); }
+.chat-with-drawing .m2 { fill: var(--tint-8); }
+.chat-with-drawing .m3 { fill: var(--tint-4); }
+.chat-with-drawing .m4 { fill: var(--agent-claude); }
 .chat-with .chat-with-words { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .chat-with.compact .chat-with-words { gap: 2px; }
 .chat-with .chat-with-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -3935,7 +3935,7 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .chat-with.compact .chat-with-title { display: block; }
 .chat-with.compact .chat-with-words { padding-right: 30px; }
 .chat-with.compact .chat-with-radio { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); }
-.chat-with .chat-with-opt.on .chat-with-radio { border: 5px solid var(--accent); background: var(--on-accent); }
+.chat-with .chat-with-opt.on .chat-with-radio { border: 5px solid var(--working); background: var(--text); }
 .new-ws .field small { font-size: 11px; }
 
 /* The Router only rail (components/CrewRail.tsx, brief #644 R2): Talking

@@ -115,4 +115,11 @@ describe('i18n', () => {
     expect(tn(1, '{n} mate', '{n} mates')).toBe('1 mate')
     expect(tn(3, '{n} mate', '{n} mates')).toBe('3 mates')
   })
+
+  test('a context tells one English word apart, and English drops it', () => {
+    expect([t('Open'), t('verb|Open')]).toEqual(['Open', 'Open'])
+    setLocaleForTests('pt-BR')
+    expect([t('Open'), t('verb|Open')]).toEqual(['Aberto', 'Abrir'])
+    setLocaleForTests('en')
+  })
 })

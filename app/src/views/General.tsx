@@ -104,7 +104,7 @@ export function General({ bridge }: { bridge: Bridge }) {
                 onChange={(agent) => save({ agent })}
               />
             </Row>
-            <Row title={t('Default folder for new workspaces')} hint={t('GitHub repositories are cloned into it, as <folder>/<owner>/<name>.')}>
+            <Row title={t('Default folder for new workspaces')}>
               <button
                 type="button"
                 className="set-fld set-pick mono"
@@ -125,7 +125,7 @@ export function General({ bridge }: { bridge: Bridge }) {
                 </button>
               )}
             </Row>
-            <Row title={t('Ask before a mate runs a command')} hint={MODES.find((m) => m.id === d.permission_mode)?.hint}>
+            <Row title={t('Ask before a mate runs a command')}>
               <Menu
                 value={d.permission_mode}
                 label={t('Permissions for new mates')}
@@ -176,7 +176,7 @@ export function General({ bridge }: { bridge: Bridge }) {
       </Section>
       <Section title={t('Language and updates')}>
         <Card>
-          <Row title={t('Language')} hint={t('Menus, notifications and new mates follow it. Mates always answer in the language you write to them in.')}>
+          <Row title={t('Language')}>
             <Menu
               value={choice}
               label={t('Language')}

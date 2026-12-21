@@ -222,9 +222,8 @@ export function PhoneTab({ bridge }: { bridge: Bridge }) {
             ) : ready ? (
               <Row
                 title={t('Tailscale is on')}
-                hint={tx('This Mac is on your tailnet as {host}. Only devices signed in as {login} get in.', {
+                hint={tx('This Mac is on your tailnet as {host}.', {
                   host: <span className="mono">{ready.dns_name.split('.')[0]}</span>,
-                  login: <span className="mono">{ready.login}</span>,
                 })}
               >
                 <span className="phone-on">{t('Connected')}</span>

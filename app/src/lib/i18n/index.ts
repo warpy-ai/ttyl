@@ -91,8 +91,12 @@ export function fill(template: string, vars?: Vars): string {
 }
 
 /** `en` in the page's language, with `{name}` placeholders filled in. */
+/**
+ * A key may start with a lowercase context, `verb|Open`, when one English
+ * word needs two translations; English drops the context.
+ */
 export function t(en: string, vars?: Vars): string {
-  return fill(catalog?.[en] ?? en, vars)
+  return fill(catalog?.[en] ?? en.replace(/^[a-z]+\|/, ''), vars)
 }
 
 /** `one` or `other` by `n`, in the page's language; `{n}` is the count. */

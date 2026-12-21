@@ -235,7 +235,7 @@ function ArtifactsList({ bridge, artifacts, mateName, onOpen }: { bridge: Bridge
               <span className="dim">{line(first)}</span>
             </span>
             <button className="btn" onClick={() => onOpen(first)}>
-              {t('Open')}
+              {t('verb|Open')}
             </button>
           </div>
         </div>
