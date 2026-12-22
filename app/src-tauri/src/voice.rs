@@ -425,14 +425,105 @@ struct Capture {
     stop: mpsc::Sender<Cmd>,
 }
 
-/// Starts the microphone on its own thread (cpal streams aren't `Send`) and
-/// hands 16 kHz mono chunks to `sink`.
-fn start_capture(sink: mpsc::Sender<Vec<f32>>) -> anyhow::Result<Capture> {
-    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+/// How long to wait for the microphone to start before giving up on it.
+const DEVICE_WAIT: Duration = Duration::from_secs(5);
+
+/// Whether the microphone may still be opened. The caller withdraws this when
+/// it gives up waiting, so a device that took longer to prepare than we wait
+/// cannot open itself behind a cancellation that has already returned (#1047
+/// review). Playing and withdrawing take the same lock, so one of them is
+/// always first and the other knows it.
+#[derive(Default)]
+struct Gate(Mutex<Permit>);
+
+#[derive(Default, Clone, Copy, PartialEq)]
+enum Permit {
+    /// Nobody has given up and nothing is playing yet.
+    #[default]
+    Waiting,
+    Playing,
+    Revoked,
+}
+
+impl Gate {
+    /// The worker, with the stream built and ready: plays it unless the
+    /// caller has already given up. `false` means it must be dropped unplayed.
+    fn play_now(&self, play: impl FnOnce() -> anyhow::Result<()>) -> anyhow::Result<bool> {
+        let mut permit = self.0.lock().unwrap();
+        if *permit == Permit::Revoked {
+            return Ok(false);
+        }
+        play()?;
+        *permit = Permit::Playing;
+        Ok(true)
+    }
+
+    /// The caller gave up waiting. `true` when it was in time and the stream
+    /// will never play; `false` when it is already playing, and dropping the
+    /// stop channel is what stops it.
+    fn revoke(&self) -> bool {
+        let mut permit = self.0.lock().unwrap();
+        if *permit == Permit::Playing {
+            return false;
+        }
+        *permit = Permit::Revoked;
+        true
+    }
+}
+
+/// Runs the microphone on its own thread (cpal streams aren't `Send`):
+/// `prepare` builds it, `play` starts it, and the stream lives in that thread
+/// until the `Capture` is dropped. Waits `wait` for it to be playing. The
+/// device is a parameter so the tests can stall it without a sound card.
+fn run_capture<S: 'static>(
+    wait: Duration,
+    prepare: impl FnOnce() -> anyhow::Result<S> + Send + 'static,
+    play: impl FnOnce(&S) -> anyhow::Result<()> + Send + 'static,
+) -> anyhow::Result<Capture> {
     let (stop_tx, stop_rx) = mpsc::channel::<Cmd>();
     let (ready_tx, ready_rx) = mpsc::channel::<anyhow::Result<()>>();
+    let gate = Arc::new(Gate::default());
+    let worker = Arc::clone(&gate);
     std::thread::spawn(move || {
-        let run = || -> anyhow::Result<cpal::Stream> {
+        let stream = match prepare() {
+            Ok(stream) => stream,
+            Err(e) => {
+                let _ = ready_tx.send(Err(e));
+                return;
+            }
+        };
+        match worker.play_now(|| play(&stream)) {
+            // Playing: hold it until the capture is dropped or stopped. If
+            // the caller gave up a moment ago, both channels are gone and
+            // this falls straight through, which stops the stream.
+            Ok(true) => {
+                let _ = ready_tx.send(Ok(()));
+                let _ = stop_rx.recv();
+            }
+            // Given up on while the device was preparing: never played.
+            Ok(false) => {}
+            Err(e) => {
+                let _ = ready_tx.send(Err(e));
+            }
+        }
+        drop(stream);
+    });
+    match ready_rx.recv_timeout(wait) {
+        Ok(Ok(())) => Ok(Capture { stop: stop_tx }),
+        Ok(Err(e)) => Err(e),
+        Err(_) => {
+            gate.revoke();
+            Err(anyhow::anyhow!("the microphone did not start"))
+        }
+    }
+}
+
+/// Starts the microphone and hands 16 kHz mono chunks to `sink`.
+fn start_capture(sink: mpsc::Sender<Vec<f32>>) -> anyhow::Result<Capture> {
+    run_capture(
+        DEVICE_WAIT,
+        move || {
+            use cpal::traits::{DeviceTrait, HostTrait};
             let host = cpal::default_host();
             let device = host
                 .default_input_device()
@@ -442,7 +533,7 @@ fn start_capture(sink: mpsc::Sender<Vec<f32>>) -> anyhow::Result<Capture> {
             let config: cpal::StreamConfig = supported.into();
             let mut rs = Resampler::new(config.sample_rate, config.channels as usize);
             let err = |e| eprintln!("ttyl: microphone error: {e}");
-            let stream = match format {
+            Ok(match format {
                 cpal::SampleFormat::F32 => device.build_input_stream(
                     config,
                     move |data: &[f32], _| {
@@ -465,25 +556,13 @@ fn start_capture(sink: mpsc::Sender<Vec<f32>>) -> anyhow::Result<Capture> {
                     None,
                 )?,
                 other => anyhow::bail!("unsupported microphone format {other:?}"),
-            };
-            stream.play()?;
-            Ok(stream)
-        };
-        match run() {
-            Ok(stream) => {
-                let _ = ready_tx.send(Ok(()));
-                let _ = stop_rx.recv();
-                drop(stream);
-            }
-            Err(e) => {
-                let _ = ready_tx.send(Err(e));
-            }
-        }
-    });
-    ready_rx
-        .recv_timeout(Duration::from_secs(5))
-        .map_err(|_| anyhow::anyhow!("the microphone did not start"))??;
-    Ok(Capture { stop: stop_tx })
+            })
+        },
+        |stream: &cpal::Stream| {
+            use cpal::traits::StreamTrait;
+            Ok(stream.play()?)
+        },
+    )
 }
 
 // ---- controller ---------------------------------------------------------
@@ -1382,6 +1461,84 @@ mod tests {
         let st = v.state.lock().unwrap();
         assert!(st.capture.is_none(), "and stopped whatever had opened");
         assert!(st.held.is_none());
+    }
+
+    /// Stands in for the cpal stream: it says when it is dropped, so a test
+    /// can wait for the device worker to be done instead of sleeping.
+    struct FakeStream(mpsc::Sender<()>);
+    impl Drop for FakeStream {
+        fn drop(&mut self) {
+            let _ = self.0.send(());
+        }
+    }
+
+    /// #1047 review: the device takes longer to prepare than we wait for it.
+    /// The caller gives up, and the owner's Off has returned by then, so the
+    /// worker must drop the stream rather than play it when it finally gets
+    /// there.
+    #[test]
+    fn a_device_that_prepares_past_the_wait_never_plays() {
+        let plays = Arc::new(AtomicUsize::new(0));
+        let (go, wait_for_go) = mpsc::channel::<()>();
+        let (dropped, stream_dropped) = mpsc::channel::<()>();
+        let counted = Arc::clone(&plays);
+
+        let started = run_capture(
+            Duration::from_millis(20),
+            move || {
+                // Still preparing the device when the caller gives up.
+                wait_for_go.recv().unwrap();
+                Ok(FakeStream(dropped))
+            },
+            move |_: &FakeStream| {
+                counted.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            },
+        );
+        let err = match started {
+            Err(e) => e,
+            Ok(_) => panic!("the caller should have given up on the device"),
+        };
+        assert!(err.to_string().contains("did not start"));
+
+        // Off has returned. Now let the device finish preparing.
+        go.send(()).unwrap();
+        stream_dropped
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the stream is dropped, not held");
+        assert_eq!(
+            plays.load(Ordering::SeqCst),
+            0,
+            "the microphone is never opened"
+        );
+    }
+
+    /// The same handshake the other way round: a device that is ready in time
+    /// plays once, and dropping the capture stops it.
+    #[test]
+    fn a_device_that_is_ready_in_time_plays_once_and_stops() {
+        let plays = Arc::new(AtomicUsize::new(0));
+        let (dropped, stream_dropped) = mpsc::channel::<()>();
+        let counted = Arc::clone(&plays);
+        let capture = run_capture(
+            Duration::from_secs(5),
+            move || Ok(FakeStream(dropped)),
+            move |_: &FakeStream| {
+                counted.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            },
+        )
+        .expect("the microphone started");
+        assert_eq!(plays.load(Ordering::SeqCst), 1);
+        assert!(
+            stream_dropped.try_recv().is_err(),
+            "and it keeps listening until it is stopped"
+        );
+
+        drop(capture); // what `halt` does
+        stream_dropped
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the stream goes with the capture");
     }
 
     /// #1047 review: a release that is no longer the latest intent must not
