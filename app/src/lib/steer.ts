@@ -10,7 +10,7 @@
 // selection, the backdrop band, names near the candidate) is adapted from an
 // MIT-licensed text-steering prototype, Copyright (c) 2026 Sun.
 
-import { agentOf, offeredAgents, runningLabel, say, type AgentView, type ModelView } from './agents.ts'
+import { agentOf, modelHoldIn, offeredAgents, runningLabel, say, type AgentView, type ModelView } from './agents.ts'
 import { t } from './i18n/index.ts'
 import type { PermissionMode } from './types.ts'
 
@@ -297,6 +297,8 @@ export interface RimModel {
   /** The picker's name: `Opus 5.5`. */
   label: string
   installed: boolean
+  /** Why this login won't take it; the wheel can't land on it while it is set (lib/agents.ts). */
+  held?: string
   speed?: number
   intelligence?: number
 }
@@ -310,6 +312,8 @@ export interface Provider {
   label: string
   family: Family
   installed: boolean
+  /** Set when this login holds every one of its models: signed out, in practice. */
+  held?: string
   models: RimModel[]
 }
 
@@ -377,11 +381,13 @@ export function tiersOf(agents: readonly AgentView[], current: string | null): P
         const extra: ModelView[] = a.id === on && current && !a.models.some((m) => m.id === current) ? [{ id: current, label: agentOf(current).model ?? current, hint: '' }] : []
         const listed = [...a.models, ...extra]
         const names = namesOf(listed, a)
-        const rows = listed.map((m, i): RimModel => ({ id: m.id, agent: a.id, family, short: names[i]!, label: say(m.label), installed: a.installed, speed: m.speed, intelligence: m.intelligence }))
+        const rows = listed.map((m, i): RimModel => ({ id: m.id, agent: a.id, family, short: names[i]!, label: say(m.label), installed: a.installed, held: modelHoldIn([...agents], m.id), speed: m.speed, intelligence: m.intelligence }))
         // Least to most: the default, then unrated rows in ttyld's order, then the rated ones.
         const rated = rows.filter((r) => r.intelligence != null && !agentDefault(r.id, a.id)).sort((x, y) => x.intelligence! - y.intelligence! || (x.speed ?? 0) - (y.speed ?? 0))
         const models = [...rows.filter((r) => agentDefault(r.id, a.id)), ...rows.filter((r) => r.intelligence == null && !agentDefault(r.id, a.id)), ...rated]
-        return { agent: a.id, name: providerName(a), label: a.label, family, installed: a.installed, models }
+        // A provider is out of play only when it holds every model it offers: a signed-out login.
+        const held = models.length && models.every((m) => m.held) ? models[0]!.held : undefined
+        return { agent: a.id, name: providerName(a), label: a.label, family, installed: a.installed, held, models }
       }),
   )
 }

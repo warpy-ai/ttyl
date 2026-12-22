@@ -63,6 +63,12 @@ const ptBR: Record<string, string> = {
   // views/Artifacts.tsx
   'Doc': 'Documento',
   'Code': 'Código',
+  'Code directly': 'Programar',
+  'Ask the Captain to code in this workspace': 'Peça ao Capitão para programar neste espaço',
+  'Describe what the Captain should code': 'Descreva o que o Capitão deve programar',
+  'The Captain is coding…': 'O Capitão está programando…',
+  'Open coding session': 'Abrir sessão de programação',
+  'Ask the Captain for work or an update. Select Code directly to give it a coding turn.': 'Peça uma tarefa ou uma atualização ao Capitão. Selecione Programar para ele escrever o código.',
   'Table': 'Tabela',
   'Image': 'Imagem',
   'Page': 'Página',
@@ -2400,7 +2406,6 @@ const ptBR: Record<string, string> = {
   '{n} steps ·': '{n} passos ·',
   '1 file': '1 arquivo',
   // The router chat (components/RouterChat.tsx).
-  'Ask the Captain for work, or where something is. It queues work for the crew and never touches the code itself.': 'Peça trabalho ao Capitão, ou pergunte onde algo está. Ele põe o trabalho na fila do crew e nunca mexe no código.',
   // components/TalkIcon.tsx
   'Delegated': 'Delegado',
   'Consult': 'Consulta',
@@ -3033,6 +3038,25 @@ const ptBR: Record<string, string> = {
   'None: the Captain changes no mate’s settings.': 'Nenhum: o Capitão não muda as configurações de nenhum parça.',
   'In the Captain chat': 'No chat do Capitão',
   'How far the Captain may change the mates on its own. Set them in its chat, in words or on its wheel.': 'Até onde o Capitão pode mudar os parças por conta própria. Defina no chat dele, em palavras ou na roda.',
+  // lib/agents.ts, components/ModelPick.tsx, views/InlineComposer.tsx and
+  // components/RouterChat.tsx: the account-scoped model catalog and held dispatch.
+  'Reconnect {agent} or choose another provider to send this request.': 'Reconecte o {agent} ou escolha outro provedor para enviar esta mensagem.',
+  'The current {agent} connection denied {model}. Choose another model or the provider default to send this request.':
+    'A conexão atual com o {agent} recusou {model}. Escolha outro modelo ou o padrão do provedor para enviar esta mensagem.',
+  '{agent} is signed out here. Its models are the ones ttyl ships with until you sign in again.':
+    'O {agent} está desconectado aqui. Os modelos são os que o ttyl traz de fábrica até você entrar de novo.',
+  "Couldn't read {agent}'s models just now. This is the list from {time}.": 'Não deu para ler os modelos do {agent} agora. Esta é a lista de {time}.',
+  "Couldn't read {agent}'s models just now. This is the last list ttyl read.": 'Não deu para ler os modelos do {agent} agora. Esta é a última lista que o ttyl leu.',
+  "Not in this login's list. It still sends; ttyl can't vouch for it.": 'Fora da lista deste login. Ainda envia, mas o ttyl não garante.',
+  '{model} is on hold.': '{model} está em espera.',
+  'unverified': 'não verificado',
+  'on hold': 'em espera',
+  'Model: {model}, on hold': 'Modelo: {model}, em espera',
+  'Queued messages are waiting.': 'As mensagens na fila estão esperando.',
+  "This model isn't available on the current login.": 'Este modelo não está disponível no login atual.',
+  'They send themselves once you pick one here or the provider is back.': 'Elas saem sozinhas quando você escolher um aqui ou o provedor voltar.',
+  'This message waits here with its files and sends itself once you pick a model the Captain can use, or the provider is back.':
+    'Esta mensagem fica aqui com os arquivos dela e sai sozinha quando você escolher um modelo que o Capitão possa usar, ou o provedor voltar.',
 }
 
 export default ptBR

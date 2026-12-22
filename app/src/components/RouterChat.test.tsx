@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test'
 import { act, createElement } from 'react'
 import { createRoot, isolate } from '../lib/testing.ts'
 import type { Shell } from '../lib/bridge.ts'
+import type { RouterChat, RouterChatLine } from '../lib/routerChat.ts'
 
 // The router panel (#663): the owner's line shows at once with the Captain
 // thinking, the answer replaces it; a failed call says why and gives the
@@ -26,9 +27,12 @@ async function mount(bridge: Shell, mates: unknown[] = [], onPeek?: (id: string)
   const el = document.createElement('div')
   document.body.appendChild(el)
   const root = createRoot(el)
-  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, name: 'ttyl', mates, onPeek } as never)))
-  await tick()
-  return { el, done: () => act(async () => (root.unmount(), el.remove())) }
+  const show = async (workspace: number) => {
+    await act(async () => root.render(createElement(RouterPanel, { key: workspace, bridge, workspace, name: 'ttyl', mates, onPeek } as never)))
+    await tick()
+  }
+  await show(2)
+  return { el, show, done: () => act(async () => (root.unmount(), el.remove())) }
 }
 
 /** happy-dom fires no React onChange for a textarea: call the prop directly. */
@@ -857,4 +861,88 @@ test("the header's More menu switches Chat with, in both modes, as Mod+Shift+0 d
   }
   expect(switched).toBe(2)
   await act(async () => (root.unmount(), el.remove()))
+})
+
+test('Code directs one turn to its workspace and late results stay in that workspace', async () => {
+  const handlers = new Set<Listener>()
+  const posts: string[] = []
+  const chats = new Map<number, RouterChatLine[]>()
+  const payload = (workspace: number): RouterChat => ({ workspace, messages: chats.get(workspace) ?? [] })
+  const card: RouterChatLine = {
+    id: 'card-a', coding_turn: 'turn-a', mate_id: 'mate-a', kind: 'coding',
+    role: 'router', state: 'running', text: '', tasks: [], created_at: 4,
+  }
+  const bridge = {
+    onEvent: (fn: Listener) => {
+      handlers.add(fn)
+      return () => { handlers.delete(fn) }
+    },
+    api: async (method: string, path: string) => {
+      if (path === '/v1/workspaces/1/router/coding') {
+        posts.push(path)
+        chats.set(1, [card])
+        return payload(1)
+      }
+      if (path === '/v1/workspaces/1/router/coding/turn-a/changes') {
+        return { turn: 'turn-a', files: [], additions: 0, deletions: 0 }
+      }
+      const match = path.match(/^\/v1\/workspaces\/(\d+)\/router\/chat$/)
+      if (!match) return []
+      if (method === 'POST') posts.push(path)
+      return payload(Number(match[1]))
+    },
+  } as unknown as Shell
+  const { el, show, done } = await mount(bridge)
+  const button = (text: string) => [...el.querySelectorAll('button')].find((item) => item.textContent === text)!
+  try {
+    await show(1)
+    await act(async () => button('Code directly').click())
+    expect(button('Code directly').getAttribute('aria-pressed')).toBe('true')
+    type(el, 'Edit the tracked file')
+    await act(async () => void enter(el))
+    expect(posts).toEqual(['/v1/workspaces/1/router/coding'])
+    expect(el.textContent).toContain('The Captain is coding…')
+
+    await show(2)
+    const result = { ...card, text: 'A completed its edit', state: 'done' }
+    chats.set(1, [result])
+    await act(async () => {
+      for (const handler of handlers) handler({ type: 'router_chat', workspace: 1, message: result })
+    })
+    expect(el.textContent).not.toContain('A completed its edit')
+    expect(el.textContent).not.toContain('The Captain is coding…')
+    type(el, 'Where does this stand?')
+    await act(async () => void enter(el))
+    expect(posts).toEqual(['/v1/workspaces/1/router/coding', '/v1/workspaces/2/router/chat'])
+
+    await show(1)
+    expect(el.textContent).toContain('A completed its edit')
+    await act(async () => button('Changes').click())
+    expect(el.textContent).toContain('This turn changed no files.')
+  } finally {
+    await done()
+  }
+})
+
+test('an owner line ttyld holds on its model keeps its place and says it sends itself', async () => {
+  const held = {
+    id: 'o1',
+    role: 'owner',
+    text: 'Ship the release notes',
+    tasks: [],
+    created_at: 1,
+    state: 'model_held',
+    answer: 'The current Codex connection denied gpt-5.5. Choose another model or the provider default to send this request.',
+    attachments: [{ path: '/tmp/notes.md', name: 'notes.md' }],
+  }
+  const { bridge } = serve([held])
+  const { el, done } = await mount(bridge)
+  const line = el.querySelector('.router-line.owner')!
+  expect(line.querySelector('.router-text')!.textContent).toBe('Ship the release notes')
+  // The reason is ttyld's own; the chat adds what happens next.
+  expect(line.querySelector('.router-held')!.textContent).toContain('denied gpt-5.5')
+  expect(line.querySelector('.router-held')!.textContent).toContain('sends itself')
+  // Its file is still attached to the same line: nothing to send again.
+  expect(line.textContent).toContain('notes.md')
+  await done()
 })

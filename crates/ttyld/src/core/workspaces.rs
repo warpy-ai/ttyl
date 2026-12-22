@@ -780,7 +780,14 @@ impl Core {
         let mut restarted = Vec::new();
         let mut pending = Vec::new();
         for (id, status) in ids {
-            if relaunch {
+            // A coding worker keeps its pinned worktrees until its next
+            // submission can archive it safely and start a fresh session.
+            let coding_repos = if relaunch {
+                super::captain_coding::repos_of(&self.lock().db, &id)?
+            } else {
+                None
+            };
+            if relaunch && !coding_repos.is_some_and(|repos| repos != after.all_repos()) {
                 if status == Status::Waiting {
                     // A restart reads the new context on connect too.
                     if self.restart(&id).is_ok() {
@@ -827,7 +834,12 @@ impl Core {
             ls.sort_by_key(|l| l.rec.number);
             ls.iter().map(|l| l.rec.id.clone()).collect()
         };
+        let mut moved = Vec::new();
         for id in &ids {
+            if super::captain_coding::is_coder(&self.lock().db, id) {
+                self.archive(id)?;
+                continue;
+            }
             // Workspace 1 may have its own `pm`: the one moving in loses
             // the name rather than blocking the removal.
             let clash = {
@@ -849,6 +861,7 @@ impl Core {
                     ..Default::default()
                 },
             )?;
+            moved.push(id.clone());
         }
         let guests: Vec<String> = {
             let inner = self.lock();
@@ -873,7 +886,7 @@ impl Core {
         }
         let _ = std::fs::remove_file(env_path(&self.cfg.data_dir, n));
         self.emit(StreamEvent::WorkspaceRemoved { n });
-        Ok(ids)
+        Ok(moved)
     }
 
     /// Takes an invited mate out of workspace `n`'s roster, its current
