@@ -129,8 +129,8 @@ out.checks.composerDrag = await page.evaluate((s) => {
 }, COMPOSER)
 
 // 5. Controls stay unselectable, so a drag over two messages copies what they
-// say and not a button's label. The prose fixture has no controls by design;
-// run with Q='?crew&captain' for a transcript that has run tags, asks and refs.
+// say and not a button's label. `?crew&team&seed=prose` carries a dozen of them
+// (run tags, options, refs) alongside the prose, so one run covers both.
 out.checks.controls = await page.evaluate(() => {
   const nodes = [...document.querySelectorAll('.router-lines button, .router-lines kbd, .home-captain button, .home-captain kbd')]
   return {

@@ -6,7 +6,7 @@ The daemon behind them is `app/src/lib/demo.ts`.
 
 | Query | What it opens |
 | --- | --- |
-| `?crew&team` | The workspace with its crew and the team's mates. The Captain transcript is **empty** until something is sent: cards and controls, no prose. |
+| `?crew&team` | The workspace with its crew and the team's mates. The Captain transcript has two prose lines and 22 controls — enough to click, but **not two adjacent wrapping paragraphs**, so a cross-message drag has nothing to span. Measured, not assumed. |
 | `?crew&team&seed=prose` | The same, with a Captain transcript of six adjacent prose paragraphs, each long enough to wrap at 1440px, with fixed timestamps so two runs select the same characters. This is the fixture for selection, Copy and paste. |
 | `?crew` | The Captain's bounce card (LIN-57 over its limit) and a live consult. |
 | `?crew&captain` | The R1 transcript: a task, a recall, a mate's answer and an ask with options. Prose mixed with cards. |
@@ -31,5 +31,9 @@ Reaching a surface once the page is up:
 
 Project Home's answer block filters on what this session sent, so no seed can
 put it there: the ask has to go through the composer. `?crew&team&seed=prose`
-still carries twelve controls (run tags, options, refs) alongside the prose, so
-one run covers both "prose selects" and "controls do not".
+carries twelve controls (run tags, options, refs) alongside the prose, so one
+run covers both "prose selects" and "controls do not".
+
+Counts here come from `probe.mjs`, not from reading `demo.ts`. If one looks
+wrong, probe it and correct the row — a stale catalogue costs the next mate the
+run it was meant to save.

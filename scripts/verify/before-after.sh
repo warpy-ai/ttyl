@@ -11,12 +11,17 @@
 # `node_modules` is symlinked from your app/, so there is no second install.
 #
 # Env: BASE (origin/main), PORT and BASE_PORT (two free ports from 5180 up),
-# OUT (/tmp/ttyl-verify). The command is run with PORT set to each server.
+# OUT (a /tmp directory keyed on this worktree). The command is run with PORT
+# set to each server and OUT exported, so a driver writes where this run reads.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 base=${BASE:-origin/main}
-out=${OUT:-/tmp/ttyl-verify}
+# Keyed on the worktree, not a fixed path: every mate on this Mac is the same
+# Unix user, so a shared default means another mate's run does
+# `worktree remove --force` on your live baseline and overwrites your results.
+out=${OUT:-/tmp/ttyl-verify-$(printf %s "$root" | cksum | cut -d' ' -f1)}
+export OUT="$out"
 tree="$out/baseline"
 [ "$#" -gt 0 ] || { echo "usage: $0 <command...>" >&2; exit 2; }
 
@@ -43,6 +48,7 @@ else
   port=$(pick $((base_port + 1)))
 fi
 echo "ports: baseline :$base_port, your tree :$port"
+echo "results: $out"
 
 mkdir -p "$out"
 # The worktree is left in place between runs: checking out 1366 files costs

@@ -40,20 +40,30 @@ building a harness in `/tmp` that no later task could reuse.
 ## Running them
 
 ```sh
+# The same key before-after.sh uses, so both write to one directory.
+out=/tmp/ttyl-verify-$(printf %s "$(git rev-parse --show-toplevel)" | cksum | cut -d' ' -f1)
+
 scripts/demo.sh &                                   # the demo on :5199
 node scripts/verify/probe.mjs '.router-lines .router-text'
 node scripts/verify/select.mjs                      # exits non-zero on a failure
 SURFACE=home node scripts/verify/select.mjs
 
-swiftc -O scripts/verify/wk.swift -o /tmp/ttyl-verify/wk   # ~100 s, once
-OUT=/tmp/ttyl-verify /tmp/ttyl-verify/wk
+mkdir -p "$out"
+swiftc -O scripts/verify/wk.swift -o "$out/wk"      # ~100 s, once
+OUT=$out "$out/wk"
 ```
+
+Keep `OUT` off a fixed path. Every mate on this Mac is the same Unix user, so a
+shared `/tmp/ttyl-verify` means another mate's run removes your baseline
+worktree and overwrites your results mid-run. `before-after.sh` defaults to a
+directory keyed on the worktree and exports `OUT` to whatever it runs, so a
+driver writes where that run reads; it prints the path at the start.
 
 Before and after, in one command and without touching your tree:
 
 ```sh
 BASE=origin/main scripts/verify/before-after.sh node scripts/verify/select.mjs
-BASE=origin/main scripts/verify/before-after.sh /tmp/ttyl-verify/wk
+BASE=origin/main scripts/verify/before-after.sh "$out/wk"
 ```
 
 `before-after.sh` puts the baseline in a throwaway git worktree with its own

@@ -11,8 +11,10 @@ import WebKit
 //   scripts/demo.sh &                       # the demo on :5199
 //   swiftc -O scripts/verify/wk.swift -o /tmp/ttyl-verify/wk && /tmp/ttyl-verify/wk
 //
-// Env: PORT (5199), Q (the fixture), OUT (/tmp/ttyl-verify) for the PNGs,
-// TAG to label them. Exits non-zero if a drag copied nothing.
+// Env: PORT (5199), Q (the fixture), OUT for the PNGs, TAG to label them.
+// before-after.sh exports an OUT keyed on the worktree; running this on its own,
+// pass one, or it falls back to a shared /tmp/ttyl-verify that another mate on
+// the same Mac may also be writing. Exits non-zero if a drag copied nothing.
 
 let port = ProcessInfo.processInfo.environment["PORT"] ?? "5199"
 let query = ProcessInfo.processInfo.environment["Q"] ?? "?crew&team&seed=prose"

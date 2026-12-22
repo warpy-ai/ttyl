@@ -568,7 +568,8 @@ export function createDemoBridge(): Shell {
    * are adjacent so a drag can cross two of them, and each is long enough to
    * wrap at 1440px. The timestamps are fixed offsets, so two runs select the
    * same characters. It overrides the other Captain seeds and works with
-   * `?team` too, where the seeded transcript is otherwise empty.
+   * `?team` too, where the Captain seeds below do not apply and the transcript
+   * has no two adjacent wrapping paragraphs for a drag to span.
    */
   const proseSeeded = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('seed') === 'prose'
   const captainProse = (): RouterChatLine[] => {
