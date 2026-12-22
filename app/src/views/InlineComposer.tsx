@@ -618,7 +618,7 @@ function CaptainModel({ bridge, returnFocus, crew }: { bridge: Bridge; returnFoc
   return (
     <span className="model-corner" title={c.error ?? undefined}>
       {c.error && <span className="inline-error" role="alert">{c.error}</span>}
-      <ModelPick defaultName={t('Fast model · Auto')} notice={c.notice} agents={c.agents} current={pickModel(c.view?.pick)} forNew={false} mate={null} onOpenChange={c.setOpen} onPick={(m) => void c.save(modelPick(m))} onSettings={() => {}} returnFocus={returnFocus} />
+      <ModelPick defaultName={t('Fast model · Auto')} auto={pickModel(c.view?.auto)} notice={c.notice} agents={c.agents} current={pickModel(c.view?.pick)} forNew={false} mate={null} onOpenChange={c.setOpen} onPick={(m) => void c.save(modelPick(m))} onSettings={() => {}} returnFocus={returnFocus} />
       {crew && <SteerKnob id={CAPTAIN} fill={crew.bounds ? 1 : 0} state={knob} open={!!wheel} label={t('Steer the Captain')} onOpen={(at, drag, start) => setWheel({ at, drag, crew: start })} />}
       {wheel && crew && (
         <SteerWheel

@@ -305,7 +305,9 @@ export function SteerWheel(p: WheelProps) {
   const counts = names.map((x) => x.length)
   // Typing filters the provider or the model ring while it is in play.
   const wordsOf = (r: Ring) => (r === 1 ? tiers.map((x) => [x.name, x.label, x.agent]) : r === 2 ? (provider?.models.map((m) => [m.short, m.label, m.id ?? '']) ?? []) : names[r]!.map((x) => [x]))
-  const installedOn = (r: Ring) => (r === 1 ? tiers.map((x) => x.installed) : r === 2 ? (provider?.models.map((m) => m.installed) ?? []) : names[r]!.map(() => true))
+  // What the wheel may land on: this Mac has it, and the current login will
+  // take it. A held model keeps its sector, drawn and named, and refuses.
+  const installedOn = (r: Ring) => (r === 1 ? tiers.map((x) => x.installed && !x.held) : r === 2 ? (provider?.models.map((m) => m.installed && !m.held) ?? []) : names[r]!.map(() => true))
   const okOn = (r: Ring, q = typed): boolean[] => {
     const lit = r === ring ? ringMatches(wordsOf(r), q) : names[r]!.map(() => true)
     return installedOn(r).map((v, k) => v && lit[k]!)
@@ -659,8 +661,8 @@ function Choices({ ring, cand, tiers, off, onPick }: { ring: Ring; cand: readonl
   const prov = tiers[cand[1]!]
   const groups: { ring: Ring; items: { key: string; label: string; disabled: boolean }[] }[] = [
     { ring: 0, items: PERMISSIONS.map((x) => ({ key: x.id, label: MODES.find((m) => m.id === x.id)!.label, disabled: off[0]! })) },
-    { ring: 1, items: tiers.map((x) => ({ key: x.agent, label: x.label, disabled: !x.installed })) },
-    { ring: 2, items: prov?.models.map((m, k) => ({ key: String(k), label: m.label, disabled: !m.installed })) ?? [] },
+    { ring: 1, items: tiers.map((x) => ({ key: x.agent, label: x.label, disabled: !x.installed || !!x.held })) },
+    { ring: 2, items: prov?.models.map((m, k) => ({ key: String(k), label: m.label, disabled: !m.installed || !!m.held })) ?? [] },
     { ring: 3, items: EFFORTS.map((e, k) => ({ key: String(k), label: e.label, disabled: off[3]! })) },
   ]
   return (

@@ -439,3 +439,41 @@ describe('the wheel’s sounds', () => {
     expect(heard).toEqual(['ring', 'cross', 'ring', 'cross', 'toggle', 'ring', 'ruler', 'remove'])
   })
 })
+
+describe('the wheel and the account-scoped catalog', () => {
+  /** DEMO_AGENTS with Codex's login holding something (lib/agents.ts). */
+  const denied = (over: Partial<import('../lib/agents.ts').AgentCatalogView>) =>
+    DEMO_AGENTS.map((a) => (a.id === 'codex' ? { ...a, catalog: { revision: 3, status: 'fresh' as const, source: 'codex_model_list' as const, account_known: true, unavailable_models: [], ...over } } : a))
+
+  test("a model this login denied is drawn but can't be taken, and the wheel steps past it", async () => {
+    const agents = denied({ unavailable_models: ['codex/gpt-5.5'] })
+    const w = await open({ mode: 'accept_edits', effort: 'high', model: 'codex' }, { agents })
+    const models = tiersOf(agents, 'codex').find((x) => x.agent === 'codex')!.models
+    const at = models.findIndex((m) => m.id === 'codex/gpt-5.5')
+    const option = (k: number) => group('model')!.querySelectorAll('button')[k]!
+    // Its option is still there, named as before, so the ring keeps its shape.
+    expect(group('model')!.querySelectorAll('button').length).toBe(models.length)
+    expect(option(at).textContent).toBe(models[at]!.label)
+    expect(option(at).disabled).toBe(true)
+    expect(option(at === 0 ? 1 : at - 1).disabled).toBe(false)
+    // Walking the model ring never rests on it, so Enter can't commit it.
+    await w.press('→')
+    await w.press('→')
+    for (let i = 0; i < models.length; i++) {
+      expect(checked('model')).not.toBe(models[at]!.label)
+      await w.press('↑')
+    }
+    await w.press('Enter')
+    await wait(200)
+    expect(w.sent.map((s) => s.model)).not.toContain('codex/gpt-5.5')
+  })
+
+  test('a signed-out provider is refused on the provider ring', async () => {
+    const agents = denied({ status: 'disconnected' })
+    await open({ mode: 'accept_edits', effort: 'high', model: 'opus' }, { agents })
+    const names = tiersOf(agents, 'opus').map((x) => x.agent)
+    const option = (k: number) => group('provider')!.querySelectorAll('button')[k]!
+    expect(option(names.indexOf('codex')).disabled).toBe(true)
+    expect(option(names.indexOf('claude')).disabled).toBe(false)
+  })
+})

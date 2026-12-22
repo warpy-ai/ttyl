@@ -313,3 +313,78 @@ test('a row that leaves the list while the picker is open hands the highlight on
   // Its neighbour takes it, not the top of the list.
   expect(host.querySelector('.mp-row.active')?.getAttribute('data-id')).toBe('gemini')
 })
+
+// The Captain's picker: its no-pick row is Auto, which can land on any agent,
+// so one provider's hold is none of Auto's business.
+
+/** The Captain's picker: `defaultName` names the no-pick row, `auto` says what it runs now. */
+async function openCaptain(agents: AgentView[], auto: string | null, onPick: (m: string | null) => void = () => {}) {
+  const noop = () => {}
+  await act(async () =>
+    root.render(<ModelPick defaultName="Fast model · Auto" auto={auto} agents={agents} current={null} mate={null} forNew={false} onOpenChange={noop} onPick={onPick} onSettings={noop} returnFocus={noop} />),
+  )
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-haspopup=listbox]')!.click())
+}
+
+test("a signed-out Claude doesn't hold the Captain's Auto, and Auto stays pickable", async () => {
+  const picked: (string | null)[] = []
+  // Auto is on Gemini here, so Claude's login says nothing about it.
+  await openCaptain(WITH_CATALOG({ status: 'disconnected' }), 'gemini', (m) => picked.push(m))
+  const row = host.querySelector<HTMLElement>('[data-id="__ttyl_default__"]')!
+  expect(row.className).not.toContain('held')
+  expect(host.querySelector('.mp-held')).toBeNull()
+  expect(host.querySelector('.mp-chip')!.className).not.toContain('held')
+  // Claude's own models are held all the same.
+  expect(host.querySelector('[data-id="opus"]')!.className).toContain('held')
+  // Auto is already the pick, so clicking it sends nothing; it closes the
+  // panel, which a refused row never does.
+  await act(async () => row.click())
+  expect(picked).toEqual([])
+  expect(host.querySelector('.mp-panel')).toBeNull()
+})
+
+test('Auto is held only when the model it picks now is', async () => {
+  const picked: (string | null)[] = []
+  await openCaptain(WITH_CATALOG({ unavailable_models: ['opus'] }), 'opus', (m) => picked.push(m))
+  expect(host.querySelector('[data-id="__ttyl_default__"]')!.className).toContain('held')
+  expect(host.querySelector('.mp-held')?.textContent).toContain('denied')
+  await act(async () => host.querySelector<HTMLElement>('[data-id="__ttyl_default__"]')!.click())
+  expect(picked).toEqual([])
+  // Refused, so the panel stays open with the reason on it.
+  expect(host.querySelector('.mp-panel')).not.toBeNull()
+})
+
+test('an Auto with no model named yet is never held', async () => {
+  await openCaptain(WITH_CATALOG({ status: 'disconnected' }), null)
+  expect(host.querySelector('[data-id="__ttyl_default__"]')!.className).not.toContain('held')
+  expect(host.querySelector('.mp-held')).toBeNull()
+})
+
+test('a mate picker still reads the no-pick row as its agent, which a hold reaches', async () => {
+  // Not the Captain: `Default` is Claude on the profile's model, so a signed-out Claude holds it.
+  await openOn(WITH_CATALOG({ status: 'disconnected' }), null)
+  expect(host.querySelector('[data-id="__ttyl_default__"]')!.className).toContain('held')
+})
+
+test('clearing a login ttyl can no longer vouch for re-renders what reads the store', async () => {
+  const { catalogSync, setAgents, useAgents, resetAgentsForTests } = await import('../lib/agents.ts')
+  function Probe() {
+    return <span id="probe">{useAgents().map((a) => a.id).join(',')}</span>
+  }
+  resetAgentsForTests()
+  let drop: (up: boolean) => void = () => {}
+  const stop = catalogSync({
+    api: <T,>() => new Promise<T>(() => {}),
+    onEvent: () => () => {},
+    onConnection: (cb) => ((drop = cb), () => {}),
+  })
+  await act(async () => root.render(<Probe />))
+  await act(async () => setAgents(AGENTS))
+  expect(host.querySelector('#probe')!.textContent).toBe('claude,gemini')
+  // The socket drops and the read that follows hangs: the picker must empty
+  // on its own, not wait for a list that may never come.
+  await act(async () => drop(false))
+  expect(host.querySelector('#probe')!.textContent).toBe('')
+  stop()
+  await act(async () => setAgents(AGENTS))
+})

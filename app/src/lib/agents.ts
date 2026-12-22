@@ -68,8 +68,14 @@ const listeners = new Set<() => void>()
  * answer from an older one is thrown away rather than shown to this one.
  */
 let generation = 0
-/** The catalog revision this list was read at; revisions belong to one epoch, so a new epoch starts over. */
+/**
+ * The catalog revision the list in hand was read at; revisions belong to one
+ * epoch, so a new epoch starts over. Only a list that landed moves it, so a
+ * read that fails leaves the revision it was for still worth asking for.
+ */
 let revision = -1
+/** The revision a read is out for, so the same one doesn't fire several reads at once. */
+let asked = -1
 /** Reads in order, so two that overlap can't land older-last. */
 let reads = 0
 let applied = 0
@@ -117,9 +123,15 @@ export function catalogSync(ttyld: {
         newGeneration()
       }
       void loadAgents(ttyld)
-    } else if (ev.type === 'agent_catalog' && (ev.revision ?? 0) > revision) {
-      revision = ev.revision ?? 0
-      void loadAgents(ttyld)
+    } else if (ev.type === 'agent_catalog') {
+      // The revision only moves once a list carrying it lands: a read that
+      // fails leaves this one askable again, and a newer one never waits.
+      const r = ev.revision ?? 0
+      if (r <= revision || r <= asked) return
+      asked = r
+      void loadAgents(ttyld).finally(() => {
+        if (asked === r) asked = -1
+      })
     }
   })
   const offConnection = ttyld.onConnection((up) => {
@@ -133,10 +145,19 @@ export function catalogSync(ttyld: {
   }
 }
 
-/** Forgets which revision the list is at and drops every read still out. */
+/**
+ * A login ttyl can no longer vouch for: drop every read still out, forget the
+ * revision, and clear the rows. The pickers would otherwise keep offering a
+ * previous login's models, and keep taking picks from them, for as long as
+ * the next read takes.
+ */
 function newGeneration() {
   generation++
   revision = -1
+  asked = -1
+  if (!agents.length) return
+  agents = []
+  for (const l of listeners) l()
 }
 
 /** Test seam: the shared store as a fresh window has it. */
@@ -144,6 +165,7 @@ export function resetAgentsForTests() {
   agents = []
   generation++
   revision = -1
+  asked = -1
   applied = reads
   epoch = ''
 }

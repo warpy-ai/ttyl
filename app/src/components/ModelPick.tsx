@@ -42,8 +42,13 @@ export interface Row {
   note?: string
 }
 
-/** Every model to offer, grouped Claude, Codex, ACP, keeping ttyld's order inside each. */
-export function rowsOf(agents: AgentView[], current: string | null): Row[] {
+/**
+ * Every model to offer, grouped Claude, Codex, ACP, keeping ttyld's order
+ * inside each. `auto` is what the no-pick row really runs on when it isn't
+ * Claude's own default: the Captain's Auto, which can land on any agent, so
+ * Claude's hold is none of its business.
+ */
+export function rowsOf(agents: AgentView[], current: string | null, auto?: { model: string | null }): Row[] {
   const on = agentOf(current).id
   const shown = [...offeredAgents(agents), ...agents.filter((a) => a.id === on && !a.installed)]
   const rows = shown.flatMap((a) => {
@@ -58,7 +63,7 @@ export function rowsOf(agents: AgentView[], current: string | null): Row[] {
       speed: m.speed,
       intelligence: m.intelligence,
       keywords: `${a.label} ${a.maker} ${m.id ?? ''}`.toLowerCase(),
-      held: modelHoldIn(agents, m.id),
+      held: m.id === null && auto ? (auto.model === null ? undefined : modelHoldIn(agents, auto.model)) : modelHoldIn(agents, m.id),
       note,
     }))
     // A model set with /model, or one this login stopped listing, still shows, checked.
@@ -123,6 +128,7 @@ export function ModelPick({
   current,
   mate,
   forNew,
+  auto,
   onOpenChange,
   onPick,
   onSettings,
@@ -135,6 +141,12 @@ export function ModelPick({
   defaultName?: string
   /** Explains why some installed agents are unavailable to this picker. */
   notice?: string
+  /**
+   * What the no-pick row runs on when it isn't Claude's own default: the
+   * model the Captain's Auto picks now. Auto can land on any agent, so one
+   * provider's hold neither holds Auto nor takes the owner off it.
+   */
+  auto?: string | null
   /** The chip's own face in place of the dot and the name (the Project home's, H1). */
   chip?: ReactNode
   /** What ttyld lists: every agent, whether this Mac has it, and its models. */
@@ -151,7 +163,9 @@ export function ModelPick({
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const value = current ?? DEFAULT_ROW
-  const rows = useMemo(() => rowsOf(agents, current).map((r) => (defaultName && r.id === DEFAULT_ROW ? { ...r, name: defaultName } : r)), [agents, current, defaultName])
+  // `defaultName` marks the Captain's picker, where the no-pick row is Auto.
+  const autoRow = useMemo(() => (defaultName ? { model: auto ?? null } : undefined), [defaultName, auto])
+  const rows = useMemo(() => rowsOf(agents, current, autoRow).map((r) => (defaultName && r.id === DEFAULT_ROW ? { ...r, name: defaultName } : r)), [agents, current, defaultName, autoRow])
   const q = query.trim().toLowerCase()
   const found = q ? rows.filter((r) => `${r.name} ${r.agent ?? ''} ${r.keywords}`.toLowerCase().includes(q)) : rows
   const [active, setActive] = useState(value)
@@ -173,8 +187,12 @@ export function ModelPick({
     if (at >= 0) was.current = at
     else if (open && shown) setActive(shown.id)
   }, [at, open, shown])
-  /** Why the current pick can't be sent: the agent turned it down, or its provider is signed out. */
-  const held = modelHoldIn(agents, current)
+  /**
+   * Why the current pick can't be sent: the agent turned it down, or its
+   * provider is signed out. On Auto that is the model Auto picks now, not
+   * Claude's, and an Auto with nowhere named in particular is never held.
+   */
+  const held = current === null && autoRow ? (autoRow.model === null ? undefined : modelHoldIn(agents, autoRow.model)) : modelHoldIn(agents, current)
 
   /** Closing hands the keyboard back to the bar, unless a click outside put it somewhere else. */
   const toggle = (next: boolean, refocus = true) => {
