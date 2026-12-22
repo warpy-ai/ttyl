@@ -82,7 +82,14 @@ let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let d = Driver()
 d.web.load(URLRequest(url: URL(string: "http://localhost:\(port)/\(query)")!))
-while !d.loaded { d.wait(0.05) }
+// Give up rather than spin forever: nothing listening on the port, or a server
+// that never answers, otherwise hangs here with no output at all.
+let deadline = Date().addingTimeInterval(60)
+while !d.loaded && Date() < deadline { d.wait(0.05) }
+if !d.loaded {
+  FileHandle.standardError.write("nothing loaded from http://localhost:\(port)/\(query) in 60 s — is the demo server up?\n".data(using: .utf8)!)
+  exit(2)
+}
 d.wait(3.0)
 
 func say(_ text: String) -> String {

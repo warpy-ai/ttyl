@@ -9,6 +9,27 @@
 - `site/`: Public docs and landing site
 - `profiles/`: Shipped runtime mate personas and settings
 
+## Verifying a UI change in the real app
+
+Before any driver, run one probe that dumps each candidate element's text and
+on-screen position: `node scripts/verify/probe.mjs '<selector>'`. A drag at a
+negative `y` selects nothing without erroring, and each retry costs a browser
+launch.
+
+- One harness script per task, with the probe built in, not a chain of
+  supersets. The checked-in drivers are in `scripts/verify/`; import `drive.mjs`
+  rather than writing a new one in `/tmp`.
+- Name the engine that carries the claim before writing anything. On macOS that
+  is WKWebView (`scripts/verify/wk.swift`), the engine Tauri ships and the only
+  path through the Edit menu's `copy:` and the real `NSPasteboard`; Chromium
+  (`select.mjs`) is the cross-check. Elsewhere a computed-style or DOM read is
+  evidence enough for a PR body.
+- Settle scope questions by reading the code. Measuring is for claims that ship.
+- Chase a second hypothesis only after the first fails.
+- `scripts/verify/fixtures.md` says which `?` flags produce which surfaces, and
+  `scripts/verify/before-after.sh` runs a check against a baseline and your tree
+  in one command, off a throwaway worktree.
+
 ## Checks
 
 - `cargo test --workspace && cargo fmt --all --check`
