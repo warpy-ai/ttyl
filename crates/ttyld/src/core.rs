@@ -184,7 +184,7 @@ struct Live {
     turns: Vec<ttyl_api::api::TurnView>,
     /// A turn ended since its artifacts folder was last published
     /// (core/artifacts.rs).
-    turn_ended: bool,
+    turn_ended: Option<artifacts::EndedTurn>,
     /// Bytes of the draft clients last got whole (core/activity.rs).
     draft_whole: usize,
     /// Inbox state (core/attention.rs).
@@ -247,7 +247,7 @@ impl Live {
             background: Vec::new(),
             background_shown: Vec::new(),
             turns: Vec::new(),
-            turn_ended: false,
+            turn_ended: None,
             draft_whole: 0,
             inbox: attention::Inbox::default(),
             asleep: None,
@@ -1900,7 +1900,7 @@ impl Core {
         // and what was to follow runs first.
         open_live(&self.lock(), id)?;
         self.end_wrap_up(id, now_ms(), true);
-        let (mut spec, settled) = {
+        let (mut spec, settled, ended_turn) = {
             let mut inner = self.lock();
             let l = open_live(&inner, id)?;
             captain_coding::interrupt_mate(&inner.db, id, now_ms())?;
@@ -1916,6 +1916,7 @@ impl Core {
             // The worker's own word for its turn would come on the channel
             // dropped here.
             self.end_turn(l, id, now);
+            let ended_turn = l.turn_ended.take();
             let channel = l.channel.take();
             let budget_paused = l.budget_paused.take();
             let budget_resumed_day = l.budget_resumed_day;
@@ -1925,7 +1926,7 @@ impl Core {
             l.starting = true;
             drop(channel);
             Self::audit(&inner, "mate_restart", Some(id), "");
-            (spec, settled)
+            (spec, settled, ended_turn)
         };
         if let Some(s) = settled {
             self.engine.stop(&s);
@@ -1935,7 +1936,7 @@ impl Core {
         // mate's own session to one of those lanes.
         self.park_lanes(id);
         self.engine.stop(id);
-        self.publish_folders(id);
+        self.publish_folders(id, ended_turn.as_ref());
         let context = {
             let mut inner = self.lock();
             between(&mut inner, &mut spec).and_then(|c| {
@@ -3493,10 +3494,10 @@ impl Core {
                     speak,
                 } => {
                     flush_router |= captain_coding::is_coder(&inner.db, mate_id);
-                    (
-                        req,
-                        self.on_reply(&mut inner, mate_id, text, msg_id, options, speak),
-                    )
+                    let result = self
+                        .on_reply(&mut inner, mate_id, text, msg_id, options, speak)
+                        .map(|posted| flush_router |= posted);
+                    (req, result)
                 }
                 ChannelFrame::Notify { req, title, body } => {
                     (req, self.on_notify(&mut inner, mate_id, title, body, now))
@@ -3515,6 +3516,16 @@ impl Core {
                     l.reported_emoji = emoji.as_deref().and_then(sanitize_emoji);
                     let said = format!("{state:?}: {}", l.reported_note.as_deref().unwrap_or(""));
                     crew_events::record_for(&inner.db, mate_id, "status", None, &said);
+                    match router_chat::post_progress(
+                        &inner.db,
+                        mate_id,
+                        &inner.live[mate_id],
+                        said.trim_end(),
+                        now,
+                    ) {
+                        Ok(posted) => flush_router |= posted,
+                        Err(e) => tracing::warn!("couldn't record Capitain progress: {e}"),
+                    }
                     (req, Ok(()))
                 }
                 ChannelFrame::Pass {
@@ -4034,7 +4045,7 @@ impl Core {
         msg_id: Option<String>,
         options: Vec<String>,
         speak: Option<String>,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         if text.trim().is_empty() {
             return Err("reply text is empty".into());
         }
@@ -4046,11 +4057,97 @@ impl Core {
             if !captain_coding::reply_is_current(&inner.db, mate_id, turn)
                 .map_err(|e| e.to_string())?
             {
-                return Ok(());
+                return Ok(false);
             }
         }
-        let answered =
-            mark_answered(inner, mate_id, msg_id.as_deref(), now).map_err(|e| e.to_string())?;
+        let live = &inner.live[mate_id];
+        let active = live.turns.last().filter(|t| t.ended_at.is_none());
+        let turn = router_chat::mate_turn(
+            &inner.db,
+            mate_id,
+            msg_id
+                .as_deref()
+                .or_else(|| active.map(|t| t.turn.as_str())),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+        let label = live.label();
+        let closing = live.closing;
+        let options: Vec<String> = options
+            .into_iter()
+            .map(|o| truncate(o.trim(), 40))
+            .filter(|o| !o.is_empty())
+            .take(3)
+            .collect();
+        let speak = speak
+            .map(|s| truncate(s.trim(), MAX_SPEAK_CHARS))
+            .filter(|s| !s.is_empty());
+
+        // A crash cannot acknowledge the input or save the box reply without
+        // also saving its Capitain history entry.
+        inner
+            .db
+            .execute_batch("SAVEPOINT mate_reply")
+            .map_err(|e| e.to_string())?;
+        let saved = (|| -> rusqlite::Result<_> {
+            let answered = mark_answered(inner, mate_id, msg_id.as_deref(), now)?;
+            let mut msg = insert_message(
+                inner,
+                mate_id,
+                Role::Mate,
+                EventKind::Chat,
+                &text,
+                None,
+                None,
+                answered.as_deref(),
+            )?;
+            // The answer to a wrap-up shows in the box, but needs no reading.
+            msg.wrap_up = Self::answers_wrap_up(inner, mate_id);
+            if msg.wrap_up {
+                inner.db.execute(
+                    "UPDATE messages SET kind = 'wrap_up', read = 1 WHERE id = ?1",
+                    [&msg.id],
+                )?;
+            }
+            if !options.is_empty() || speak.is_some() {
+                let choices =
+                    (!options.is_empty()).then(|| serde_json::to_string(&options).unwrap());
+                inner.db.execute(
+                    "UPDATE messages SET options = ?2, speak = ?3 WHERE id = ?1",
+                    params![msg.id, choices, speak],
+                )?;
+            }
+            let asked = !options.is_empty()
+                && !closing
+                && router_chat::post_ask(&inner.db, &msg, &label, &options);
+            let mut posted = false;
+            if let Some(turn) = turn.filter(|_| !asked && !closing && !msg.wrap_up) {
+                router_chat::post_mate_message(&inner.db, &turn, &msg, &label, &[])?;
+                posted = true;
+            }
+            if let Some(turn) = answered.as_deref() {
+                captain_coding::finish(&inner.db, mate_id, turn, "done", &text, now)?;
+            }
+            inner.db.execute_batch("RELEASE mate_reply")?;
+            Ok((
+                MessageView {
+                    options,
+                    speak,
+                    ..msg
+                },
+                answered,
+                posted,
+            ))
+        })();
+        let (msg, answered, posted) = match saved {
+            Ok(saved) => saved,
+            Err(e) => {
+                let _ = inner
+                    .db
+                    .execute_batch("ROLLBACK TO mate_reply; RELEASE mate_reply");
+                return Err(e.to_string());
+            }
+        };
         self.turn_replied(inner, mate_id, answered.as_deref(), now);
         let l = inner.live.get_mut(mate_id).unwrap();
         if matches!(l.reported, Some((ChannelState::Working, _))) {
@@ -4058,80 +4155,13 @@ impl Core {
             l.reported_note = None;
             l.reported_emoji = None;
         }
-        let closing = l.closing;
-        let mut msg = insert_message(
-            inner,
-            mate_id,
-            Role::Mate,
-            EventKind::Chat,
-            &text,
-            None,
-            None,
-            answered.as_deref(),
-        )
-        .map_err(|e| e.to_string())?;
-        // The answer to a wrap-up shows in the box, but needs no reading.
-        if Self::answers_wrap_up(inner, mate_id) {
-            inner
-                .db
-                .execute(
-                    "UPDATE messages SET kind = 'wrap_up', read = 1 WHERE id = ?1",
-                    [&msg.id],
-                )
-                .map_err(|e| e.to_string())?;
-            msg.wrap_up = true;
-        }
         Self::link_prs(inner, mate_id, &prs::pr_urls(&text));
-        let options: Vec<String> = options
-            .into_iter()
-            .map(|o| truncate(o.trim(), 40))
-            .filter(|o| !o.is_empty())
-            .take(3)
-            .collect();
-        if !options.is_empty() {
-            inner
-                .db
-                .execute(
-                    "UPDATE messages SET options = ?2 WHERE id = ?1",
-                    params![msg.id, serde_json::to_string(&options).unwrap()],
-                )
-                .map_err(|e| e.to_string())?;
-        }
-        let speak = speak
-            .map(|s| truncate(s.trim(), MAX_SPEAK_CHARS))
-            .filter(|s| !s.is_empty());
-        if let Some(sp) = &speak {
-            inner
-                .db
-                .execute(
-                    "UPDATE messages SET speak = ?2 WHERE id = ?1",
-                    params![msg.id, sp],
-                )
-                .map_err(|e| e.to_string())?;
-        }
-        if !options.is_empty() && !closing {
-            let label = inner
-                .live
-                .get(mate_id)
-                .map(|l| l.label())
-                .unwrap_or_default();
-            router_chat::post_ask(&inner.db, mate_id, &label, &text, &options);
-        }
-        let msg = MessageView {
-            options,
-            speak,
-            ..msg
-        };
-        if let Some(turn) = answered.as_deref() {
-            captain_coding::finish(&inner.db, mate_id, turn, "done", &text, now)
-                .map_err(|e| e.to_string())?;
-        }
-        let text_out = msg.text.clone();
         if !closing {
+            let text_out = msg.text.clone();
             self.emit(StreamEvent::Message { message: msg });
             self.report_to_parent(inner, mate_id, &text_out);
         }
-        Ok(())
+        Ok(posted)
     }
 
     /// A web search the mate ran, shown in its box as one message that

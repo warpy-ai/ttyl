@@ -364,8 +364,11 @@ impl Core {
             },
             queued_at,
         });
-        l.turn_ended |= done;
         if done {
+            l.turn_ended = Some(super::artifacts::EndedTurn {
+                id: turn.clone(),
+                delivered_at: a.marks.delivered_at,
+            });
             self.snapshot_turn_end(l, mate_id, &turn);
         }
         if first_output {
@@ -510,7 +513,10 @@ impl Core {
             marks: TurnMarks::default(),
             queued_at: None,
         });
-        l.turn_ended = true;
+        l.turn_ended = Some(super::artifacts::EndedTurn {
+            id: turn.clone(),
+            delivered_at: a.marks.delivered_at,
+        });
         self.snapshot_turn_end(l, mate_id, &turn);
     }
 
