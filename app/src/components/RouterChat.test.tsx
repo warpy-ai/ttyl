@@ -923,3 +923,26 @@ test('Code directs one turn to its workspace and late results stay in that works
     await done()
   }
 })
+
+test('an owner line ttyld holds on its model keeps its place and says it sends itself', async () => {
+  const held = {
+    id: 'o1',
+    role: 'owner',
+    text: 'Ship the release notes',
+    tasks: [],
+    created_at: 1,
+    state: 'model_held',
+    answer: 'The current Codex connection denied gpt-5.5. Choose another model or the provider default to send this request.',
+    attachments: [{ path: '/tmp/notes.md', name: 'notes.md' }],
+  }
+  const { bridge } = serve([held])
+  const { el, done } = await mount(bridge)
+  const line = el.querySelector('.router-line.owner')!
+  expect(line.querySelector('.router-text')!.textContent).toBe('Ship the release notes')
+  // The reason is ttyld's own; the chat adds what happens next.
+  expect(line.querySelector('.router-held')!.textContent).toContain('denied gpt-5.5')
+  expect(line.querySelector('.router-held')!.textContent).toContain('sends itself')
+  // Its file is still attached to the same line: nothing to send again.
+  expect(line.textContent).toContain('notes.md')
+  await done()
+})

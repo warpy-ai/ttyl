@@ -41,6 +41,13 @@ export interface MateView {
   workspace?: number
   /** `opus`, `sonnet`, `haiku` or a model id; null uses the profile's. */
   model?: string | null
+  /**
+   * Its queued messages are waiting on this model or this login: the agent
+   * turned the model down, or the provider is signed out. The turn in flight
+   * finishes; the next one goes once a model it can use is picked or the
+   * provider comes back. Older ttyld builds leave it out.
+   */
+  model_access_held?: boolean
   /** `low` to `max`; null or absent uses the model's default. */
   effort?: string | null
   /** What it may do without asking. Older ttyld builds leave it out (ask). */
@@ -798,6 +805,8 @@ export interface FactoryView {
 
 export type StreamEvent =
   | { type: 'snapshot'; mates: MateView[]; approvals: ApprovalView[] }
+  /** The daemon read the agents' models again: reload the one shared list (lib/agents.ts). The revision belongs to this epoch. */
+  | { type: 'agent_catalog'; revision: number }
   | { type: 'mate'; mate: MateView }
   | { type: 'mate_closed'; id: string }
   | { type: 'message'; message: MessageView }

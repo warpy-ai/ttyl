@@ -270,3 +270,33 @@ test('crew mode: a range end never crosses the other, and the nearer end moves',
   expect(nearerEnd(1, 4, 3)).toBe('hi')
   expect(rangesOf({ ...OPEN_BOUNDS, max_mode: 'accept_edits', effort_min: 'low', effort_max: 'xhigh' })).toEqual({ modeHi: 2, effLo: 1, effHi: 4 })
 })
+
+// The catalog reaches the wheel too (lib/agents.ts): a model this login
+// turned down keeps its sector but the wheel can't land on it, so the wheel
+// can never commit a model the next send would only be held on.
+const DENIED = (over: Partial<import('./agents.ts').AgentCatalogView>, agent = 'codex'): AgentView[] =>
+  DEMO_AGENTS.map((a) => (a.id === agent ? { ...a, catalog: { revision: 3, status: 'fresh', source: 'codex_model_list', account_known: true, unavailable_models: [], ...over } } : a))
+
+test('a denied model keeps its sector on the wheel and is marked held', () => {
+  const codex = tiersOf(DENIED({ unavailable_models: ['codex/gpt-5.5'] }), 'opus').find((p) => p.agent === 'codex')!
+  const gpt = codex.models.find((m) => m.id === 'codex/gpt-5.5')!
+  // The sector stays, so the ring keeps its shape and its names.
+  expect(gpt.installed).toBe(true)
+  expect(gpt.held).toContain('denied')
+  // Its neighbours are untouched, and so is the provider.
+  expect(codex.models.filter((m) => m.held).length).toBe(1)
+  expect(codex.held).toBeUndefined()
+})
+
+test('a signed-out provider holds its whole sector', () => {
+  const tiers = tiersOf(DENIED({ status: 'disconnected' }), 'opus')
+  const codex = tiers.find((p) => p.agent === 'codex')!
+  expect(codex.held).toContain('Reconnect')
+  expect(codex.models.every((m) => m.held)).toBe(true)
+  // Claude says nothing about Codex's login.
+  expect(tiers.find((p) => p.agent === 'claude')!.held).toBeUndefined()
+})
+
+test('a build with no catalog holds nothing on the wheel', () => {
+  expect(tiersOf(DEMO_AGENTS, 'opus').flatMap((p) => p.models).some((m) => m.held)).toBe(false)
+})

@@ -626,6 +626,12 @@ function Words({ line, bridge, worked, mates, replyArtifacts, onOpen }: {
           {owner ? <CaptainText bridge={bridge} text={line.text} /> : <CaptainReply bridge={bridge} text={line.text} mates={mates} artifacts={replyArtifacts} onOpen={onOpen} />}
         </p>
       )}
+      {owner && line.state === 'model_held' && (
+        <p className="router-held" role="alert">
+          {line.answer || t("This model isn't available on the current login.")}{' '}
+          {t('This message waits here with its files and sends itself once you pick a model the Captain can use, or the provider is back.')}
+        </p>
+      )}
       {owner && files.length > 0 && <Attached bridge={bridge} files={files} />}
       <CaptainArtifacts bridge={bridge} artifacts={artifacts} />
       {worked !== undefined && <AiStatus state="done" elapsed={worked} className="mate-status" />}

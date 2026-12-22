@@ -439,3 +439,73 @@ describe('the wheel’s sounds', () => {
     expect(heard).toEqual(['ring', 'cross', 'ring', 'cross', 'toggle', 'ring', 'ruler', 'remove'])
   })
 })
+
+describe('the wheel and the account-scoped catalog', () => {
+  /** DEMO_AGENTS with Codex's login holding something (lib/agents.ts). */
+  const denied = (over: Partial<import('../lib/agents.ts').AgentCatalogView>) =>
+    DEMO_AGENTS.map((a) => (a.id === 'codex' ? { ...a, catalog: { revision: 3, status: 'fresh' as const, source: 'codex_model_list' as const, account_known: true, unavailable_models: [], ...over } } : a))
+
+  test("a model this login denied is drawn but can't be taken, and the wheel steps past it", async () => {
+    const agents = denied({ unavailable_models: ['codex/gpt-5.5'] })
+    const w = await open({ mode: 'accept_edits', effort: 'high', model: 'codex' }, { agents })
+    const models = tiersOf(agents, 'codex').find((x) => x.agent === 'codex')!.models
+    const at = models.findIndex((m) => m.id === 'codex/gpt-5.5')
+    const option = (k: number) => group('model')!.querySelectorAll('button')[k]!
+    // Its option is still there, named as before, so the ring keeps its shape.
+    expect(group('model')!.querySelectorAll('button').length).toBe(models.length)
+    expect(option(at).textContent).toBe(models[at]!.label)
+    expect(option(at).disabled).toBe(true)
+    expect(option(at === 0 ? 1 : at - 1).disabled).toBe(false)
+    // ↑ walks the rings to the model ring, → steps its options: the
+    // candidate never rests on the held one, whole way round.
+    await w.press('↑')
+    await w.press('↑')
+    expect(active()?.getAttribute('data-ring')).toBe('2')
+    for (let i = 0; i < models.length; i++) {
+      expect(checked('model')).not.toBe(models[at]!.label)
+      await w.press('→')
+    }
+    await w.press('Enter')
+    await wait(200)
+    expect(w.sent.map((s) => s.model)).not.toContain('codex/gpt-5.5')
+  })
+
+  test('a denial that lands while the wheel is open stops the candidate under it', async () => {
+    const current: Settings = { mode: 'ask', effort: null, model: 'codex' }
+    const w = await open(current)
+    const target = () => [...group('model')!.querySelectorAll('button')].find((b) => b.textContent === 'GPT-5.5')!
+    await act(async () => target().click())
+    expect(checked('model')).toBe('GPT-5.5')
+    // ttyld's catalog turns it down with the wheel open and the candidate on it.
+    const agents = denied({ unavailable_models: ['codex/gpt-5.5'] })
+    const render = (over: Partial<WheelProps> = {}) =>
+      act(async () => root!.render(<SteerWheel at={KNOB} name="eng" agents={agents} current={current} drag={null} onCommit={(s) => void w.sent.push(s)} onClose={() => {}} {...over} />))
+    await render()
+    expect(target().disabled).toBe(true)
+    await w.press('Enter')
+    await wait(200)
+    // Nothing else changed, so nothing is sent at all.
+    expect(w.sent).toEqual([])
+  })
+
+  test('a held model never blocks the mode or the effort beside it', async () => {
+    const agents = denied({ unavailable_models: ['codex/gpt-5.5'] })
+    // The mate already runs the held model: changing its permission still takes.
+    const w = await open({ mode: 'ask', effort: null, model: 'codex/gpt-5.5' }, { agents })
+    await w.press('→')
+    await w.press('Enter')
+    await wait(200)
+    expect(w.sent.length).toBe(1)
+    expect(w.sent[0]!.model).toBe('codex/gpt-5.5')
+    expect(w.sent[0]!.mode).not.toBe('ask')
+  })
+
+  test('a signed-out provider is refused on the provider ring', async () => {
+    const agents = denied({ status: 'disconnected' })
+    await open({ mode: 'accept_edits', effort: 'high', model: 'opus' }, { agents })
+    const names = tiersOf(agents, 'opus').map((x) => x.agent)
+    const option = (k: number) => group('provider')!.querySelectorAll('button')[k]!
+    expect(option(names.indexOf('codex')).disabled).toBe(true)
+    expect(option(names.indexOf('claude')).disabled).toBe(false)
+  })
+})
