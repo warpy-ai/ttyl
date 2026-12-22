@@ -229,6 +229,17 @@ export const KEYS = [
   { id: 'project-close', scope: 'sheet:project', keys: ['Esc'], label: 'Close the project view' },
 ] as const satisfies readonly KeyDef[]
 
+// Typechecked against the source tuple on every app build and CI typecheck.
+type DuplicateKeyId<Entries extends readonly KeyDef[], Seen extends string = never> =
+  number extends Entries['length'] ? 'KEYS must remain a tuple'
+    : Entries extends readonly [infer First extends KeyDef, ...infer Rest extends readonly KeyDef[]]
+      ? string extends First['id'] ? 'KEYS must use literal IDs'
+        : [Extract<First['id'], Seen>] extends [never] ? DuplicateKeyId<Rest, Seen | First['id']>
+          : Extract<First['id'], Seen>
+      : never
+type AssertNoDuplicateKeyIds<Duplicate extends never> = Duplicate
+type KeyIdsAreUnique = AssertNoDuplicateKeyIds<DuplicateKeyId<typeof KEYS>>
+
 export type KeyId = (typeof KEYS)[number]['id']
 
 const BY_ID = new Map<string, KeyDef>(KEYS.map((k) => [k.id, k]))

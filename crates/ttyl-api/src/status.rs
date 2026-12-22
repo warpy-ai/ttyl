@@ -20,7 +20,7 @@ pub enum Status {
 impl Status {
     /// Urgency used by the menu bar icon: `ask` beats `error`, which beats
     /// everything else.
-    pub fn urgency(self) -> u8 {
+    pub const fn urgency(self) -> u8 {
         match self {
             Status::Ask => 4,
             Status::Error => 3,
@@ -42,6 +42,15 @@ impl Status {
     }
 }
 
+// Ask comes first and Error comes second for the complete Status domain.
+const _: () = {
+    assert!(Status::Ask.urgency() > Status::Error.urgency());
+    assert!(Status::Error.urgency() > Status::Stalled.urgency());
+    assert!(Status::Error.urgency() > Status::Running.urgency());
+    assert!(Status::Error.urgency() > Status::Waiting.urgency());
+    assert!(Status::Error.urgency() > Status::Unreachable.urgency());
+};
+
 /// The state a mate reports through the `set_status` channel tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -62,19 +71,5 @@ mod tests {
             serde_json::from_str::<ChannelState>("\"blocked\"").unwrap(),
             ChannelState::Blocked
         );
-    }
-
-    #[test]
-    fn ask_is_most_urgent() {
-        let mut all = [
-            Status::Waiting,
-            Status::Error,
-            Status::Running,
-            Status::Ask,
-            Status::Stalled,
-        ];
-        all.sort_by_key(|s| std::cmp::Reverse(s.urgency()));
-        assert_eq!(all[0], Status::Ask);
-        assert_eq!(all[1], Status::Error);
     }
 }

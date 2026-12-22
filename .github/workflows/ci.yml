@@ -148,6 +148,11 @@ jobs:
     if: needs.changes.outputs.core == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      # Keep file and line numbers in backtraces without emitting full PDB
+      # debug information for this lint and test job.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -317,15 +322,16 @@ jobs:
         working-directory: app/src-tauri
         run: cargo test
 
-  ios:
-    name: iPhone app
+  ios-simulator:
+    name: iPhone simulator and tests
     needs: changes
     if: needs.changes.outputs.ios == 'true'
     runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Xcode
+      - &ios-xcode
+        name: Xcode
         run: |
           sudo xcode-select -s /Applications/Xcode_16.4.app || sudo xcode-select -s /Applications/Xcode_16.app || true
           xcodebuild -version
@@ -335,7 +341,8 @@ jobs:
       - name: Test the core
         working-directory: ios/TtylKit
         run: swift test
-      - name: Generate the project
+      - &ios-project
+        name: Generate the project
         working-directory: ios
         run: |
           brew install xcodegen
@@ -347,6 +354,25 @@ jobs:
           xcodebuild -project ttyl.xcodeproj -scheme ttyl -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -n 300
+      - name: Package for the Simulator
+        working-directory: ios/build/Build/Products/Debug-iphonesimulator
+        run: ditto -c -k --sequesterRsrc --keepParent ttyl.app "$GITHUB_WORKSPACE/ttyl-simulator.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ttyl-simulator
+          path: ttyl-simulator.zip
+          retention-days: 14
+
+  ios-device:
+    name: iPhone device build
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *ios-xcode
+      - *ios-project
       # Catches what only the device build sees (the icon, the privacy
       # manifest, Release settings) before the TestFlight workflow runs.
       - name: Build for a device, unsigned
@@ -356,11 +382,15 @@ jobs:
           xcodebuild -project ttyl.xcodeproj -scheme ttyl -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build-device CODE_SIGNING_ALLOWED=NO build | tail -n 100
-      - name: Package for the Simulator
-        working-directory: ios/build/Build/Products/Debug-iphonesimulator
-        run: ditto -c -k --sequesterRsrc --keepParent ttyl.app $GITHUB_WORKSPACE/ttyl-simulator.zip
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ttyl-simulator
-          path: ttyl-simulator.zip
-          retention-days: 14
+
+  ios:
+    # Keep one check for the complete iPhone workload.
+    name: iPhone app
+    needs: [changes, ios-simulator, ios-device]
+    if: always() && needs.changes.outputs.ios == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require both iPhone jobs
+        if: needs.ios-simulator.result != 'success' || needs.ios-device.result != 'success'
+        run: exit 1
