@@ -6,28 +6,46 @@ use super::*;
 use ttyl_api::api::{RouterArtifactIn, RouterChat, RouterChatSay, TurnChanges};
 
 struct Coder {
+    workspace: u32,
     mate: String,
     session: String,
     repos: Vec<PathBuf>,
 }
 
-fn coder(db: &Connection, workspace: u32) -> Result<Option<Coder>> {
-    let row: Option<(String, String, String)> = db
-        .query_row(
-            "SELECT mate_id, session, repos FROM captain_coders WHERE workspace = ?1",
-            [workspace],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .optional()?;
-    row.map(|(mate, session, repos)| {
-        let repos = serde_json::from_str(&repos).map_err(|e| CoreError::Internal(e.into()))?;
-        Ok(Coder {
-            mate,
-            session,
-            repos,
-        })
+fn read_coder(row: &rusqlite::Row<'_>) -> rusqlite::Result<Coder> {
+    let repos: String = row.get(3)?;
+    let repos = serde_json::from_str(&repos).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(3, rusqlite::types::Type::Text, Box::new(e))
+    })?;
+    Ok(Coder {
+        workspace: row.get(0)?,
+        mate: row.get(1)?,
+        session: row.get(2)?,
+        repos,
     })
-    .transpose()
+}
+
+fn coder(db: &Connection, mate: &str) -> rusqlite::Result<Option<Coder>> {
+    db.query_row(
+        "SELECT workspace, mate_id, session, repos FROM captain_coders WHERE mate_id = ?1",
+        [mate],
+        read_coder,
+    )
+    .optional()
+}
+
+fn active_coder(db: &Connection, workspace: u32) -> rusqlite::Result<Option<Coder>> {
+    db.query_row(
+        "SELECT c.workspace, c.mate_id, c.session, c.repos FROM captain_coders c
+         JOIN mates m ON m.id = c.mate_id WHERE c.workspace = ?1 AND m.closed_at IS NULL",
+        [workspace],
+        read_coder,
+    )
+    .optional()
+}
+
+pub(super) fn repos_of(db: &Connection, mate: &str) -> rusqlite::Result<Option<Vec<PathBuf>>> {
+    Ok(coder(db, mate)?.map(|c| c.repos))
 }
 
 pub(super) fn bind(db: &Connection, rec: &Record, session: &str, repos: &[PathBuf]) -> Result<()> {
@@ -57,16 +75,14 @@ pub(super) fn layout(
     session: Option<&str>,
     dir: &Path,
 ) -> Result<Option<workspaces::Layout>> {
-    if !is_coder(db, id) {
+    let Some(bound) = coder(db, id)? else {
         return Ok(None);
+    };
+    if bound.workspace != workspace || Some(bound.session.as_str()) != session {
+        return Err(CoreError::Conflict(
+            "the Captain coding session belongs to its original workspace".into(),
+        ));
     }
-    let bound = coder(db, workspace)?
-        .filter(|c| c.mate == id && Some(c.session.as_str()) == session)
-        .ok_or_else(|| {
-            CoreError::Conflict(
-                "the Captain coding session belongs to its original workspace".into(),
-            )
-        })?;
     let settings = workspaces::Settings {
         worktrees: true,
         ..Default::default()
@@ -247,7 +263,7 @@ impl Core {
             .or_default()
             .clone();
         let _start = submission.lock().unwrap();
-        let (bound, settings) = {
+        let settings = {
             let inner = self.lock();
             check_workspace(&inner, workspace)?;
             check_model_in_bounds(&inner.db, workspace, model)?;
@@ -261,27 +277,44 @@ impl Core {
                     attached.push(file);
                 }
             }
-            (
-                coder(&inner.db, workspace)?,
-                workspaces::load(&inner.db, workspace),
-            )
+            workspaces::load(&inner.db, workspace)
         };
         let repos = settings.all_repos();
-        let mate = match bound {
-            Some(bound) => {
-                if bound.repos != repos {
-                    return Err(CoreError::Conflict(
-                        "the repositories in this Captain coding session have changed".into(),
-                    ));
-                }
-                bound.mate
+        let (bound, retired) = {
+            let mut inner = self.lock();
+            check_workspace(&inner, workspace)?;
+            if workspaces::load(&inner.db, workspace).launch_part() != settings.launch_part() {
+                return Err(CoreError::Conflict(
+                    "the workspace changed while preparing the coding turn".into(),
+                ));
             }
-            None => {
-                if repos.is_empty() {
-                    return Err(CoreError::Conflict(
-                        "add a Git repository to the workspace before coding".into(),
-                    ));
+            if repos.is_empty() {
+                return Err(CoreError::Conflict(
+                    "add a Git repository to the workspace before coding".into(),
+                ));
+            }
+            match active_coder(&inner.db, workspace)? {
+                Some(old) if old.repos != repos => {
+                    let worker = open_live(&inner, &old.mate)?;
+                    if !active_turns(&inner.db, Some(&old.mate))?.is_empty()
+                        || sessions::mid_turn(&inner, worker)
+                    {
+                        return Err(CoreError::Conflict(
+                            "finish or stop the Captain’s current coding turn before using the updated repositories".into(),
+                        ));
+                    }
+                    self.begin_archive(&mut inner, &old.mate)?;
+                    (None, Some(old.mate))
                 }
+                bound => (bound, None),
+            }
+        };
+        if let Some(retired) = retired {
+            self.finish_archive(&retired)?;
+        }
+        let mate = match bound {
+            Some(bound) => bound.mate,
+            None => {
                 self.create_with(
                     CreateMate {
                         workspace: Some(workspace),
@@ -302,8 +335,9 @@ impl Core {
         check_workspace(&inner, workspace)?;
         let l = open_live(&inner, &mate)?;
         if wrap_up::current_session(&inner.db, &mate)?.as_deref()
-            != coder(&inner.db, workspace)?
+            != active_coder(&inner.db, workspace)?
                 .as_ref()
+                .filter(|c| c.mate == mate)
                 .map(|c| c.session.as_str())
             || l.rec.workspace != workspace
         {
@@ -426,9 +460,17 @@ impl Core {
 
     pub fn captain_changes(&self, workspace: u32, turn: &str) -> Result<TurnChanges> {
         let mate = self.captain_turn_mate(&self.lock(), workspace, turn)?;
-        self.saved_captain_changes(&mate, turn)
-            .map(Ok)
-            .unwrap_or_else(|| self.turn_changes(&mate, turn))
+        if let Some(changes) = self.saved_captain_changes(&mate, turn) {
+            return Ok(changes);
+        }
+        match self.turn_changes(&mate, turn) {
+            Err(CoreError::NotFound(_)) => Ok(TurnChanges {
+                turn: turn.into(),
+                unknown: true,
+                ..Default::default()
+            }),
+            result => result,
+        }
     }
 
     fn captain_turn_mate(&self, inner: &Inner, workspace: u32, turn: &str) -> Result<String> {

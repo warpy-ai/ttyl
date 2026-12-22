@@ -23,6 +23,16 @@ fn git(dir: &Path, args: &[&str]) {
     );
 }
 
+fn init_repo(root: &Path, name: &str) -> PathBuf {
+    let repo = root.join(name);
+    std::fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q"]);
+    std::fs::write(repo.join("same.txt"), "base\n").unwrap();
+    git(&repo, &["add", "same.txt"]);
+    git(&repo, &["commit", "-qm", "base"]);
+    repo
+}
+
 fn pick(core: &Core, agent: &str, model: &str) {
     core.set_router(PatchRouter {
         pick: Some(Some(RouterPick {
@@ -91,12 +101,7 @@ fn reply(core: &Arc<Core>, mate: &str, conn: u64, turn: &str, text: &str) {
 #[tokio::test]
 async fn captain_coding_isolates_shared_repo_turns_and_reloads_after_restart() {
     let temp = tempfile::tempdir().unwrap();
-    let repo = temp.path().join("repo");
-    std::fs::create_dir(&repo).unwrap();
-    git(&repo, &["init", "-q"]);
-    std::fs::write(repo.join("same.txt"), "base\n").unwrap();
-    git(&repo, &["add", "same.txt"]);
-    git(&repo, &["commit", "-qm", "base"]);
+    let repo = init_repo(temp.path(), "repo");
     let config = || Config {
         data_dir: temp.path().join("data"),
         profiles_dir: temp.path().join("profiles"),
@@ -329,4 +334,102 @@ async fn captain_coding_rejects_crew_off_and_unsupported_backends_before_launch(
     );
     assert!(f.core.list().is_empty());
     assert!(f.core.router_chat(1).unwrap().messages.is_empty());
+}
+
+#[tokio::test]
+async fn captain_coding_replaces_the_worker_after_repository_changes_once_idle() {
+    let f = fixture();
+    let first = init_repo(f._dir.path(), "first");
+    let second = init_repo(f._dir.path(), "second");
+    let dirs = |repos: &[&Path]| PutWorkspace {
+        dirs: Some(
+            repos
+                .iter()
+                .map(|repo| repo.display().to_string())
+                .collect(),
+        ),
+        crew: Some(true),
+        ..Default::default()
+    };
+    f.core.put_workspace(1, dirs(&[&first])).unwrap();
+    pick(&f.core, "claude", "sonnet");
+    f.core.captain_code(1, say("Start in first")).await.unwrap();
+    let original = last_turn(&f.core, 1);
+    let old = original.mate_id.unwrap();
+    let turn = original.coding_turn.unwrap();
+
+    let update = f.core.put_workspace(1, dirs(&[&first, &second])).unwrap();
+    assert!(!update.restarted.contains(&old));
+    assert!(matches!(
+        f.core.captain_code(1, say("Try while the old turn is active")).await,
+        Err(CoreError::Conflict(reason)) if reason.contains("current coding turn")
+    ));
+    assert_eq!(last_turn(&f.core, 1).state.as_deref(), Some("running"));
+    f.core.cancel_captain_turn(1, &turn).unwrap();
+    f.core
+        .captain_code(1, say("Use both repositories"))
+        .await
+        .unwrap();
+
+    let new = last_turn(&f.core, 1).mate_id.unwrap();
+    assert_ne!(new, old);
+    assert!(f.core.get(&old).is_err());
+    let cwd = f.core.mate_cwd(&new).unwrap();
+    assert!(cwd.join("first/.git").is_file());
+    assert!(cwd.join("second/.git").is_file());
+    let history = f.core.router_chat(1).unwrap().messages;
+    assert!(history
+        .iter()
+        .any(|line| line.id == original.id && line.state.as_deref() == Some("canceled")));
+}
+
+#[tokio::test]
+async fn captain_coding_archive_allows_a_new_worker_and_preserves_old_changes() {
+    let f = fixture();
+    let repo = init_repo(f._dir.path(), "repo");
+    f.core
+        .put_workspace(
+            1,
+            PutWorkspace {
+                dirs: Some(vec![repo.display().to_string()]),
+                crew: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    pick(&f.core, "claude", "sonnet");
+    f.core.captain_code(1, say("Edit the file")).await.unwrap();
+    let original = last_turn(&f.core, 1);
+    let old = original.mate_id.unwrap();
+    let turn = original.coding_turn.unwrap();
+    let (conn, mut rx) = connect(&f.core, &old);
+    assert!(events(&mut rx).iter().any(|(_, meta)| meta.msg_id == turn));
+    activity(&f.core, &old, conn, &turn, false);
+    std::fs::write(f.core.mate_cwd(&old).unwrap().join("same.txt"), "edited\n").unwrap();
+    activity(&f.core, &old, conn, &turn, true);
+    reply(&f.core, &old, conn, &turn, "Edited the file");
+    for _ in 0..200 {
+        if f.core.saved_captain_changes(&old, &turn).is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(f.core.saved_captain_changes(&old, &turn).is_some());
+    f.core.channel_closed(&old, conn);
+    f.core.archive(&old).unwrap();
+
+    f.core
+        .captain_code(1, say("Start after archive"))
+        .await
+        .unwrap();
+    let new = last_turn(&f.core, 1).mate_id.unwrap();
+    assert_ne!(new, old);
+    assert!(f.core.reopen(&old).is_err());
+    let changes = f.core.captain_changes(1, &turn).unwrap();
+    assert_eq!(changes.files[0].path, "same.txt");
+    assert!(changes.files[0].patch.contains("+edited"));
+    let history = f.core.router_chat(1).unwrap().messages;
+    assert!(history
+        .iter()
+        .any(|line| line.id == original.id && line.text == "Edited the file"));
 }

@@ -780,7 +780,14 @@ impl Core {
         let mut restarted = Vec::new();
         let mut pending = Vec::new();
         for (id, status) in ids {
-            if relaunch {
+            // A coding worker keeps its pinned worktrees until its next
+            // submission can archive it safely and start a fresh session.
+            let coding_repos = if relaunch {
+                super::captain_coding::repos_of(&self.lock().db, &id)?
+            } else {
+                None
+            };
+            if relaunch && !coding_repos.is_some_and(|repos| repos != after.all_repos()) {
                 if status == Status::Waiting {
                     // A restart reads the new context on connect too.
                     if self.restart(&id).is_ok() {

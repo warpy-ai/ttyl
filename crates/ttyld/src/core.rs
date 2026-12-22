@@ -1752,30 +1752,33 @@ impl Core {
                             false
                         };
                         let ws = workspaces::load(&inner.db, sessions::runs_in(&inner.db, &l.rec));
-                        (l.rec.profile, ws, settled_card)
+                        let coding_repos = captain_coding::repos_of(&inner.db, id).ok().flatten();
+                        (l.rec.profile, ws, settled_card, coding_repos)
                     })
                 }
                 _ => None,
             }
         };
-        if let Some((profile, ws, settled_card)) = removed {
+        if let Some((profile, ws, settled_card, coding_repos)) = removed {
             if settled_card {
                 self.flush_router_chat();
             }
             // Only now: the wrap-up turn may still have printed after the
             // mate left the roster.
             self.step_outputs.forget(id);
-            let ws_repos = ws.all_repos();
             self.park_lanes(id);
             self.lane_slots.lock().unwrap().remove(id);
             self.engine.stop(id);
             let profile_dir = self.cfg.profiles_dir.join(profile);
-            let mut repos = factory::profile_repos(&profile_dir);
-            for r in ws_repos {
-                if !repos.contains(&r) {
-                    repos.push(r);
+            let repos = coding_repos.unwrap_or_else(|| {
+                let mut repos = factory::profile_repos(&profile_dir);
+                for r in ws.all_repos() {
+                    if !repos.contains(&r) {
+                        repos.push(r);
+                    }
                 }
-            }
+                repos
+            });
             if !repos.is_empty() {
                 let workspace = profile_dir.join("workspaces").join(id);
                 std::thread::spawn(move || factory::remove_worktrees(&workspace, &repos));
@@ -1956,6 +1959,7 @@ impl Core {
                     (SELECT text FROM messages m WHERE m.mate_id = c.id AND m.kind = 'chat'
                      ORDER BY seq DESC LIMIT 1)
              FROM mates c WHERE c.closed_at IS NOT NULL AND c.closed_at > ?1
+               AND NOT EXISTS (SELECT 1 FROM captain_coders WHERE mate_id = c.id)
              ORDER BY c.closed_at DESC LIMIT 20",
         )?;
         let rows = stmt.query_map([now_ms() - REOPEN_WINDOW_MS], |r| {
@@ -1980,6 +1984,11 @@ impl Core {
             let mut inner = self.lock();
             if inner.live.contains_key(id) {
                 return Err(CoreError::Conflict("that mate is still open".into()));
+            }
+            if captain_coding::is_coder(&inner.db, id) {
+                return Err(CoreError::Conflict(
+                    "start a new turn from the Captain panel".into(),
+                ));
             }
             let row: Option<(Record, i64)> = inner
                 .db
