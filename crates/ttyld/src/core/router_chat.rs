@@ -1741,7 +1741,7 @@ fn finish_notes(db: &Connection) {
              WHERE kind = 'task' AND emitted = 0 AND run IS NOT NULL
                AND state IN ('done', 'failed', 'canceled')
                AND NOT EXISTS (SELECT 1 FROM router_chat f WHERE f.workspace = router_chat.workspace
-                               AND f.run = router_chat.run AND f.kind = 'status'
+                               AND f.run = router_chat.run AND f.kind = 'status' AND f.role = 'router'
                                AND COALESCE(f.state, '') NOT IN ('stuck', 'released', 'proposal', 'started', 'sent', 'declined', 'fanout', 'decided', 'resolved', 'scored'))",
         )?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
