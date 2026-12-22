@@ -103,6 +103,8 @@ export class HubClient {
 
   async modelDispatch(msgId: string, waiting: string[]): Promise<boolean> {
     if (this.catalogGeneration === undefined) return true
+    const socket = this.ws
+    if (!this.ready || socket?.readyState !== WebSocket.OPEN) return false
     try {
       const { text } = await this.ask({ type: 'model_dispatch', msg_id: msgId, waiting }, 2_000)
       if (text === 'held') return false
@@ -111,7 +113,7 @@ export class HubClient {
       this.log(`couldn't check model access: ${e}`)
       // The daemon may already have returned the message to its queue.
       // Reconnect so it can redeliver any turns that never started.
-      this.ws?.close()
+      socket.close()
       return false
     }
     return true
