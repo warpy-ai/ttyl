@@ -315,6 +315,7 @@ async fn bounds_that_dont_hold_are_refused() {
 
 fn agent(id: &str, installed: bool, models: &[(&str, Option<(u8, u8)>)]) -> AgentView {
     AgentView {
+        catalog: Default::default(),
         id: id.into(),
         label: id.into(),
         maker: String::new(),

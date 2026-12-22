@@ -97,10 +97,13 @@ fn what_an_agent_says_becomes_mate_models() {
             .collect()
     };
     let ids = |a: &str, s: &[&str]| -> Vec<Option<String>> {
-        offered(by_id(a).unwrap(), &said(s))
-            .into_iter()
-            .map(|m| m.id)
-            .collect()
+        offered(
+            by_id(a).unwrap(),
+            (!s.is_empty()).then(|| said(s)).as_deref(),
+        )
+        .into_iter()
+        .map(|m| m.id)
+        .collect()
     };
     // Claude's own `default` is the profile's model; its ids are bare.
     assert_eq!(
@@ -145,10 +148,13 @@ fn the_models_ttyl_knows_carry_meters_wherever_they_come_from() {
             .collect()
     };
     let meters = |a: &str, s: &[&str]| -> Vec<(Option<String>, Option<u8>, Option<u8>)> {
-        offered(by_id(a).unwrap(), &said(s))
-            .into_iter()
-            .map(|m| (m.id, m.speed, m.intelligence))
-            .collect()
+        offered(
+            by_id(a).unwrap(),
+            (!s.is_empty()).then(|| said(s)).as_deref(),
+        )
+        .into_iter()
+        .map(|m| (m.id, m.speed, m.intelligence))
+        .collect()
     };
     let rated = |id: &str, s, i| (Some(id.to_owned()), Some(s), Some(i));
     let bare = |id: Option<&str>| (id.map(str::to_owned), None, None);
@@ -190,8 +196,9 @@ fn the_models_ttyl_knows_carry_meters_wherever_they_come_from() {
 
 #[test]
 fn reads_each_agents_answer() {
-    let tabbed = "gemini-4-neon-high\tGemini 4 Neon (High)\nnot a model\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)\n";
-    let t = parse(Format::Tabbed, tabbed);
+    let tabbed =
+        "gemini-4-neon-high\tGemini 4 Neon (High)\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)\n";
+    let t = parse(Format::Tabbed, tabbed).unwrap();
     assert_eq!(t.len(), 2);
     assert_eq!(
         (t[0].id.as_str(), t[0].label.as_str()),
@@ -200,7 +207,7 @@ fn reads_each_agents_answer() {
 
     let gemini = r#"[{"modelId":"auto","displayName":"Auto","description":"Let Gemini CLI decide"},
         {"id":"gemini-2.5-pro","name":"gemini-2.5-pro","displayName":"gemini-2.5-pro","description":""}]"#;
-    let g = parse(Format::GeminiJson, gemini);
+    let g = parse(Format::GeminiJson, gemini).unwrap();
     assert_eq!(
         g.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
         ["auto", "gemini-2.5-pro"]
@@ -208,7 +215,7 @@ fn reads_each_agents_answer() {
     assert_eq!(g[0].hint, "Let Gemini CLI decide");
 
     let opencode = "opencode/big-pickle\n{\n  \"id\": \"big-pickle\",\n  \"name\": \"Big Pickle\",\n  \"limit\": {\n    \"context\": 1\n  }\n}\nopencode/gpt-5\n{\n  \"name\": \"GPT-5\"\n}\nanthropic/claude-x\n";
-    let o = parse(Format::OpenCode, opencode);
+    let o = parse(Format::OpenCode, opencode).unwrap();
     assert_eq!(
         o.iter()
             .map(|m| (m.id.as_str(), m.label.as_str(), m.hint.as_str()))
@@ -224,7 +231,7 @@ fn reads_each_agents_answer() {
         {"value": "default", "displayName": "Default (recommended)", "description": "Opus 5.5"},
         {"value": "opus", "displayName": "Opus 5.5", "description": "Best for everyday, complex tasks"},
     ]});
-    assert_eq!(claude_models(&claude)[1].label, "Opus 5.5");
+    assert_eq!(claude_models(&claude).unwrap()[1].label, "Opus 5.5");
 
     let codex = json!({"data": [
         {"id": "gpt-5.5", "model": "gpt-5.5", "displayName": "GPT-5.5", "description": "Latest", "isDefault": true},
@@ -232,6 +239,7 @@ fn reads_each_agents_answer() {
     ], "nextCursor": null});
     assert_eq!(
         codex_models(&codex)
+            .unwrap()
             .iter()
             .map(|m| m.id.as_str())
             .collect::<Vec<_>>(),
@@ -242,8 +250,8 @@ fn reads_each_agents_answer() {
         {"modelId": "default[]", "name": "Auto"},
         {"modelId": "claude-opus-5-5[context=300k,effort=medium,fast=false]", "name": "claude-opus-5-5"},
     ]}});
-    assert_eq!(acp_models(&acp)[1].label, "claude-opus-5-5");
-    assert!(acp_models(&json!({"sessionId": "s"})).is_empty());
+    assert_eq!(acp_models(&acp).unwrap()[1].label, "claude-opus-5-5");
+    assert!(acp_models(&json!({"sessionId": "s"})).is_err());
 }
 
 #[cfg(unix)]
@@ -257,8 +265,11 @@ fn script(dir: &Path, name: &str, body: &str) {
 #[cfg(unix)]
 async fn settled(c: &Catalog) {
     for _ in 0..200 {
-        if !c.lock().asking {
-            return;
+        {
+            let state = c.lock();
+            if !state.scanning_installation && state.connections.values().all(|c| !c.probing) {
+                return;
+            }
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
@@ -339,7 +350,7 @@ done"#,
     // read from its files.
     assert_eq!(listers(&c), ["antigravity", "copilot"]);
 
-    // The answers outlive ttyld, and fresh ones aren't asked again.
+    // Only executable capabilities outlive ttyld.
     let again = Catalog::new(
         &data,
         vec![bin],
@@ -347,10 +358,11 @@ done"#,
         true,
         Vec::new(),
     );
-    assert_eq!(again.list(), l);
+    assert_eq!(models(&again.list(), "cursor"), ["cursor"]);
     assert_eq!(listers(&again), ["antigravity", "copilot"]);
     again.refresh();
-    assert!(!again.lock().asking);
+    settled(&again).await;
+    assert_eq!(models(&again.list(), "cursor"), models(&l, "cursor"));
 }
 
 #[cfg(unix)]
@@ -494,4 +506,120 @@ fn family_home_uses_the_override_then_xdg_then_the_directory() {
     );
     assert!(super::by_id("grok").is_none());
     assert!(super::by_id("grok-build").is_none());
+}
+
+#[test]
+fn empty_catalogs_clear_rows_but_partial_catalogs_are_failures() {
+    assert!(parse(Format::Tabbed, "one\tOne\ntruncated").is_err());
+    assert!(parse(Format::OpenCode, "openai/one\n{").is_err());
+    assert!(parse(Format::GeminiJson, r#"[{"name":"incomplete"}]"#).is_err());
+    assert!(parse(Format::GeminiJson, "[]").unwrap().is_empty());
+    assert!(claude_models(&json!({"models": []})).unwrap().is_empty());
+    assert!(codex_models(&json!({"data": []})).unwrap().is_empty());
+    assert!(acp_models(&json!({"models": {"availableModels": []}}))
+        .unwrap()
+        .is_empty());
+    assert_eq!(offered(by_id("claude").unwrap(), Some(&[])).len(), 1);
+}
+
+#[test]
+fn acp_options_decode_groups_and_ignore_unrelated_config() {
+    let v = json!({"configOptions": [
+        {"id":"mode", "category":"mode", "type":"select", "options":[]},
+        {"id":"model", "category":"model", "type":"select", "options":[
+            {"group":"fast","options":[{"value":"model-a", "name":"A"}]},
+            {"value":"model-b","name":"B"}
+        ]}
+    ]});
+    let models = acp_config_models(&v).unwrap().unwrap();
+    assert_eq!(
+        models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+        ["model-a", "model-b"]
+    );
+}
+
+#[test]
+fn a_new_generation_discards_old_answers_and_denials() {
+    let mut c = Connection::default();
+    let asked = || Asked {
+        models: vec![],
+        source: Source::Cli,
+    };
+    c.complete(0, 100, Ok(asked()), 7);
+    assert_eq!(c.next_at, 100 + REFRESH_MS + 7);
+    c.complete(0, 200, Err(RetryAfter(90_000).into()), 7);
+    assert_eq!(c.next_at, 90_207);
+    assert_eq!(c.success.as_ref().map(|(at, _)| *at), Some(100));
+    c.unavailable.insert("gemini/one".into());
+    c.probing = true;
+    c.invalidate(Some(Account::Connected(vec!["new".into()])));
+    assert!(c.probing);
+    c.complete(0, 300, Ok(asked()), 7);
+    assert!(!c.probing);
+    assert!(c.success.is_none() && c.unavailable.is_empty());
+    c.complete(1, 400, Ok(asked()), 7);
+    assert_eq!(c.success.as_ref().map(|(at, _)| *at), Some(400));
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn codex_commits_a_complete_paginated_listing_and_observes_account_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path();
+    let account = bin.join("account-name");
+    std::fs::write(&account, "first").unwrap();
+    let program = format!(
+        r#"
+while IFS= read -r line; do
+  case "$line" in
+    *'"account/read"'*)
+      IFS= read -r account < '{}' || true
+      case "$line" in *'"id":2'*) id=2 ;; *) id=4 ;; esac
+      printf '{{"id":%s,"result":{{"account":{{"type":"chatgpt","email":"%s"}},"requiresOpenaiAuth":true}}}}\n' "$id" "$account" ;;
+    *'"initialize"'*) echo '{{"id":1,"result":{{}}}}' ;;
+    *'"model/list"'*'"cursor":null'*) echo '{{"id":3,"result":{{"data":[{{"model":"one"}}],"nextCursor":"page2"}}}}' ;;
+    *'"model/list"'*'"cursor":"page2"'*) echo '{{"id":3,"result":{{"data":[{{"model":"two"}}],"nextCursor":null}}}}' ;;
+  esac
+done"#,
+        account.display()
+    );
+    script(bin, "codex", &program);
+    let catalog = Catalog::new(bin, vec![bin.into()], "/no/claude".into(), true, vec![]);
+    catalog.refresh();
+    settled(&catalog).await;
+    let list = || {
+        catalog
+            .list()
+            .into_iter()
+            .find(|a| a.id == "codex")
+            .unwrap()
+    };
+    let first = list();
+    assert_eq!(first.catalog.status, Status::Fresh);
+    assert_eq!(first.catalog.source, Source::CodexModelList);
+    assert!(first.catalog.account_known);
+    assert_eq!(
+        first
+            .models
+            .iter()
+            .filter_map(|m| m.id.as_deref())
+            .collect::<Vec<_>>(),
+        ["codex", "codex/one", "codex/two"]
+    );
+
+    let old = catalog.generation("codex");
+    catalog.deny_model(old, "codex/two");
+    assert!(catalog.model_access(Some("codex/two")).is_some());
+    std::fs::write(&account, "second").unwrap();
+    {
+        let mut state = catalog.lock();
+        state.checking_installation = 0;
+        state.connections.get_mut("codex").unwrap().next_at = 0;
+    }
+    catalog.refresh();
+    settled(&catalog).await;
+    assert!(catalog.generation("codex") > old);
+    assert!(catalog.model_access(Some("codex/two")).is_none());
+    catalog.deny_model(old, "codex/two");
+    assert!(list().catalog.unavailable_models.is_empty());
 }

@@ -102,7 +102,9 @@ struct Question<'a> {
 
 #[derive(Deserialize)]
 struct Answer {
+    #[serde(default)]
     text: String,
+    model_access_denied: Option<bool>,
 }
 
 /// A call that missed its deadline: the error inside its
@@ -166,6 +168,9 @@ impl Core {
         mate_id: Option<&str>,
         ask: Ask,
     ) -> Result<String> {
+        if let Some(reason) = self.model_access(profile, model.as_deref()) {
+            return Err(CoreError::ModelAccess(reason));
+        }
         let cmd = self.worker(Mode::Ask, profile, Some(n))?;
         let input = serde_json::to_vec(&Question {
             prompt: &ask.prompt,
@@ -174,20 +179,42 @@ impl Core {
         })
         .map_err(anyhow::Error::from)?;
         let agent = crate::agents::agent_of(model.as_deref()).id;
-        let parked = self
-            .warm
-            .take(agent, terms(&cmd, model.as_deref(), &ask.system));
-        let warm = parked.is_some();
-        let start = parked.map_or(Start::Cold(cmd), Start::Warm);
+        let mut warm = false;
         let began = Instant::now();
-        let result = self
-            .run_on(Mode::Ask, start, &input, ask.deadline)
-            .await
-            .and_then(|(line, bytes)| {
-                let answer = serde_json::from_str::<Answer>(&line)
-                    .context("the worker's answer isn't JSON")?;
-                Ok((answer.text, bytes))
-            });
+        let result = tokio::time::timeout(ask.deadline, async {
+            let _slot = self
+                .quick_slots
+                .acquire()
+                .await
+                .map_err(anyhow::Error::from)?;
+            if let Some(reason) = self.model_access(profile, model.as_deref()) {
+                return Err(CoreError::ModelAccess(reason));
+            }
+            let generation = self.agents.generation(agent);
+            let parked = self.warm.take(
+                agent,
+                terms(&cmd, model.as_deref(), &ask.system, generation),
+            );
+            warm = parked.is_some();
+            let start = parked.map_or(Start::Cold(cmd), Start::Warm);
+            let (line, bytes) = self.run_once(Mode::Ask, start, &input).await?;
+            let answer: Answer =
+                serde_json::from_str(&line).context("the worker's answer isn't JSON")?;
+            if answer.model_access_denied == Some(true) {
+                if let Some(id) = model.as_deref() {
+                    self.agents.deny_model(generation, id);
+                    if let Some(reason) = self.model_access(profile, Some(id)) {
+                        return Err(CoreError::ModelAccess(reason));
+                    }
+                }
+                return Err(CoreError::Conflict(
+                    "The provider rejected the requested model.".into(),
+                ));
+            }
+            Ok((answer.text, bytes))
+        })
+        .await
+        .unwrap_or_else(|_| Err(CoreError::Internal(Timeout(ask.deadline).into())));
         let detail = serde_json::json!({
             "agent": agent,
             "model": model,
@@ -225,8 +252,11 @@ impl Core {
             }
             let started = (|| {
                 let mut cmd = me.worker(Mode::Ask, &profile, Some(n))?;
-                let terms = terms(&cmd, model.as_deref(), &system);
                 let agent = crate::agents::agent_of(model.as_deref()).id;
+                if me.model_access(&profile, model.as_deref()).is_some() {
+                    return Ok(None);
+                }
+                let terms = terms(&cmd, model.as_deref(), &system, me.agents.generation(agent));
                 if me.warm.has(agent, terms) {
                     return Ok(None);
                 }
@@ -327,10 +357,13 @@ impl Core {
         input: &[u8],
         deadline: Duration,
     ) -> Result<(String, usize)> {
-        tokio::time::timeout(deadline, self.run_once(mode, start, input))
-            .await
-            .unwrap_or_else(|_| Err(Timeout(deadline).into()))
-            .map_err(CoreError::Internal)
+        tokio::time::timeout(deadline, async {
+            let _slot = self.quick_slots.acquire().await?;
+            self.run_once(mode, start, input).await
+        })
+        .await
+        .unwrap_or_else(|_| Err(Timeout(deadline).into()))
+        .map_err(CoreError::Internal)
     }
 
     async fn run_once(
@@ -339,7 +372,6 @@ impl Core {
         start: Start,
         input: &[u8],
     ) -> anyhow::Result<(String, usize)> {
-        let _slot = self.quick_slots.acquire().await?;
         let run = match start {
             Start::Cold(cmd) => Running::spawn(cmd)?,
             Start::Warm(run) => run,
@@ -436,14 +468,14 @@ impl Running {
 /// What a warm worker must have been started on to take a call: the call's
 /// worker command, folder and environment, and its question's model and
 /// rules.
-fn terms(cmd: &std::process::Command, model: Option<&str>, system: &str) -> u64 {
+fn terms(cmd: &std::process::Command, model: Option<&str>, system: &str, generation: u64) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     cmd.get_program().hash(&mut h);
     cmd.get_args().for_each(|a| a.hash(&mut h));
     cmd.get_current_dir().hash(&mut h);
     cmd.get_envs().for_each(|e| e.hash(&mut h));
-    (model, system).hash(&mut h);
+    (model, system, generation).hash(&mut h);
     h.finish()
 }
 

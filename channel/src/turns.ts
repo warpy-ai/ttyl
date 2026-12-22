@@ -7,6 +7,7 @@
 import { activitySender, liveTurn, type LiveSink } from './activity.ts'
 import { backgroundSet, type BackgroundSink } from './background.ts'
 import type { Attachment, Behavior, Control, EventMeta, PermissionMode, TurnTokens } from './protocol.ts'
+import { ModelAccessDenied } from './agents.ts'
 import { TRUSTED_SENDERS } from './protocol.ts'
 import { serveTools } from './relay.ts'
 import { channelTag, describeTool, preview, type Worker } from './sdk.ts'
@@ -35,6 +36,7 @@ export interface TurnResult {
   error: string | null
   /** What the turn's requests read and wrote, when the agent said. */
   usage?: TurnUsage
+  modelAccessDenied?: boolean
 }
 
 /** A turn's tokens, and the conversation's size after it when the agent said. */
@@ -226,10 +228,12 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
     return answer
   }
 
+  let backendGeneration: number | undefined
   function session(): Backend {
     if (!backend) {
       const b: Backend = o.backend(ask, sink, background, () => gone(b))
       backend = b
+      backendGeneration = o.hub.modelGeneration
       b.settings(effort, mode)
     }
     return backend
@@ -294,6 +298,17 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
     try {
       while (!closed && inbox.length) {
         const turn = inbox.shift()!
+        if (!turn.compaction && o.hub.modelDispatch) {
+          const waiting = inbox.filter((queued) => !queued.compaction).map((queued) => queued.msgId)
+          if (!(await o.hub.modelDispatch(turn.msgId, waiting))) {
+            for (let i = inbox.length - 1; i >= 0; i--) {
+              if (waiting.includes(inbox[i]!.msgId)) inbox.splice(i, 1)
+            }
+            reportQueue()
+            continue
+          }
+          if (backend && backendGeneration !== o.hub.modelGeneration) drop(backend)
+        }
         const startedAt = Date.now()
         current = turn
         reportQueue()
@@ -308,7 +323,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
           const abandoned = new Promise<TurnResult>((resolve) => (turn.abandon = () => resolve({ text: null, error: null })))
           result = await Promise.race([asked, abandoned])
         } catch (e) {
-          result = { text: null, error: (e as Error).message }
+          result = { text: null, error: (e as Error).message, modelAccessDenied: e instanceof ModelAccessDenied }
           // A session that failed starts afresh for the next message.
           drop(b)
         }
@@ -323,6 +338,15 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
         if (turn.deliveredAt) {
           const now = Date.now()
           log(`turn ${turn.msgId}: queue=${Math.max(0, startedAt - turn.deliveredAt)}ms total=${now - turn.deliveredAt}ms`)
+        }
+        if (result.modelAccessDenied) {
+          const retained = inbox.filter((queued) => !queued.compaction).map((queued) => queued.msgId)
+          await o.hub.request({ type: 'model_access_denied', msg_id: turn.msgId, waiting: retained }).then(() => {
+            for (let i = inbox.length - 1; i >= 0; i--) {
+              if (retained.includes(inbox[i]!.msgId)) inbox.splice(i, 1)
+            }
+            reportQueue()
+          }, (error) => log(`couldn't report model access: ${error}`))
         }
         // An answer the draft shows stays up until the reply is stored in
         // its place; the turn ends after it (#453).

@@ -1900,7 +1900,8 @@ fn forwarded(ev: &StreamEvent) -> bool {
         | Appearance { .. }
         | Import { .. }
         | Scan { .. }
-        | Call { .. } => false,
+        | Call { .. }
+        | AgentCatalog { .. } => false,
     }
 }
 

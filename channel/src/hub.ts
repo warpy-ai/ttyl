@@ -58,6 +58,7 @@ export class HubClient {
   /** The claim epoch ttyld last gave this worker (#561); sent with handoff, request_merge, complete and next. */
   private epoch: number | undefined
   private lost = false
+  private catalogGeneration?: number
 
   constructor(
     private loadEnv: () => ChannelEnv,
@@ -94,6 +95,26 @@ export class HubClient {
    */
   async request(req: Request): Promise<string | void> {
     return (await this.ask(req)).text
+  }
+
+  get modelGeneration(): number | undefined {
+    return this.catalogGeneration
+  }
+
+  async modelDispatch(msgId: string, waiting: string[]): Promise<boolean> {
+    if (this.catalogGeneration === undefined) return true
+    try {
+      const { text } = await this.ask({ type: 'model_dispatch', msg_id: msgId, waiting }, 2_000)
+      if (text === 'held') return false
+      if (text !== undefined && /^\d+$/.test(text)) this.catalogGeneration = Number(text)
+    } catch (e) {
+      this.log(`couldn't check model access: ${e}`)
+      // The daemon may already have returned the message to its queue.
+      // Reconnect so it can redeliver any turns that never started.
+      this.ws?.close()
+      return false
+    }
+    return true
   }
 
   /** Sends an artifact; resolves with the version ttyld published. */
@@ -224,6 +245,7 @@ export class HubClient {
           this.ws?.close()
           return
         }
+        this.catalogGeneration = frame.model_generation
         this.ready = true
         this.backoff = 250
         this.log('connected to ttyld')

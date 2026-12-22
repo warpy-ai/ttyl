@@ -1743,6 +1743,54 @@ impl Core {
         self.router_chat_reply(n, reply_id)
     }
 
+    fn hold_router_say(&self, n: u32, id: &str, reason: &str) -> Result<RouterChat> {
+        self.lock().db.execute(
+            "UPDATE router_chat SET state = 'model_held', answer = ?2, emitted = 0
+                WHERE id = ?1 AND (state IS NULL OR answer IS NOT ?2)",
+            params![id, reason],
+        )?;
+        self.flush_router_chat();
+        self.router_chat(n)
+    }
+
+    /// Periodic recovery for held chat. One task owns replay per workspace.
+    pub(super) fn resume_router_says(&self) {
+        let (Some(me), Ok(runtime)) = (
+            self.me.get().and_then(std::sync::Weak::upgrade),
+            tokio::runtime::Handle::try_current(),
+        ) else {
+            return;
+        };
+        let mut inner = self.lock();
+        let held: Vec<(u32, String)> = (|| -> rusqlite::Result<_> {
+            inner
+                .db
+                .prepare(
+                    "SELECT workspace, id FROM router_chat WHERE role = 'owner'
+                    AND state = 'model_held' ORDER BY created_at, rowid",
+                )?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })()
+        .unwrap_or_default();
+        for (n, id) in held {
+            if !factory::crew_on(&inner.db, n) || !inner.router_model_resuming.insert(n) {
+                continue;
+            }
+            let Ok(saved) = load(&inner.db, &id) else {
+                inner.router_model_resuming.remove(&n);
+                continue;
+            };
+            let me = Arc::clone(&me);
+            runtime.spawn(async move {
+                let _ = me
+                    .dispatch_router_say(n, &id, &saved.text, saved.attachments, None, true)
+                    .await;
+                me.lock().router_model_resuming.remove(&n);
+            });
+        }
+    }
+
     /// Workspace `n`'s router chat, the latest lines oldest first.
     pub fn router_chat(&self, n: u32) -> Result<RouterChat> {
         workspaces::check_n(n)?;
@@ -1818,14 +1866,14 @@ impl Core {
         if attachments.is_empty() && wants_rescan(&say) {
             return self.say_rescan(n, &say);
         }
-        let (prompt, profile, said) = {
+        let said = {
             let inner = self.lock();
             if !factory::crew_on(&inner.db, n) {
                 return Err(CoreError::Conflict(format!(
                     "workspace {n} has no crew: turn `crew` on to talk to its router"
                 )));
             }
-            let said = store_as(
+            store_as(
                 &inner.db,
                 n,
                 "owner",
@@ -1836,11 +1884,47 @@ impl Core {
                     attachments: &attachments,
                     ..Default::default()
                 },
+            )?
+        };
+        self.dispatch_router_say(n, &said, &say, attachments, client_turn, false)
+            .await
+    }
+
+    /// The owner's message is durable before dispatch. A held message is
+    /// retried using that same row and the original attachment versions.
+    async fn dispatch_router_say(
+        &self,
+        n: u32,
+        said: &str,
+        say: &str,
+        attachments: Vec<Attachment>,
+        client_turn: Option<&str>,
+        resuming: bool,
+    ) -> Result<RouterChat> {
+        let profile = crate::core::team::PROFILE;
+        let pick = self.router_agent(None).await;
+        let prompt = {
+            let inner = self.lock();
+            let after_hold: bool = inner.db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM router_chat WHERE workspace = ?1 AND role = 'owner'
+                    AND state = 'model_held' AND id != ?2)",
+                params![n, said],
+                |r| r.get(0),
             )?;
-            let (known, found) = self.known(&inner, n, &say);
+            let blocked = pick
+                .as_ref()
+                .and_then(|p| self.model_access(profile, Some(&model_of(p))));
+            if let Some(reason) = blocked.or_else(|| {
+                (!resuming && after_hold)
+                    .then(|| "Waiting for an earlier request to dispatch.".into())
+            }) {
+                drop(inner);
+                return self.hold_router_say(n, said, &reason);
+            }
+            let (known, found) = self.known(&inner, n, say);
             // The recall chip (R2): what the search was and whose memory had it.
-            if let Some((mate, hits)) = found {
-                let query = truncate(&factory::first_line(&say), RECALL_QUERY_CHARS);
+            if let Some((mate, hits)) = found.filter(|_| !resuming) {
+                let query = truncate(&factory::first_line(say), RECALL_QUERY_CHARS);
                 let hits = hits.to_string();
                 if let Err(e) = store_as(
                     &inner.db,
@@ -1859,19 +1943,14 @@ impl Core {
                     tracing::warn!("couldn't post the recall chip: {e}");
                 }
             }
-            (
-                prompt(&inner.db, &inner.data_dir, n, &say, &attachments, &known)?,
-                crate::core::team::PROFILE.to_owned(),
-                said,
-            )
+            prompt(&inner.db, &inner.data_dir, n, say, &attachments, &known)?
         };
         self.flush_router_chat();
-        let pick = self.router_agent(None).await;
         let asked_prompt = prompt.clone();
         let answer = match &pick {
             Some(pick) => {
                 self.quick_ask(
-                    &profile,
+                    profile,
                     n,
                     Ask {
                         prompt,
@@ -1914,7 +1993,7 @@ impl Core {
                     );
                     let second = self
                         .quick_ask(
-                            &profile,
+                            profile,
                             n,
                             Ask {
                                 prompt: more,
@@ -1961,6 +2040,7 @@ impl Core {
                 }
                 (a.reply, a.tasks, a.dropped, a.bounds, a.refs)
             }
+            Err(CoreError::ModelAccess(reason)) => return self.hold_router_say(n, said, &reason),
             Err(e) if e.is_timeout() => (
                 "I didn't answer in time. Nothing was queued; say it again.".to_owned(),
                 Vec::new(),
@@ -1977,8 +2057,15 @@ impl Core {
             ),
         };
         let (queued, reply_id) = {
-            let mut inner = self.lock();
-            let queued = self.queue_router_tasks(&mut inner, n, &wanted, &attachments);
+            let inner = self.lock();
+            let tx = inner.db.unchecked_transaction()?;
+            if resuming {
+                inner.db.execute(
+                    "UPDATE router_chat SET state = NULL, answer = NULL, emitted = 0 WHERE id = ?1",
+                    [said],
+                )?;
+            }
+            let queued = self.queue_router_tasks(&inner, n, &wanted, &attachments);
             let mut reply = if reply.is_empty() {
                 queued_line(&queued)
             } else {
@@ -1997,7 +2084,7 @@ impl Core {
                 &queued,
                 at,
                 Extra {
-                    refs: &attachment_refs(&named, &attachments, &said),
+                    refs: &attachment_refs(&named, &attachments, said),
                     ..Default::default()
                 },
             )?;
@@ -2033,6 +2120,7 @@ impl Core {
                 })
                 .to_string(),
             );
+            tx.commit()?;
             (queued, reply_id)
         };
         self.flush_router_chat();
@@ -2238,7 +2326,7 @@ impl Core {
     /// its own, as for a handoff.
     fn queue_router_tasks(
         &self,
-        inner: &mut Inner,
+        inner: &Inner,
         n: u32,
         wanted: &[String],
         attachments: &[Attachment],
@@ -2275,7 +2363,7 @@ impl Core {
     }
 
     fn queue_tasks(
-        inner: &mut Inner,
+        inner: &Inner,
         n: u32,
         first: &(String, String),
         wanted: &[String],

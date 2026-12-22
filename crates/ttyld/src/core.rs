@@ -77,6 +77,8 @@ pub enum CoreError {
     BadRequest(String),
     #[error("{0}")]
     Conflict(String),
+    #[error("{0}")]
+    ModelAccess(String),
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -205,6 +207,8 @@ struct Live {
     /// The Captain gave it a new model (core/bounds.rs): the agent its
     /// session still runs on. What waits for it is held until the tick
     /// restarts it there, once it isn't mid-turn.
+    model_access_held: bool,
+    dispatch_generation: u64,
     model_due: Option<&'static crate::agents::Agent>,
 }
 
@@ -252,6 +256,8 @@ impl Live {
             starting: false,
             timing: stats::Timing::default(),
             cache: compact::Cache::default(),
+            model_access_held: false,
+            dispatch_generation: 0,
             model_due: None,
             closing: false,
             notified: Vec::new(),
@@ -296,6 +302,7 @@ struct Inner {
     budget_resumed: HashMap<u32, i64>,
     /// Projects whose deciding routes are being decided (core/router.rs).
     routing: HashSet<u32>,
+    router_model_resuming: HashSet<u32>,
     /// Workspaces whose feed batch is with the model (core/crew_feed_model.rs).
     feed_scoring: HashSet<u32>,
     /// Workspaces whose finished run is with the judge (core/crew_run_scores.rs).
@@ -498,6 +505,7 @@ impl Core {
         )?;
         consolidate::end_at_start(&db, &cfg.memory_dir, now)?;
         let (events, _) = broadcast::channel(1024);
+        agents.publish_to(events.clone());
         let browsers = crate::browser::Browsers::new(&cfg.data_dir);
         let core = Arc::new(Core {
             inner: Mutex::new(Inner {
@@ -510,6 +518,7 @@ impl Core {
                 budget_ws_paused: HashMap::new(),
                 budget_resumed: HashMap::new(),
                 routing: HashSet::new(),
+                router_model_resuming: HashSet::new(),
                 feed_scoring: HashSet::new(),
                 run_scoring: HashSet::new(),
                 active_set_merges: HashSet::new(),
@@ -726,6 +735,7 @@ impl Core {
             invited: l.rec.invited.iter().copied().collect(),
             role: l.rec.role(),
             model: l.rec.model.clone(),
+            model_access_held: l.model_access_held,
             effort: l.rec.effort.clone(),
             permission_mode: l.rec.permission_mode,
             created_at: l.rec.created_at,
@@ -2808,6 +2818,10 @@ impl Core {
         }
         let _ = tx.send(DaemonFrame::Welcome {
             mate_id: mate_id.into(),
+            model_generation: Some(
+                self.agents
+                    .generation(crate::agents::agent_of(l.rec.model.as_deref()).id),
+            ),
         });
         let _ = tx.send(settings_frame(&l.rec));
         l.channel = Some((conn, tx));
@@ -2875,6 +2889,32 @@ impl Core {
         conn: u64,
         frame: ChannelFrame,
     ) -> Option<DaemonFrame> {
+        if let ChannelFrame::ModelDispatch {
+            req,
+            msg_id,
+            waiting,
+        } = &frame
+        {
+            let mut inner = self.lock();
+            let l = inner.live.get(mate_id)?;
+            if l.channel.as_ref().map(|c| c.0) != Some(conn) {
+                return None;
+            }
+            return Some(
+                match self.on_model_dispatch(&mut inner, mate_id, msg_id, waiting) {
+                    Ok(generation) => DaemonFrame::Answer {
+                        req: *req,
+                        text: generation.map_or_else(|| "held".into(), |g| g.to_string()),
+                    },
+                    Err(e) => DaemonFrame::Ack {
+                        req: *req,
+                        ok: false,
+                        error: Some(e.to_string()),
+                        artifact: None,
+                    },
+                },
+            );
+        }
         // The hub runs this one off the async threads (it fetches); tests
         // come through here.
         if let ChannelFrame::StartBranch { req, name } = frame {
@@ -3292,6 +3332,8 @@ impl Core {
                     | ChannelFrame::NativeId { .. }
                     | ChannelFrame::ModeApplied { .. }
                     | ChannelFrame::ModelApplied { .. }
+                    | ChannelFrame::ModelAccessDenied { .. }
+                    | ChannelFrame::ModelDispatch { .. }
                     | ChannelFrame::Background { .. }
                     | ChannelFrame::BackgroundDone { .. }
             ) {
@@ -3326,6 +3368,7 @@ impl Core {
                 | ChannelFrame::BuildSlot { .. }
                 | ChannelFrame::StepOutput { .. }
                 | ChannelFrame::StepInput { .. }
+                | ChannelFrame::ModelDispatch { .. }
                 | ChannelFrame::MessageHelper { .. }
                 | ChannelFrame::CloseHelper { .. } => return None,
                 ChannelFrame::ShowBox { req, mate } => {
@@ -3456,6 +3499,15 @@ impl Core {
                     self.refresh(&mut inner, mate_id, true);
                     (req, Ok(()))
                 }
+                ChannelFrame::ModelAccessDenied {
+                    req,
+                    msg_id,
+                    waiting,
+                } => (
+                    req,
+                    self.on_model_denied(&mut inner, mate_id, &msg_id, &waiting)
+                        .map_err(|e| e.to_string()),
+                ),
                 ChannelFrame::ModelApplied { req, model } => {
                     let l = inner.live.get_mut(mate_id).unwrap();
                     if l.reported_model != model {
@@ -4265,6 +4317,16 @@ impl Core {
         self.tick_routines(now);
         self.release_due(now);
         self.send_due_comments(now);
+        if self
+            .lock()
+            .live
+            .values()
+            .any(|l| !l.closing && l.asleep.is_none())
+        {
+            self.agents.refresh();
+        }
+        self.resume_model_dispatch();
+        self.resume_router_says();
         self.route_orphans();
         // Before waking: a sleeping mate with a handoff for another session
         // starts there, not in the session it slept in. A reassigned
@@ -4669,6 +4731,130 @@ fn insert_message(
 }
 
 impl Core {
+    fn on_model_dispatch(
+        &self,
+        inner: &mut Inner,
+        id: &str,
+        msg_id: &str,
+        waiting: &[String],
+    ) -> Result<Option<u64>> {
+        let l = open_live(inner, id)?;
+        if l.model_due.is_some()
+            || self
+                .model_access(&l.rec.profile, l.rec.model.as_deref())
+                .is_some()
+        {
+            self.defer_model_messages(
+                inner,
+                id,
+                std::iter::once(msg_id).chain(waiting.iter().map(String::as_str)),
+            )?;
+            return Ok(None);
+        }
+        let generation = self
+            .agents
+            .generation(crate::agents::agent_of(l.rec.model.as_deref()).id);
+        inner.live.get_mut(id).unwrap().dispatch_generation = generation;
+        Ok(Some(generation))
+    }
+
+    fn on_model_denied(
+        &self,
+        inner: &mut Inner,
+        id: &str,
+        msg_id: &str,
+        waiting: &[String],
+    ) -> Result<()> {
+        let l = open_live(inner, id)?;
+        let Some(model) = l.rec.model.as_deref() else {
+            return Ok(());
+        };
+        let dispatched: bool = inner.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM messages WHERE id = ?1 AND mate_id = ?2
+                AND delivered_at IS NOT NULL AND answered_at IS NULL
+                AND (session_id IS NULL OR session_id = (SELECT session_id FROM mates WHERE id = ?2)))",
+            params![msg_id, id], |r| r.get(0),
+        )?;
+        if !dispatched
+            || self
+                .agents
+                .generation(crate::agents::agent_of(Some(model)).id)
+                != l.dispatch_generation
+        {
+            return Err(CoreError::Conflict(
+                "that connection no longer owns the turn".into(),
+            ));
+        }
+        self.agents.deny_model(l.dispatch_generation, model);
+        if self.model_access(&l.rec.profile, Some(model)).is_none() {
+            return Err(CoreError::Conflict(
+                "the worker did not report a specific model".into(),
+            ));
+        }
+        self.defer_model_messages(
+            inner,
+            id,
+            waiting
+                .iter()
+                .map(String::as_str)
+                .filter(|msg| *msg != msg_id),
+        )
+    }
+
+    fn defer_model_messages<'a>(
+        &self,
+        inner: &mut Inner,
+        id: &str,
+        waiting: impl Iterator<Item = &'a str>,
+    ) -> Result<()> {
+        let tx = inner.db.unchecked_transaction()?;
+        let mut held = HashSet::new();
+        for msg in waiting {
+            if tx.execute(
+                "UPDATE messages SET delivered_at = NULL WHERE id = ?1 AND mate_id = ?2
+                    AND role = 'user' AND delivered_at IS NOT NULL AND answered_at IS NULL
+                    AND withdrawn_at IS NULL
+                    AND (session_id IS NULL OR session_id = (SELECT session_id FROM mates WHERE id = ?2))",
+                params![msg, id],
+            )? > 0 {
+                held.insert(msg);
+            }
+        }
+        tx.commit()?;
+        if !held.is_empty() {
+            let l = inner.live.get_mut(id).unwrap();
+            l.waiting.retain(|msg| !held.contains(msg.as_str()));
+            l.model_access_held = true;
+            self.refresh(inner, id, true);
+        }
+        Ok(())
+    }
+
+    /// Revisit only the mates held by the catalog. flush leaves the queued
+    /// rows untouched until the selection can run again.
+    fn resume_model_dispatch(&self) {
+        let mut inner = self.lock();
+        let held: Vec<_> = inner
+            .live
+            .iter()
+            .filter(|(_, l)| l.model_access_held)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in held {
+            let _ = self.flush(&mut inner, &id);
+        }
+    }
+
+    fn model_access(&self, profile: &str, model: Option<&str>) -> Option<String> {
+        if crate::agents::agent_of(model).id == "claude"
+            && profiles::profile_mode(&self.cfg.profiles_dir.join(profile))
+                == ttyl_api::api::ProfileMode::ApiKey
+        {
+            return None;
+        }
+        self.agents.model_access(model)
+    }
+
     /// Sends every undelivered owner message to the channel, oldest first.
     /// A message for another of the mate's sessions waits until the mate
     /// switches to it (`Core::switch_due`), and all of them wait while the
@@ -4721,10 +4907,26 @@ impl Core {
             })?;
             rows.collect::<rusqlite::Result<_>>()?
         };
+        let unavailable = self.model_access(&l.rec.profile, l.rec.model.as_deref());
+        let held = !pending.is_empty() && unavailable.is_some();
+        if held != l.model_access_held {
+            inner.live.get_mut(mate_id).unwrap().model_access_held = held;
+            self.refresh(inner, mate_id, true);
+        }
+        if held {
+            return Ok(());
+        }
+        let l = &inner.live[mate_id];
         // They start its next turn: the Captain steers it first.
         let starts = !pending.is_empty() && !sessions::mid_turn(inner, l);
         if starts && self.steer_at_turn(inner, mate_id) {
             return Ok(());
+        }
+        if starts {
+            let l = inner.live.get_mut(mate_id).unwrap();
+            l.dispatch_generation = self
+                .agents
+                .generation(crate::agents::agent_of(l.rec.model.as_deref()).id);
         }
         let l = &inner.live[mate_id];
         let now = now_ms();

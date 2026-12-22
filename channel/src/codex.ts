@@ -11,10 +11,24 @@ import { codexItemLine, record } from './journal.ts'
 import type { McpServer } from './mcp-config.ts'
 import { memoryAccess, NO_MEMORY, type MemoryRoots } from './memory-access.ts'
 import type { Behavior, PermissionMode } from './protocol.ts'
-import type { Rpc } from './rpc.ts'
+import { RpcError, type Rpc } from './rpc.ts'
+import { ModelAccessDenied, modelAccessDenied } from './agents.ts'
 import { codexSearch } from './search.ts'
 import { reachesOf } from './sdk.ts'
 import type { Ask, Backend, TurnInput, TurnResult, TurnUsage } from './turns.ts'
+
+function codexModelDenied(error: any): boolean {
+  return modelAccessDenied(error) || modelAccessDenied(error?.codexErrorInfo)
+}
+
+async function codexRequest(rpc: Rpc, method: string, params: unknown) {
+  try {
+    return await rpc.request(method, params)
+  } catch (e) {
+    if (e instanceof RpcError && codexModelDenied(e.data)) throw new ModelAccessDenied(e.message)
+    throw e
+  }
+}
 
 export interface CodexOptions {
   rpc: Rpc
@@ -255,7 +269,7 @@ export async function startCodex(
   await rpc.request('initialize', { clientInfo: { name: 'ttyl', title: 'ttyl', version: o.version } })
   rpc.notify('initialized')
   const model = o.model ? { model: o.model } : {}
-  const r = await rpc.request('thread/start', {
+  const r = await codexRequest(rpc, 'thread/start', {
     cwd: o.cwd,
     approvalPolicy: 'never',
     sandbox: 'read-only',
@@ -265,7 +279,7 @@ export async function startCodex(
     ...model,
   })
   return async (prompt) => {
-    const turn = await rpc.request('turn/start', {
+    const turn = await codexRequest(rpc, 'turn/start', {
       threadId: r.thread.id,
       input: inputs({ text: prompt, images: [] }),
       approvalPolicy: 'never',
@@ -276,7 +290,10 @@ export async function startCodex(
     const t = early.get(turnId)
     if (t) finish(t)
     const done = await finished
-    if (done.status === 'failed') throw new Error(done.error?.message ?? 'Codex failed')
+    if (done.status === 'failed') {
+      const message = done.error?.message ?? 'Codex failed'
+      throw codexModelDenied(done.error) ? new ModelAccessDenied(message) : new Error(message)
+    }
     const answer = texts.at(-1)?.trim()
     if (!answer) throw new Error('Codex ended its turn without replying')
     return answer
@@ -439,7 +456,7 @@ export function createCodex(o: CodexOptions): Backend {
     const used = usage && cur.compaction ? { ...usage, context: undefined } : usage
     usage = null
     const tokens = used ? { usage: used } : {}
-    if (t.status === 'failed') cur.done({ text: null, error: t.error?.message ?? 'Codex failed', ...tokens })
+    if (t.status === 'failed') cur.done({ text: null, error: t.error?.message ?? 'Codex failed', modelAccessDenied: codexModelDenied(t.error), ...tokens })
     else cur.done({ text, error: null, ...tokens })
   }
 
@@ -503,14 +520,15 @@ export function createCodex(o: CodexOptions): Backend {
     const saved = existsSync(threadFile) ? readFileSync(threadFile, 'utf8').trim() : ''
     if (saved) {
       try {
-        const r = await o.rpc.request('thread/resume', { threadId: saved, ...base })
+        const r = await codexRequest(o.rpc, 'thread/resume', { threadId: saved, ...base })
         o.nativeId?.(r.thread.id)
         return r.thread.id
       } catch (e) {
+        if (e instanceof ModelAccessDenied) throw e
         log(`couldn't resume ${saved}, starting fresh: ${(e as Error).message}`)
       }
     }
-    const r = await o.rpc.request('thread/start', { ...base, developerInstructions: o.instructions })
+    const r = await codexRequest(o.rpc, 'thread/start', { ...base, developerInstructions: o.instructions })
     writeFileSync(threadFile, r.thread.id, { mode: 0o600 })
     o.nativeId?.(r.thread.id)
     return r.thread.id
@@ -543,7 +561,7 @@ export function createCodex(o: CodexOptions): Backend {
       const threadId = await begin()
       const done = new Promise<TurnResult>((resolve) => (turn = { id: null, texts: [], done: resolve }))
       const policy = codexPolicy(mode, o.writableRoots, socket)
-      const r = await o.rpc.request('turn/start', {
+      const r = await codexRequest(o.rpc, 'turn/start', {
         threadId,
         input: inputs(input),
         approvalPolicy: policy.approvalPolicy,
