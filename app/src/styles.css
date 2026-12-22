@@ -3822,6 +3822,13 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 /* R1: what scrolls up under the header fades out instead of being cut. */
 .router-scroll::before { content: ''; position: sticky; top: 0; display: block; height: 56px; margin-bottom: -56px; flex: none; background: linear-gradient(var(--p-card), transparent); z-index: 1; pointer-events: none; }
 .router-lines { flex: none; list-style: none; margin: 0; padding: 0 var(--router-gutter) 20px; display: flex; flex-direction: column; gap: 12px; line-height: 22px; }
+/* The window turns selection off (html, body), so a surface that is read rather
+   than clicked turns it back on, as a mate's box already does (.messages). Here
+   a drag selects across lines and the Edit menu's Copy (Mod+C) puts them on the
+   clipboard, top line first. The controls between the lines stay unselectable,
+   so a drag over two messages copies what they say, not the buttons' labels. */
+.router-lines { user-select: text; -webkit-user-select: text; }
+.router-lines button, .router-lines kbd { user-select: none; -webkit-user-select: none; }
 .router-line { display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .router-line.owner .router-text { color: var(--text); font-size: 17px; font-weight: 600; line-height: 1.4; }
 .router-line.pending { opacity: 0.7; }
@@ -4289,6 +4296,9 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .home-ask-send:disabled { cursor: default; }
 .home-captain { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--edge); background: var(--fill-soft); }
 .home-captain p { margin: 0; }
+/* The Captain's answers on the project home read like the panel's transcript, so they select and copy the same way. */
+.home-captain { user-select: text; -webkit-user-select: text; }
+.home-captain button, .home-captain kbd { user-select: none; -webkit-user-select: none; }
 .home-captain-head { display: flex; align-items: center; gap: 8px; font: var(--t-small) var(--font); }
 .home-captain-head b { font-weight: 600; color: var(--text); }
 .home-captain-text, .home-captain-owner { font: var(--t-body) var(--font); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
