@@ -653,7 +653,7 @@ impl Catalog {
                 } else if let Some((_, answer)) = success {
                     offered(a, Some(&answer.models))
                 } else {
-                    offered(a, self.ask.then_some(&[]))
+                    offered(a, (self.ask && installed_stamp.is_some()).then_some(&[]))
                 };
                 let unavailable_models: Vec<_> = connection
                     .into_iter()

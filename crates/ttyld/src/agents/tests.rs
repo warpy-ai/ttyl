@@ -295,7 +295,7 @@ async fn asks_installed_agents_and_remembers() {
   case "$line" in
     *'"initialize"'*) echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{}}}' ;;
     *'"session/new"'*) echo '{"jsonrpc":"2.0","method":"session/update","params":{}}'
-      echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1","models":{"currentModelId":"fast","availableModels":[{"modelId":"fast","name":"Fast"},{"modelId":"deep[effort=high]","name":"Deep"}]}}}' ;;
+      echo '{"jsonrpc":"2.0","id":3,"result":{"sessionId":"s1","models":{"currentModelId":"fast","availableModels":[{"modelId":"fast","name":"Fast"},{"modelId":"deep[effort=high]","name":"Deep"}]}}}' ;;
   esac
 done"#,
     );
@@ -307,7 +307,7 @@ done"#,
         r#"while IFS= read -r line; do
   case "$line" in
     *'"initialize"'*) echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"list":{}}}}}' ;;
-    *'"session/new"'*) echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1"}}' ;;
+    *'"session/new"'*) echo '{"jsonrpc":"2.0","id":3,"result":{"sessionId":"s1"}}' ;;
   esac
 done"#,
     );
