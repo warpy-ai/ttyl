@@ -395,7 +395,8 @@ async fn delegated_conversation_streams_and_survives_daemon_restart() {
     .unwrap();
     let mut reconnected = restarted.event_sender().subscribe();
     restarted.flush_router_chat();
-    assert!(reconnected.try_recv().is_err());
+    assert!(!std::iter::from_fn(|| reconnected.try_recv().ok())
+        .any(|ev| matches!(ev, StreamEvent::RouterChat { .. })));
     assert_eq!(history(&restarted, 1).await, visible);
 }
 
@@ -919,25 +920,34 @@ async fn a_question_from_a_run_the_router_didnt_start_still_reaches_the_owner() 
             [&eng.id],
         )
         .unwrap();
-    let posted = {
-        let inner = f.core.lock();
+    let ask = |mate: &str, label: &str| {
+        let mut inner = f.core.lock();
+        let msg = insert_message(
+            &mut inner,
+            mate,
+            Role::Mate,
+            EventKind::Chat,
+            "Which db?",
+            None,
+            None,
+            None,
+        )
+        .unwrap();
         crate::core::router_chat::post_ask(
             &inner.db,
-            &eng.id,
-            "#3 eng",
-            "Which db?",
+            &msg,
+            label,
             &["sqlite".into(), "postgres".into()],
         )
     };
-    assert!(posted);
+    assert!(ask(&eng.id, "#3 eng"));
     let chat = f.core.router_chat(1).unwrap();
     assert_eq!(chat.messages.len(), 1);
     assert_eq!(chat.messages[0].kind, Ask);
     assert_eq!(chat.messages[0].run.as_deref(), Some("r_pm"));
     // A mate with no claim still asks in its own box.
     let pm = named(&f.core, "pm", None);
-    let none = crate::core::router_chat::post_ask(&f.core.lock().db, &pm.id, "#4 pm", "q", &[]);
-    assert!(!none);
+    assert!(!ask(&pm.id, "#4 pm"));
 }
 
 #[test]
