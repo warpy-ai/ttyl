@@ -498,7 +498,7 @@ export function PanelMic({ bridge, id }: { bridge: Bridge; id: string }) {
     line()?.focus()
     micDown(bridge, id)
   }
-  const title = off ? t('Voice is off. Turn it on in Mates › Voice') : t('Hold to talk, or click to start and stop')
+  const title = off ? t('Voice is off. Turn it on in Settings › Voice & alerts') : t('Hold to talk, or click to start and stop')
   return (
     <button
       type="button"

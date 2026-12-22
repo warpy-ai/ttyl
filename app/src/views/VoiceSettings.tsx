@@ -41,7 +41,7 @@ const ALERT_ROWS: { key: Exclude<AlertKey, 'sound'>; label: string; detail: stri
  */
 const DICTATION_MODES: { mode: VoiceMode; label: string }[] = [
   { mode: 'off', label: t('Off') },
-  { mode: 'push_to_talk', label: t('Hold to talk') },
+  { mode: 'push_to_talk', label: t('Push to talk') },
   { mode: 'open_mic', label: t('Open mic') },
 ]
 

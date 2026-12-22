@@ -58,15 +58,15 @@ test('the page offers the dictation mode the panel mic points at, showing the cu
   const row = host.querySelector('.set-voice-dictation')!
   expect(row).not.toBeNull()
   expect(row.textContent).toContain('Dictation')
-  expect(seg(host).map((b) => b.textContent)).toEqual(['Off', 'Hold to talk', 'Open mic'])
+  expect(seg(host).map((b) => b.textContent)).toEqual(['Off', 'Push to talk', 'Open mic'])
   const pressed = seg(host).find((b) => b.getAttribute('aria-checked') === 'true' || b.getAttribute('aria-pressed') === 'true')
-  expect(pressed?.textContent).toBe('Hold to talk')
+  expect(pressed?.textContent).toBe('Push to talk')
 })
 
 test('choosing a mode tells the shell, so the mic in every panel comes alive', async () => {
   const { bridge, set } = harness('off')
   const host = await render(bridge)
-  await act(async () => seg(host).find((b) => b.textContent === 'Hold to talk')!.click())
+  await act(async () => seg(host).find((b) => b.textContent === 'Push to talk')!.click())
   await settle()
   expect(set).toEqual(['push_to_talk'])
 })
