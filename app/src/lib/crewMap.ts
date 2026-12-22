@@ -265,10 +265,12 @@ export interface CrewMapSettings {
   pins: CrewMapPin[]
   /** When a trigger or a Rescan last scanned, in ms. */
   scanned_at?: number
-  /** The proposal card still open, with the map it holds. */
-  proposal?: { card: string; text: string } | null
-  /** An automatic change can be undone. */
+  /** The proposal card still open, with the map it holds; a route change from Captain also has the map it was drafted against as `base`. */
+  proposal?: { card: string; text: string; base?: string | null } | null
+  /** An automatic change, or the route change in `undo_route`, can be undone. */
   can_undo?: boolean
+  /** The accepted route change undo puts back, as a line. */
+  undo_route?: string | null
 }
 
 /** `POST .../crew/map/scan`: the draft, read only. */
@@ -359,5 +361,5 @@ export function useCrewMapPlan(bridge: Shell, workspace: number, on = true) {
     [bridge, workspace],
   )
   const undo = useCallback(() => bridge.api<CrewMapFile>('POST', `${path(workspace)}/undo`, {}), [bridge, workspace])
-  return { settings, scan, proposal: settings?.proposal ?? null, canUndo: !!settings?.can_undo, refresh: load, putSettings, rescan, answer, undo }
+  return { settings, scan, proposal: settings?.proposal ?? null, canUndo: !!settings?.can_undo, undoRoute: settings?.undo_route ?? null, refresh: load, putSettings, rescan, answer, undo }
 }

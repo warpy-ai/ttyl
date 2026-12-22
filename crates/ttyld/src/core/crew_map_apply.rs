@@ -89,7 +89,7 @@ pub(super) fn store_pins(db: &Connection, n: u32, keys: &[String]) -> rusqlite::
 }
 
 /// Workspace `n`'s map file as text, when it has one.
-fn stored_text(inner: &super::Inner, n: u32) -> Option<String> {
+pub(super) fn stored_text(inner: &super::Inner, n: u32) -> Option<String> {
     std::fs::read_to_string(crew::map_path(&inner.data_dir, n)).ok()
 }
 
@@ -173,7 +173,7 @@ fn pinned_note(kept: usize) -> String {
 }
 
 /// 64-bit FNV-1a, so a fingerprint stays the same between ttyld versions.
-fn fnv(s: &str) -> u64 {
+pub(super) fn fnv(s: &str) -> u64 {
     s.bytes().fold(0xcbf29ce484222325, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
     })
@@ -327,6 +327,7 @@ impl Core {
     pub fn crew_map_settings(&self, n: u32) -> Result<CrewMapSettings> {
         workspaces::check_n(n)?;
         let inner = self.lock();
+        super::crew_map_route::recover(&inner, n);
         let current = current_map(stored_text(&inner, n).as_deref());
         let keys = load_pins(&inner.db, n);
         let scanned_at = inner
@@ -341,7 +342,7 @@ impl Core {
         let proposal = inner
             .db
             .query_row(
-                "SELECT c.id, p.text FROM router_chat c
+                "SELECT c.id, p.text, p.base FROM router_chat c
                  JOIN crew_map_proposals p ON p.card = c.id
                  WHERE c.workspace = ?1 AND c.state = 'map_proposal'
                  ORDER BY c.created_at DESC LIMIT 1",
@@ -350,6 +351,7 @@ impl Core {
                     Ok(CrewMapProposal {
                         card: r.get(0)?,
                         text: r.get(1)?,
+                        base: r.get(2)?,
                     })
                 },
             )
@@ -363,6 +365,8 @@ impl Core {
             )
             .optional()?
             .unwrap_or(false);
+        let undo_route = super::crew_map_route::undo_line(&inner.db, n);
+        let can_undo = can_undo || undo_route.is_some();
         Ok(CrewMapSettings {
             workspace: n,
             mode: load_mode(&inner.db, n),
@@ -370,6 +374,7 @@ impl Core {
             scanned_at,
             proposal,
             can_undo,
+            undo_route,
         })
     }
 
@@ -577,9 +582,13 @@ impl Core {
         Ok(out)
     }
 
-    /// Puts back the map from before the last automatic apply.
+    /// Puts back the map from before the last route change the owner
+    /// accepted (`crew_map_route.rs`), or else the last automatic apply.
     pub fn undo_crew_map(&self, n: u32) -> Result<CrewMapFile> {
         workspaces::check_n(n)?;
+        if let Some(done) = self.undo_map_route(n) {
+            return done;
+        }
         let prev: Option<String> = {
             let inner = self.lock();
             inner
@@ -621,6 +630,25 @@ impl Core {
         answer: MapProposalAnswer,
     ) -> Result<MapProposalAnswered> {
         workspaces::check_n(n)?;
+        if answer == MapProposalAnswer::Accept {
+            let route = {
+                let inner = self.lock();
+                router_chat::open_map_card(&inner.db, n, card, "map_proposal")?;
+                inner
+                    .db
+                    .query_row(
+                        "SELECT route IS NOT NULL FROM crew_map_proposals
+                         WHERE card = ?1 AND workspace = ?2",
+                        params![card, n],
+                        |r| r.get::<_, bool>(0),
+                    )
+                    .optional()?
+                    .unwrap_or(false)
+            };
+            if route {
+                return self.accept_map_route(n, card);
+            }
+        }
         let text: String = {
             let inner = self.lock();
             router_chat::open_map_card(&inner.db, n, card, "map_proposal")?;
@@ -853,6 +881,28 @@ pub(super) fn post_proposal(
     line: &str,
     text: &str,
 ) -> Result<Option<String>> {
+    post_proposal_with(db, n, line, text, None)
+}
+
+/// What a route change card keeps besides its map (`crew_map_route.rs`):
+/// the typed edit, the revisions it was drafted against, and the map in
+/// use as text for the card's diff.
+pub(super) struct RouteMeta {
+    pub route: String,
+    pub map_rev: String,
+    pub pins_rev: String,
+    pub base: String,
+}
+
+/// [`post_proposal`], with `route` kept on the card when it is a route
+/// change. An open card with the same map becomes that route change.
+pub(super) fn post_proposal_with(
+    db: &Connection,
+    n: u32,
+    line: &str,
+    text: &str,
+    route: Option<&RouteMeta>,
+) -> Result<Option<String>> {
     let open: Vec<(String, String)> = db
         .prepare(
             "SELECT c.id, p.text FROM router_chat c
@@ -865,6 +915,13 @@ pub(super) fn post_proposal(
         })
         .unwrap_or_default();
     if let Some((id, _)) = open.iter().find(|(_, t)| t == text) {
+        if let Some(m) = route {
+            db.execute(
+                "UPDATE crew_map_proposals SET route = ?2, map_rev = ?3, pins_rev = ?4, base = ?5
+                 WHERE card = ?1",
+                params![id, m.route, m.map_rev, m.pins_rev, m.base],
+            )?;
+        }
         return Ok(Some(id.clone()));
     }
     for (id, _) in &open {
@@ -873,9 +930,19 @@ pub(super) fn post_proposal(
     let card = router_chat::post_map_card(db, n, "map_proposal", line);
     if let Some(id) = &card {
         db.execute(
-            "INSERT INTO crew_map_proposals (card, workspace, text, created_at)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![id, n, text, super::now_ms()],
+            "INSERT INTO crew_map_proposals
+               (card, workspace, text, created_at, route, map_rev, pins_rev, base)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                id,
+                n,
+                text,
+                super::now_ms(),
+                route.map(|m| &m.route),
+                route.map(|m| &m.map_rev),
+                route.map(|m| &m.pins_rev),
+                route.map(|m| &m.base),
+            ],
         )?;
     }
     Ok(card)
@@ -898,6 +965,11 @@ pub(super) fn settle_after_write(db: &Connection, n: u32) {
         );
     }
     let _ = db.execute("UPDATE workspaces SET map_undo = NULL WHERE n = ?1", [n]);
+    // A route change in flight keeps its row: it is the writer.
+    let _ = db.execute(
+        "DELETE FROM crew_map_route_undo WHERE workspace = ?1 AND state = 'applied'",
+        [n],
+    );
     let _ = db.execute(
         "DELETE FROM crew_map_proposals WHERE workspace = ?1 AND card IN
            (SELECT id FROM router_chat WHERE state IN ('map_superseded', 'map_accepted', 'map_declined'))",

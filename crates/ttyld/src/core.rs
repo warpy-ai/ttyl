@@ -5765,6 +5765,7 @@ mod crew_guard;
 mod crew_map_apply;
 mod crew_map_edit;
 mod crew_map_pins;
+mod crew_map_route;
 mod crew_proposals;
 mod crew_queue;
 mod crew_review_ci;

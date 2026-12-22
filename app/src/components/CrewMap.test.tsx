@@ -350,6 +350,13 @@ test('Undo shows when ttyld says there is a change to undo', async () => {
   await done()
 })
 
+test('Undo after a route change from Captain names that change', async () => {
+  const settings = { workspace: 1, mode: 'propose', pins: [], can_undo: true, undo_route: 'Put `app` → `review` back to `end`' }
+  const { el, done } = await mount(bridgeWith([], () => null, { settings }))
+  expect(button(el, 'Undo').title).toBe('Put `app` → `review` back to `end`')
+  await done()
+})
+
 test('unpinning an edge lets go of every pinned line on it', async () => {
   const calls: Call[] = []
   const pins = [

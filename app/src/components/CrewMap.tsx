@@ -345,7 +345,7 @@ export function CrewMap({
   const undo = () =>
     void run(async () => {
       setFile(await plan.undo())
-      setNote(t('Put back the map from before the last automatic change.'))
+      setNote(plan.undoRoute ? t('Put the route back as it was.') : t('Put back the map from before the last automatic change.'))
       await plan.refresh()
     })
   return (
@@ -362,7 +362,7 @@ export function CrewMap({
           {t('Edit map')}
         </button>
         {plan.canUndo && (
-          <button className="btn" title={t('Undo the last automatic change')} disabled={busy !== null} onClick={undo}>
+          <button className="btn" title={plan.undoRoute ?? t('Undo the last automatic change')} disabled={busy !== null} onClick={undo}>
             {t('Undo')}
           </button>
         )}
@@ -372,7 +372,7 @@ export function CrewMap({
           {note}
         </p>
       )}
-      {proposal && <ProposalCard from={file.text} to={proposal.text} why={plan.scan?.note ?? null} busy={busy !== null} answer={(a) => void answer(a)} />}
+      {proposal && <ProposalCard from={proposal.base ?? file.text} to={proposal.text} why={plan.scan?.note ?? null} busy={busy !== null} answer={(a) => void answer(a)} />}
       {file.error && <p className="crew-map-error">{t('The saved map is broken, so the default map runs instead: {error}', { error: file.error })}</p>}
       {file.warnings.length > 0 && <Problems error={null} warnings={file.warnings} />}
       {failed && <p className="crew-map-error">{t("Can't reach ttyld.")}</p>}

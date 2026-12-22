@@ -96,6 +96,13 @@ proposal: nothing changes until they set it. `max_mode` is never auto while \
 - When your reply is about a file or artifact the owner attached, add \"refs\": [{\"file\": \
 \"<its name as listed>\", \"line\": <a line number, only when you know one>}] (at most 3); \
 the owner sees each as a chip under your reply.\n\
+- When the owner asks to change where one stage's work goes next (\"send successful app work \
+to review\"), add \"route\": {\"stage\": \"<the stage whose edge changes>\", \"edge\": \"<the \
+stage that edge goes to now>\", \"to\": \"<the stage it should go to, or end>\", \"when\": \
+\"<its new condition, only when the owner changes it>\"}, naming only stages in the crew map \
+above. One route change per answer, never as a task. Say in the reply that it is a card for \
+them to accept: nothing changes until they do. Adding or removing stages or roles is an edit \
+for the map editor, not a route change.\n\
 - Keep the reply to a few lines.";
 
 fn deadline() -> Duration {
@@ -118,6 +125,9 @@ pub(super) struct Answer {
     pub bounds: Option<Bounds>,
     /// Attachments its reply is about, as (name, line), up to [`MAX_REFS`].
     pub refs: Vec<(String, Option<u32>)>,
+    /// One crew map route change it proposes (core/crew_map_route.rs),
+    /// posted as a map card for the owner to accept.
+    pub route: Option<super::crew_map_route::RouteEdit>,
 }
 
 /// Reads the router's raw answer. Text that isn't a JSON object with a
@@ -132,6 +142,7 @@ pub(super) fn parse(raw: &str) -> Answer {
             consults: Vec::new(),
             bounds: None,
             refs: Vec::new(),
+            route: None,
         };
     };
     let mut tasks = Vec::new();
@@ -183,8 +194,11 @@ pub(super) fn parse(raw: &str) -> Answer {
             }
         }
     }
+    let route = obj
+        .get("route")
+        .and_then(super::crew_map_route::RouteEdit::from_value);
     let mut reply = text(obj.get("reply"));
-    if reply.is_empty() && tasks.is_empty() && consults.is_empty() {
+    if reply.is_empty() && tasks.is_empty() && consults.is_empty() && route.is_none() {
         reply = truncate(raw.trim(), SAY_CHARS);
     }
     Answer {
@@ -194,6 +208,7 @@ pub(super) fn parse(raw: &str) -> Answer {
         consults,
         bounds,
         refs,
+        route,
     }
 }
 
@@ -2023,7 +2038,7 @@ impl Core {
             }
             None => Err(CoreError::Conflict("no router agent is available".into())),
         };
-        let (reply, wanted, dropped, proposed, named) = match answer {
+        let (reply, wanted, dropped, proposed, named, route) = match answer {
             Ok(raw) => {
                 let mut a = parse(&raw);
                 if !a.consults.is_empty() {
@@ -2081,6 +2096,7 @@ impl Core {
                             a.dropped += b.dropped;
                             a.tasks = tasks;
                             a.bounds = a.bounds.or(b.bounds);
+                            a.route = a.route.or(b.route);
                             if !b.refs.is_empty() {
                                 a.refs = b.refs;
                             }
@@ -2097,7 +2113,7 @@ impl Core {
                         }
                     }
                 }
-                (a.reply, a.tasks, a.dropped, a.bounds, a.refs)
+                (a.reply, a.tasks, a.dropped, a.bounds, a.refs, a.route)
             }
             Err(CoreError::ModelAccess(reason)) => return self.hold_router_say(n, said, &reason),
             Err(e) if e.is_timeout() => (
@@ -2106,6 +2122,7 @@ impl Core {
                 0,
                 None,
                 Vec::new(),
+                None,
             ),
             Err(e) => (
                 format!("I couldn't answer: {e}. Nothing was queued."),
@@ -2113,7 +2130,28 @@ impl Core {
                 0,
                 None,
                 Vec::new(),
+                None,
             ),
+        };
+        // A route change is ttyld's to check and post: its outcome is the
+        // reply, whatever the model said it would be.
+        let reply = match &route {
+            None => reply,
+            Some(edit) => {
+                use super::crew_map_route::Proposed;
+                match self.propose_route(n, edit) {
+                    Proposed::Card(_) => {
+                        "I posted the route change as a card on the Crew map tab, \
+                                          with the map before and after. Nothing changes until you \
+                                          accept it."
+                            .to_owned()
+                    }
+                    Proposed::Already(why) => format!("Nothing to change: {why}."),
+                    Proposed::Refused(why) => {
+                        format!("I can't make that route change: {why}. The map stays as it is.")
+                    }
+                }
+            }
         };
         let (queued, reply_id) = {
             let inner = self.lock();
