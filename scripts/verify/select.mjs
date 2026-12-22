@@ -21,7 +21,8 @@ if (SURFACE === 'home') {
   await page.evaluate(() =>
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', code: 'KeyP', metaKey: true, bubbles: true })),
   )
-  await sleep(1500)
+  await page.waitForSelector('.home-captain', { timeout: 20_000 })
+  await sleep(800)
 } else {
   await captain(page)
 }
@@ -38,17 +39,36 @@ if (n < 2) {
 // The computed value is the claim for a `user-select` fix on its own.
 out.computed = { text: out.probe[TEXT].nodes[0].userSelect, composer: out.probe[COMPOSER].nodes[0]?.userSelect ?? null }
 
-const at = async (i, from, to) => {
-  await reveal(page, TEXT, i)
-  return charRect(page, TEXT, i, from, to)
+// Rects for one drag, taken together: scroll once, then measure both. Revealing
+// the second node between the two measurements scrolls the first one's rect out
+// from under the pointer, and the drag then selects only the second paragraph.
+const span = async (ia, fa, ta, ib, fb, tb) => {
+  await reveal(page, TEXT, ia)
+  const a = await charRect(page, TEXT, ia, fa, ta)
+  const b = await charRect(page, TEXT, ib, fb, tb)
+  return { a, b }
 }
 
 // 1. Part of one message: the first 24 characters of one paragraph.
-out.checks.partOfOne = await dragCopy(page, await at(n - 2, 0, 1), await at(n - 2, 0, 24))
+{
+  const { a, b } = await span(n - 2, 0, 1, n - 2, 0, 24)
+  out.checks.partOfOne = { want: b.text, ...(await dragCopy(page, a, b)) }
+  out.checks.partOfOne.exact = out.checks.partOfOne.clip === b.text
+}
 
-// 2. Across two adjacent messages: into the last paragraph.
-out.checks.acrossTwo = await dragCopy(page, await at(n - 2, 0, 1), await at(n - 1, 0, 400))
-out.checks.acrossTwo.spansTwo = out.checks.acrossTwo.selected.includes('\n') || out.checks.acrossTwo.selected.length > 200
+// 2. Across two adjacent messages: from the second-last into the last.
+{
+  const { a, b } = await span(n - 2, 0, 1, n - 1, 0, 400)
+  out.checks.acrossTwo = await dragCopy(page, a, b)
+  const tails = await page.evaluate(
+    (s, i) => [...document.querySelectorAll(s)].slice(i).map((el) => (el.textContent || '').trim().slice(0, 30)),
+    TEXT,
+    n - 2,
+  )
+  // Both paragraphs' opening words have to be in what came off the clipboard.
+  out.checks.acrossTwo.spansTwo = tails.every((t) => out.checks.acrossTwo.clip.includes(t))
+  out.checks.acrossTwo.wanted = tails
+}
 
 // 3. Paste into a plain field, so the clipboard is proved by a consumer.
 await page.evaluate(() => {
@@ -69,6 +89,15 @@ out.checks.pasted = await page.evaluate(() => {
 })
 
 // 4. The composer still selects its own text, and is not dragged over as prose.
+// Clear it first: the `commands: ['Copy']` presses above also type a literal `c`
+// into whatever field has focus, which is the harness, not a product bug.
+await page.evaluate((s) => {
+  const t = document.querySelector(s)
+  const set = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set
+  t.focus()
+  set.call(t, '')
+  t.dispatchEvent(new Event('input', { bubbles: true }))
+}, COMPOSER)
 await page.click(COMPOSER)
 await page.keyboard.type('a draft the owner is editing')
 await sleep(250)
@@ -88,18 +117,27 @@ out.checks.composerDrag = await page.evaluate((s) => {
   return { picked, ok: picked.length > 0 }
 }, COMPOSER)
 
-// 5. Controls stay unselectable, so a drag over a chip does not highlight it.
-out.checks.controls = await page.evaluate(() =>
-  [...document.querySelectorAll('.router-line .btn, .home-captain-links .btn, .router-ref, .router-artifact')]
-    .slice(0, 6)
-    .map((el) => ({ label: (el.textContent || '').trim().slice(0, 24), userSelect: getComputedStyle(el).webkitUserSelect })),
-)
+// 5. Controls stay unselectable, so a drag over two messages copies what they
+// say and not a button's label. The prose fixture has no controls by design;
+// run with Q='?crew&captain' for a transcript that has run tags, asks and refs.
+out.checks.controls = await page.evaluate(() => {
+  const nodes = [...document.querySelectorAll('.router-lines button, .router-lines kbd, .home-captain button, .home-captain kbd')]
+  return {
+    count: nodes.length,
+    selectable: nodes
+      .filter((el) => getComputedStyle(el).webkitUserSelect !== 'none')
+      .map((el) => (el.textContent || '').trim().slice(0, 24)),
+    sample: nodes.slice(0, 6).map((el) => ({ label: (el.textContent || '').trim().slice(0, 24), userSelect: getComputedStyle(el).webkitUserSelect })),
+  }
+})
 
 const failed = Object.entries({
-  partOfOne: out.checks.partOfOne.copied,
+  partOfOne: out.checks.partOfOne.copied && out.checks.partOfOne.exact,
   acrossTwo: out.checks.acrossTwo.copied && out.checks.acrossTwo.spansTwo,
   pasted: out.checks.pasted.ok,
   composerDrag: out.checks.composerDrag.ok,
+  // No control anywhere in a reading surface may be selectable.
+  controls: out.checks.controls.selectable.length === 0,
 })
   .filter(([, ok]) => !ok)
   .map(([k]) => k)

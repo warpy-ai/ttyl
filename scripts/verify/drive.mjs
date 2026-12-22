@@ -63,7 +63,10 @@ export async function open({ q = process.env.Q ?? '?crew&team&seed=prose', width
   })
   page.on('pageerror', (e) => console.error('PAGEERROR', e.message))
   await page.goto(`http://localhost:${PORT}/${q}`, { waitUntil: 'networkidle2' })
-  await sleep(2500)
+  // A cold Vite compiles the whole app on the first request, so wait for the
+  // shell to mount rather than sleeping a guessed amount.
+  await page.waitForFunction(() => document.querySelector('#root')?.children.length > 0, { timeout: 60_000 })
+  await sleep(1200)
   return { browser, page }
 }
 
@@ -72,7 +75,8 @@ export const captain = async (page) => {
   await page.evaluate(() =>
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '0', code: 'Digit0', metaKey: true, bubbles: true })),
   )
-  await sleep(1500)
+  await page.waitForSelector('.router-lines', { timeout: 20_000 })
+  await sleep(800)
 }
 
 /**
