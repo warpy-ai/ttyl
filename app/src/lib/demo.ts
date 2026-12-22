@@ -561,6 +561,29 @@ export function createDemoBridge(): Shell {
       return { ...a, catalog: fresh(source) }
     })
   }
+  /**
+   * `?seed=prose`: a Captain transcript that is nothing but prose, for proving
+   * text selection, Copy and paste (scripts/verify/README.md). Every line is a
+   * plain `text` line, so each renders one `.router-text` paragraph, the lines
+   * are adjacent so a drag can cross two of them, and each is long enough to
+   * wrap at 1440px. The timestamps are fixed offsets, so two runs select the
+   * same characters. It overrides the other Captain seeds and works with
+   * `?team` too, where the Captain seeds below do not apply and the transcript
+   * has no two adjacent wrapping paragraphs for a drag to span.
+   */
+  const proseSeeded = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('seed') === 'prose'
+  const captainProse = (): RouterChatLine[] => {
+    const t = now()
+    const line = (ago: number, id: string, role: RouterChatLine['role'], text: string): RouterChatLine => ({ id, role, text, tasks: [], created_at: t - ago * 1000 })
+    return [
+      line(600, 'prose1', 'owner', 'Where did the queued writes fix land, and is it safe to cut the Friday build from it?'),
+      line(540, 'prose2', 'router', 'It landed in the share endpoint, not the writer: the queue now drains on a timer instead of on every append, so a slow disk stops blocking the reply.'),
+      line(480, 'prose3', 'router', 'Friday is safe from it. The change is behind the same timeout the rate limit uses, and both have been green in CI since Tuesday morning.'),
+      line(420, 'prose4', 'owner', 'Good. What is still open on it that I would want to know before the build goes out?'),
+      line(360, 'prose5', 'router', 'One thing: a drain that fails mid-batch retries the whole batch rather than the rest of it, so a repeated failure writes the early rows twice.'),
+      line(300, 'prose6', 'router', 'That is only reachable when the disk is already refusing writes, so it reads as a follow-up rather than something to hold the build for.'),
+    ]
+  }
   const captainR1 = (who: (name: string) => string | undefined): RouterChatLine[] => {
     const t = now()
     const line = (ago: number, l: Omit<RouterChatLine, 'tasks' | 'created_at'>): RouterChatLine => ({ tasks: [], created_at: t - ago * 1000, ...l })
@@ -2680,6 +2703,8 @@ export function createDemoBridge(): Shell {
         setTimeout(() => events.emit({ type: 'talking', talk }), 300)
       }
       const seeded = (): RouterChatLine[] => {
+        // `?seed=prose`: a prose-only transcript for selection and clipboard checks, in `?team` too.
+        if (n === 1 && proseSeeded()) return captainProse()
         // `?crew` alone: C7's bounce card, LIN-57 back in implement with code, perf free to take it.
         if (!team && n === 1 && (steerStory() === 's3' || steerStory() === 's6')) return demoBounds.story(now())
         if (!team && n === 1 && steerStory() === 's4') return demoBounds.steers(now())
