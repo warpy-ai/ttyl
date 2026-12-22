@@ -276,6 +276,16 @@ fn changes_that_break_the_map_or_its_order_are_refused() {
         Some("the spec is ready")
     ))
     .contains("never be used"));
+    // The reverse order: a later edge with the same condition would never
+    // be used once the earlier one takes it.
+    let why = refused(edit(
+        "triage",
+        Some("app"),
+        "app",
+        Some("only a review is asked"),
+    ));
+    assert!(why.contains("comes later"), "{why}");
+    assert!(why.contains("review"), "{why}");
     // A `when` is one line: it can't write a guard (or anything else) in.
     let why = refused(edit(
         "app",
@@ -496,6 +506,54 @@ fn a_restart_mid_apply_or_mid_undo_finishes_or_rolls_back() {
     assert!(f.core.crew_map_settings(1).unwrap().can_undo);
     f.core.undo_crew_map(1).unwrap();
     assert_eq!(file_text(&f, 1).unwrap(), MAP);
+}
+
+#[test]
+fn a_failed_second_change_leaves_the_first_one_undoable() {
+    let f = mapped(false);
+    let a = card_of(f.core.propose_route(1, &to_review()));
+    accept(&f, 1, &a).unwrap();
+    let after_a = file_text(&f, 1).unwrap();
+    let b = card_of(f.core.propose_route(
+        1,
+        &edit("review", Some("end"), "end", Some("approved and merged")),
+    ));
+    // The map can't be written: a directory sits where its temp file goes.
+    let tmp = crate::core::crew::map_path(&f.core.lock().data_dir, 1).with_extension("yml.tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    assert!(accept(&f, 1, &b).is_err());
+    std::fs::remove_dir_all(&tmp).unwrap();
+    assert_eq!(file_text(&f, 1).unwrap(), after_a);
+    assert!(f.core.crew_map_settings(1).unwrap().can_undo);
+    f.core.undo_crew_map(1).unwrap();
+    assert_eq!(file_text(&f, 1).unwrap(), MAP);
+    assert_eq!(card_state(&f, 1, &a), "map_undone");
+}
+
+#[test]
+fn a_restart_before_the_second_change_writes_keeps_the_first_undoable() {
+    let f = mapped(false);
+    let a = card_of(f.core.propose_route(1, &to_review()));
+    accept(&f, 1, &a).unwrap();
+    // B's row went in, holding A's in `prev`, and ttyld stopped before
+    // writing the map.
+    f.core
+        .lock()
+        .db
+        .execute(
+            "UPDATE crew_map_route_undo SET
+               prev = json_object('card', card, 'stage', stage, 'route', route,
+                 'before_text', before_text, 'before_pins', before_pins,
+                 'after_rev', after_rev, 'after_pins', after_pins, 'at', at),
+               card = 'b', state = 'applying', stage = 'review', route = '{}',
+               before_text = 'x', after_rev = 'f:0'",
+            [],
+        )
+        .unwrap();
+    assert!(f.core.crew_map_settings(1).unwrap().can_undo);
+    f.core.undo_crew_map(1).unwrap();
+    assert_eq!(file_text(&f, 1).unwrap(), MAP);
+    assert_eq!(card_state(&f, 1, &a), "map_undone");
 }
 
 #[test]

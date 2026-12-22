@@ -276,6 +276,19 @@ fn derive(inner: &Inner, n: u32, edit: &RouteEdit) -> std::result::Result<Derive
             ));
         }
     }
+    // A changed condition that a later edge already has takes that edge's
+    // work first, so the later edge would never be used.
+    if !same_when(&new.when, &old.when) {
+        if let Some(e) = stage.to[i + 1..]
+            .iter()
+            .find(|e| same_when(&e.when, &new.when))
+        {
+            return Err(format!(
+                "{} comes later with the same condition, so it would never be used",
+                edge_line(&stage.name, e)
+            ));
+        }
+    }
     if new.when.is_none() && i + 1 < stage.to.len() {
         return Err(format!(
             "with no `when`, {} would take every run and the edges after it would never be used",
@@ -399,7 +412,7 @@ pub(super) fn recover(inner: &Inner, n: u32) {
         "applying" if now == after_rev => {
             let _ = store_pins(db, n, &keys(&after_pins));
             let _ = db.execute(
-                "UPDATE crew_map_route_undo SET state = 'applied' WHERE workspace = ?1",
+                "UPDATE crew_map_route_undo SET state = 'applied', prev = NULL WHERE workspace = ?1",
                 [n],
             );
             router_chat::set_map_card(db, &card, "map_accepted");
@@ -416,9 +429,64 @@ pub(super) fn recover(inner: &Inner, n: u32) {
                 [n],
             );
         }
-        // The write never landed (or something else wrote since): nothing
-        // of this change is on disk to finish or undo.
+        // The write never landed: nothing of this change is on disk, and
+        // the change it would have replaced stays undoable.
+        "applying" => put_back_prev(inner, n),
+        // Something else wrote since: nothing of this change is on disk to
+        // finish or undo.
         _ => drop_row(),
+    }
+}
+
+/// The applied route change of workspace `n`, as the JSON object a new
+/// change keeps in `prev` until its own write lands.
+fn applied_row(db: &Connection, n: u32) -> Option<String> {
+    db.query_row(
+        "SELECT json_object('card', card, 'stage', stage, 'route', route,
+           'before_text', before_text, 'before_pins', before_pins,
+           'after_rev', after_rev, 'after_pins', after_pins, 'at', at)
+         FROM crew_map_route_undo WHERE workspace = ?1 AND state = 'applied'",
+        [n],
+        |r| r.get(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+}
+
+/// A route change of workspace `n` didn't write the map: puts back the
+/// applied change it would have replaced, when the map is still the one
+/// that change wrote, and otherwise drops the row.
+fn put_back_prev(inner: &Inner, n: u32) {
+    let db = &inner.db;
+    let prev_rev: Option<String> = db
+        .query_row(
+            "SELECT json_extract(prev, '$.after_rev') FROM crew_map_route_undo
+             WHERE workspace = ?1 AND prev IS NOT NULL",
+            [n],
+            |r| r.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    if prev_rev.is_some_and(|rev| rev == map_rev(inner, n)) {
+        let _ = db.execute(
+            "UPDATE crew_map_route_undo SET
+               state = 'applied',
+               card = json_extract(prev, '$.card'),
+               stage = json_extract(prev, '$.stage'),
+               route = json_extract(prev, '$.route'),
+               before_text = json_extract(prev, '$.before_text'),
+               before_pins = json_extract(prev, '$.before_pins'),
+               after_rev = json_extract(prev, '$.after_rev'),
+               after_pins = json_extract(prev, '$.after_pins'),
+               at = json_extract(prev, '$.at'),
+               prev = NULL
+             WHERE workspace = ?1",
+            [n],
+        );
+    } else {
+        let _ = db.execute("DELETE FROM crew_map_route_undo WHERE workspace = ?1", [n]);
     }
 }
 
@@ -537,11 +605,14 @@ impl Core {
             let before_text = apply::stored_text(&inner, n);
             let before_pins = load_pins(&inner.db, n);
             let after_pins = pins_after(&before_pins, &d, &edit.stage);
+            // The applied change this one replaces stays in `prev` until
+            // the write lands, so a failed write leaves it undoable.
+            let prev = applied_row(&inner.db, n);
             inner.db.execute(
                 "INSERT OR REPLACE INTO crew_map_route_undo
                    (workspace, card, state, stage, route, before_text, before_pins,
-                    after_rev, after_pins, at)
-                 VALUES (?1, ?2, 'applying', ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    after_rev, after_pins, at, prev)
+                 VALUES (?1, ?2, 'applying', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     n,
                     card,
@@ -551,18 +622,17 @@ impl Core {
                     pins_json(&before_pins),
                     rev_of(Some(&d.text)),
                     pins_json(&after_pins),
-                    super::now_ms()
+                    super::now_ms(),
+                    prev
                 ],
             )?;
             if let Err(e) = Self::save_map_locked(&mut inner, n, &d.text) {
-                let _ = inner
-                    .db
-                    .execute("DELETE FROM crew_map_route_undo WHERE workspace = ?1", [n]);
+                put_back_prev(&inner, n);
                 return Err(e);
             }
             store_pins(&inner.db, n, &after_pins)?;
             inner.db.execute(
-                "UPDATE crew_map_route_undo SET state = 'applied' WHERE workspace = ?1",
+                "UPDATE crew_map_route_undo SET state = 'applied', prev = NULL WHERE workspace = ?1",
                 [n],
             )?;
             router_chat::set_map_card(&inner.db, card, "map_accepted");

@@ -1028,6 +1028,9 @@ const MIGRATIONS: &[&str] = &[
         after_pins   TEXT NOT NULL,
         at           INTEGER NOT NULL
     )",
+    // While a route change is `applying`, the applied row it replaces, as a
+    // JSON object, so a failed or interrupted write keeps that one undoable.
+    "ALTER TABLE crew_map_route_undo ADD COLUMN prev TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {
