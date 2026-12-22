@@ -251,6 +251,17 @@ pub enum ChannelFrame {
         #[serde(default)]
         mode: Option<crate::api::PermissionMode>,
     },
+    /// Recheck access just before the worker starts an already queued turn.
+    ModelDispatch {
+        req: u64,
+        msg_id: String,
+        waiting: Vec<String>,
+    },
+    ModelAccessDenied {
+        req: u64,
+        msg_id: String,
+        waiting: Vec<String>,
+    },
     /// The model the agent really runs, as its session reported it at init
     /// (`claude-opus-5-5`), once per turn. The app's footer names it when
     /// the owner picked none. Like a search note, it never resolves an open
@@ -480,6 +491,8 @@ pub enum ChannelFrame {
 pub enum DaemonFrame {
     Welcome {
         mate_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model_generation: Option<u64>,
     },
     /// A message for the session, emitted as `notifications/claude/channel`.
     Event {
@@ -516,20 +529,14 @@ pub enum DaemonFrame {
     /// Drop a message that is still waiting behind the running turn. The
     /// worker confirms with a [`ChannelFrame::Queue`] that lists it in
     /// `dropped`.
-    Unqueue {
-        msg_id: String,
-    },
+    Unqueue { msg_id: String },
     /// Move a waiting message to the front and stop the running turn, so
     /// it runs next.
-    SendNow {
-        msg_id: String,
-    },
+    SendNow { msg_id: String },
     /// Hand a message to the running turn instead of waiting behind it.
     /// The worker takes it out of its queue (and reports the queue again);
     /// with no turn running it simply runs next.
-    Steer {
-        msg_id: String,
-    },
+    Steer { msg_id: String },
     /// The mate's claim on its work was taken away (lapsed, superseded or the
     /// run canceled): `git push` is blocked at once, until a new claim's
     /// event arrives (#657).
@@ -541,13 +548,9 @@ pub enum DaemonFrame {
     /// The claim the mate holds now, sent when its worker connects (#910): a
     /// restarted worker may have missed the event that carried the epoch, and
     /// would keep sending an old one. The worker adopts it.
-    Claim {
-        epoch: i64,
-    },
+    Claim { epoch: i64 },
     /// Stop one of the mate's subagents. Engines without subagents ignore it.
-    StopSubagent {
-        task_id: String,
-    },
+    StopSubagent { task_id: String },
     /// Compact the conversation now, while its prompt cache is warm: a
     /// turn of its own, behind any running one, with no reply. Answered by
     /// the [`ChannelFrame::TurnUsage`] whose `compaction` says how it
@@ -583,10 +586,7 @@ pub enum DaemonFrame {
         jpegs: Vec<String>,
     },
     /// A successful ack that carries text back to the tool (`read_box`).
-    Answer {
-        req: u64,
-        text: String,
-    },
+    Answer { req: u64, text: String },
 }
 
 /// One call on the workspace's shared browser. `tab` is a tab id from

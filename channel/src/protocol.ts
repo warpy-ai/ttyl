@@ -174,7 +174,7 @@ export interface ArtifactAck {
 }
 
 export type DaemonFrame =
-  | { type: 'welcome'; mate_id: string }
+  | { type: 'welcome'; mate_id: string; model_generation?: number }
   | { type: 'event'; content: string; meta: EventMeta; attachments?: Attachment[] }
   | { type: 'permission_verdict'; request_id: string; behavior: Behavior }
   /** The mate's effort level and permission mode: on welcome and on change. */
@@ -277,6 +277,8 @@ export type Request =
   | { type: 'mode_applied'; mode: PermissionMode | null }
   /** The model id the session reported at init (`claude-opus-5-5`), for the footer. */
   | { type: 'model_applied'; model: string | null }
+  | { type: 'model_dispatch'; msg_id: string; waiting: string[] }
+  | { type: 'model_access_denied'; msg_id: string; waiting: string[] }
   /**
    * An id of the agent's own the worker made or took up: Claude's session,
    * Codex's thread or an ACP session. ttyld keeps it, so an import never

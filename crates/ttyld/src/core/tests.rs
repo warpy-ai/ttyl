@@ -10091,3 +10091,100 @@ fn a_new_workspace_saved_without_a_crew_field_is_on() {
         .unwrap();
     assert!(off.is_none());
 }
+
+#[tokio::test]
+async fn model_access_holds_mate_queue_across_worker_dispatch_and_recovers() {
+    let f = fixture();
+    let mate = f
+        .core
+        .create(CreateMate {
+            model: Some("codex/test-model".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let (conn, mut rx) = connect(&f.core, &mate.id);
+    f.core.send(to(&[&mate.id], "first")).unwrap();
+    f.core.send(to(&[&mate.id], "second")).unwrap();
+    let original = events(&mut rx);
+    assert_eq!(original.len(), 2);
+
+    let generation = f.core.agents().generation("codex");
+    f.core.agents().deny_model(generation, "codex/test-model");
+
+    let ack = f.core.channel_frame(
+        &mate.id,
+        conn,
+        ChannelFrame::ModelDispatch {
+            req: 1,
+            msg_id: original[0].1.msg_id.clone(),
+            waiting: vec![original[1].1.msg_id.clone()],
+        },
+    );
+    assert!(matches!(ack, Some(DaemonFrame::Answer { text, .. }) if text == "held"));
+    f.core.send(to(&[&mate.id], "third")).unwrap();
+    assert!(events(&mut rx).is_empty());
+    let held = f.core.get(&mate.id).unwrap();
+    assert_eq!(held.model.as_deref(), Some("codex/test-model"));
+    assert!(held.model_access_held);
+
+    f.core.agents().connection_changed("codex", false);
+    f.core.resume_model_dispatch();
+    let sent = events(&mut rx);
+    assert_eq!(
+        sent.iter()
+            .map(|(text, _)| text.as_str())
+            .collect::<Vec<_>>(),
+        ["first", "second", "third"]
+    );
+    assert_eq!(sent[0].1.msg_id, original[0].1.msg_id);
+    assert_eq!(sent[1].1.msg_id, original[1].1.msg_id);
+    f.core.resume_model_dispatch();
+    assert!(events(&mut rx).is_empty());
+}
+
+#[tokio::test]
+async fn a_denial_belongs_to_the_model_that_dispatched() {
+    let f = fixture();
+    let mate = f
+        .core
+        .create(CreateMate {
+            model: Some("codex/earlier".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let (conn, mut rx) = connect(&f.core, &mate.id);
+    f.core.send(to(&[&mate.id], "first")).unwrap();
+    let sent = events(&mut rx);
+    let msg_id = sent[0].1.msg_id.clone();
+    let started = f.core.channel_frame(
+        &mate.id,
+        conn,
+        ChannelFrame::ModelDispatch {
+            req: 1,
+            msg_id: msg_id.clone(),
+            waiting: vec![],
+        },
+    );
+    assert!(
+        matches!(started, Some(DaemonFrame::Answer { text, .. }) if text.parse::<u64>().is_ok())
+    );
+
+    // Settings can stage the new selection while the old turn is active.
+    f.core.lock().live.get_mut(&mate.id).unwrap().rec.model = Some("codex/later".into());
+    let ack = f.core.channel_frame(
+        &mate.id,
+        conn,
+        ChannelFrame::ModelAccessDenied {
+            req: 2,
+            msg_id,
+            waiting: vec![],
+        },
+    );
+    assert!(matches!(ack, Some(DaemonFrame::Ack { ok: true, .. })));
+    assert!(f
+        .core
+        .agents()
+        .model_access(Some("codex/earlier"))
+        .is_some());
+    assert!(f.core.agents().model_access(Some("codex/later")).is_none());
+}

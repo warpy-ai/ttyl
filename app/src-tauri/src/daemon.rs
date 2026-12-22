@@ -717,7 +717,8 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         | StreamEvent::StepInput { .. }
         | StreamEvent::TurnChanges { .. }
         | StreamEvent::ArtifactComment { .. } => {}
-        StreamEvent::Plugins { .. }
+        StreamEvent::AgentCatalog { .. }
+        | StreamEvent::Plugins { .. }
         | StreamEvent::Skills { .. }
         | StreamEvent::Github { .. }
         | StreamEvent::Usage { .. }

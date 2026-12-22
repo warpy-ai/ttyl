@@ -686,6 +686,7 @@ fn agent(
     models: &[(Option<&str>, &str)],
 ) -> AgentView {
     AgentView {
+        catalog: Default::default(),
         id: id.into(),
         label: id.into(),
         maker: String::new(),

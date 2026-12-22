@@ -17,7 +17,7 @@
 import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { startAcp } from './acp.ts'
 import { agentEnv, findCommand, VERSION } from './agent-env.ts'
-import { parseModel, type AgentSpec } from './agents.ts'
+import { ModelAccessDenied, parseModel, type AgentSpec } from './agents.ts'
 import { startCodex } from './codex.ts'
 import { Rpc, processTransport } from './rpc.ts'
 import { hasBundledCli, readApiKey, readProfileConfig, sdkEnv, type Auth, type KeyLookup } from './sdk.ts'
@@ -282,6 +282,12 @@ export async function runAsk(
     await new Promise<void>((resolve, reject) => process.stdout.write(line, (e) => (e ? reject(e) : resolve())))
     return 0
   } catch (e) {
+    if (e instanceof ModelAccessDenied) {
+      await new Promise<void>((resolve, reject) => {
+        process.stdout.write('{"model_access_denied":true}\n', (error) => error ? reject(error) : resolve())
+      })
+      return 0
+    }
     console.error(`ttyl-sdk ask: ${(e as Error).message}`)
     return 1
   }

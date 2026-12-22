@@ -5,13 +5,9 @@
 //! model, `gemini` on Gemini CLI. The worker starts each agent through its
 //! own protocol (channel/src/agents.ts; keep the ids and commands in step).
 //!
-//! An installed agent that can say which models it offers is asked (see
-//! [`Ask`]), in the background, when it has no answer on file, when its
-//! program changed, or once a day. The answers live in memory and in
-//! `agent-models.json` in ttyld's data folder. An agent that can't answer
-//! offers the table's models. `TTYL_AGENT_MODELS=off` asks none: each
-//! ask starts the real agent, which registers the folder it ran in
-//! within its own home, so tests and throwaway ttylds turn it off.
+//! Model offers and denials are kept for the current CLI connection only.
+//! The on-disk cache is used exclusively for executable capabilities.
+//! `TTYL_AGENT_MODELS=off` skips the probes and uses the built-in choices.
 //!
 //! Whether an ACP agent lists its sessions, for the import's scan, is kept
 //! with its answer ([`Catalog::listers`]). An ask over ACP learns it from
@@ -21,7 +17,7 @@
 //! alone: OpenCode rotates its logs, deleting older ones, whenever it
 //! starts.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -30,7 +26,10 @@ use anyhow::{anyhow, bail, Context as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use ttyl_api::api::{AgentView, ModelView};
+use ttyl_api::api::{
+    AgentCatalogSource as Source, AgentCatalogStatus as Status, AgentCatalogView, AgentView,
+    ModelView, StreamEvent,
+};
 
 use crate::util::now_ms;
 
@@ -459,10 +458,9 @@ fn find(command: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
 
 // ---- the catalog ----------------------------------------------------------
 
-/// How long an answer stands before the agent is asked again.
-const FRESH_MS: i64 = 24 * 60 * 60 * 1000;
-/// How long one agent may take to answer.
+const REFRESH_MS: i64 = 30 * 60 * 1000;
 const ASK_TIMEOUT: Duration = Duration::from_secs(20);
+const MAX_PROBES: usize = 3;
 
 /// A model as an agent named it, in its own terms (`gpt-5.5`, not
 /// `codex/gpt-5.5`).
@@ -474,36 +472,76 @@ pub struct Offer {
     pub hint: String,
 }
 
-/// What an agent said when last asked.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-struct Answer {
-    /// The program asked and when it last changed: another means ask again.
+/// Executable capabilities are independent of the login.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Capabilities {
     stamp: String,
-    /// When (Unix ms).
-    at: i64,
-    /// Empty when it couldn't answer.
-    #[serde(default)]
-    models: Vec<Offer>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
-    /// Whether this program's ACP `initialize` offers `session/list`: from
-    /// an ask over ACP, or from the scan's helper, which also answers when
-    /// asks are off. `None` until one of them starts it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     lists_sessions: Option<bool>,
 }
 
-/// What an ask got: the models, and whether the agent lists its sessions
-/// when the ask ran its ACP `initialize`.
+#[derive(Clone, PartialEq, Eq)]
+enum Account {
+    Unknown,
+    Connected(Vec<String>),
+    Disconnected,
+}
+
 struct Asked {
     models: Vec<Offer>,
-    lists_sessions: Option<bool>,
+    source: Source,
+}
+
+#[derive(Default)]
+struct Connection {
+    stamp: Option<String>,
+    generation: u64,
+    probing: bool,
+    next_at: i64,
+    failures: u32,
+    account: Option<Account>,
+    success: Option<(i64, Asked)>,
+    unavailable: BTreeSet<String>,
+}
+
+impl Connection {
+    fn invalidate(&mut self, account: Option<Account>) {
+        self.generation += 1;
+        self.account = account;
+        self.success = None;
+        self.unavailable.clear();
+        self.failures = 0;
+        self.next_at = 0;
+        // A superseded probe still owns its slot until it exits.
+    }
+
+    fn complete(&mut self, generation: u64, now: i64, result: anyhow::Result<Asked>, jitter: i64) {
+        self.probing = false;
+        if generation != self.generation {
+            return;
+        }
+        let delay = match result {
+            Ok(asked) => {
+                self.success = Some((now, asked));
+                self.failures = 0;
+                REFRESH_MS
+            }
+            Err(error) => {
+                self.failures = self.failures.saturating_add(1);
+                let backoff = (30_000_i64 << (self.failures - 1).min(6)).min(REFRESH_MS);
+                backoff.max(error.downcast_ref::<RetryAfter>().map_or(0, |e| e.0))
+            }
+        };
+        self.next_at = now.saturating_add(delay).saturating_add(jitter);
+    }
 }
 
 #[derive(Default)]
 struct State {
-    answers: BTreeMap<String, Answer>,
-    asking: bool,
+    capabilities: BTreeMap<String, Capabilities>,
+    connections: BTreeMap<String, Connection>,
+    checking_installation: i64,
+    scanning_installation: bool,
+    revision: u64,
 }
 
 pub struct Catalog {
@@ -520,6 +558,8 @@ pub struct Catalog {
     /// Agents the scan never starts (`TTYL_SCAN_SKIP`).
     skip: Vec<String>,
     state: Mutex<State>,
+    events: std::sync::OnceLock<tokio::sync::broadcast::Sender<StreamEvent>>,
+    slots: tokio::sync::Semaphore,
 }
 
 impl Catalog {
@@ -531,7 +571,7 @@ impl Catalog {
         skip: Vec<String>,
     ) -> Arc<Self> {
         let file = data_dir.join("agent-models.json");
-        let answers = std::fs::read(&file)
+        let capabilities = std::fs::read(&file)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
@@ -543,9 +583,11 @@ impl Catalog {
             ask,
             skip,
             state: Mutex::new(State {
-                answers,
-                asking: false,
+                capabilities,
+                ..Default::default()
             }),
+            events: Default::default(),
+            slots: tokio::sync::Semaphore::new(MAX_PROBES),
         })
     }
 
@@ -563,119 +605,306 @@ impl Catalog {
                         .exists()
                         .then(|| PathBuf::from(&self.claude))
                 } else {
-                    find(a.command, &self.dirs)
+                    let command = if a.id == "claude" {
+                        &self.claude
+                    } else {
+                        a.command
+                    };
+                    find(command, &self.dirs)
                 };
                 (a, path)
             })
             .collect()
     }
 
-    /// Every agent, whether this Mac has it, and the models it offers.
+    pub fn publish_to(&self, events: tokio::sync::broadcast::Sender<StreamEvent>) {
+        let _ = self.events.set(events);
+    }
+
+    fn changed(&self, state: &mut State) {
+        state.revision += 1;
+        if let Some(events) = self.events.get() {
+            let _ = events.send(StreamEvent::AgentCatalog {
+                revision: state.revision,
+            });
+        }
+    }
+
+    /// The response keeps the original array shape for older clients.
     pub fn list(&self) -> Vec<AgentView> {
-        let installed = self.installed();
+        let installed: Vec<_> = self
+            .installed()
+            .into_iter()
+            .map(|(a, path)| (a, path.as_deref().map(stamp)))
+            .collect();
         let state = self.lock();
         installed
             .into_iter()
-            .map(|(a, path)| {
-                let said = path
-                    .is_some()
-                    .then(|| state.answers.get(a.id))
-                    .flatten()
-                    .map_or(&[][..], |x| &x.models[..]);
+            .map(|(a, installed_stamp)| {
+                let connection = state
+                    .connections
+                    .get(a.id)
+                    .filter(|c| installed_stamp.is_some() && c.stamp == installed_stamp);
+                let success = connection.and_then(|c| c.success.as_ref());
+                let disconnected =
+                    connection.is_some_and(|c| c.account == Some(Account::Disconnected));
+                let models = if disconnected {
+                    Vec::new()
+                } else if let Some((_, answer)) = success {
+                    offered(a, Some(&answer.models))
+                } else {
+                    offered(a, (self.ask && installed_stamp.is_some()).then_some(&[]))
+                };
+                let unavailable_models: Vec<_> = connection
+                    .into_iter()
+                    .flat_map(|c| c.unavailable.iter().cloned())
+                    .collect();
                 AgentView {
                     id: a.id.into(),
                     label: a.label.into(),
                     maker: a.maker.into(),
-                    installed: path.is_some(),
+                    installed: installed_stamp.is_some(),
                     effort: a.effort,
-                    models: offered(a, said),
+                    models: models
+                        .into_iter()
+                        .filter(|m| {
+                            m.id.as_ref()
+                                .is_none_or(|id| !unavailable_models.contains(id))
+                        })
+                        .collect(),
                     keeps_history: a.keeps_history,
                     router: a.router,
+                    catalog: AgentCatalogView {
+                        revision: state.revision,
+                        status: match (disconnected, success) {
+                            (true, _) => Status::Disconnected,
+                            (false, Some(_)) if connection.is_some_and(|c| c.failures > 0) => {
+                                Status::Stale
+                            }
+                            (false, Some(_)) => Status::Fresh,
+                            _ => Status::Unknown,
+                        },
+                        source: success.map_or(Source::BuiltIn, |(_, answer)| answer.source),
+                        account_known: connection
+                            .is_some_and(|c| matches!(c.account, Some(Account::Connected(_)))),
+                        last_success_at: success.map(|(at, _)| *at),
+                        unavailable_models,
+                    },
                 }
             })
             .collect()
     }
 
-    /// Asks, in the background, each installed agent whose answer is
-    /// missing, a day old, or from another version of it. One round at a
-    /// time; a call during one does nothing.
+    /// Called by the desktop when login changes outside the daemon.
+    pub fn connection_changed(self: &Arc<Self>, id: &str, disconnected: bool) {
+        {
+            let mut state = self.lock();
+            state
+                .connections
+                .entry(id.into())
+                .or_default()
+                .invalidate(disconnected.then_some(Account::Disconnected));
+            state.checking_installation = 0;
+            self.changed(&mut state);
+        }
+        if !disconnected {
+            self.refresh();
+        }
+    }
+
+    /// Start due probes. Installation checks are throttled separately from
+    /// provider calls, so picker reads and dispatch share the same cadence.
     pub fn refresh(self: &Arc<Self>) {
         if !self.ask {
             return;
         }
-        let now = now_ms();
-        let stale: Vec<(&'static Agent, PathBuf, String)> = {
-            let mut state = self.lock();
-            if state.asking {
-                return;
-            }
-            let stale: Vec<_> = self
-                .installed()
-                .into_iter()
-                .filter_map(|(a, path)| {
-                    let path = path?;
-                    let stamp = stamp(&path);
-                    let fresh = state
-                        .answers
-                        .get(a.id)
-                        .is_some_and(|x| x.stamp == stamp && now - x.at < FRESH_MS);
-                    (!fresh).then_some((a, path, stamp))
-                })
-                .collect();
-            if stale.is_empty() {
-                return;
-            }
-            state.asking = true;
-            stale
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
         };
+        let now = now_ms();
+        {
+            let mut state = self.lock();
+            if state.scanning_installation || state.checking_installation > now {
+                return;
+            }
+            state.checking_installation = now + 5_000;
+            state.scanning_installation = true;
+        }
         let me = Arc::clone(self);
-        tokio::spawn(async move {
+        runtime.spawn(async move {
+            let catalog = Arc::clone(&me);
+            let Ok(installed) = tokio::task::spawn_blocking(move || {
+                catalog
+                    .installed()
+                    .into_iter()
+                    .map(|(agent, path)| {
+                        let stamp = path.as_deref().map(stamp);
+                        (agent, path, stamp)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .await
+            else {
+                me.lock().scanning_installation = false;
+                return;
+            };
             let _ = std::fs::create_dir_all(&me.cwd);
             let path_var = std::env::join_paths(&me.dirs).ok();
-            let asks = stale.iter().map(|(a, program, _)| {
-                let (cwd, path_var) = (&me.cwd, path_var.as_deref());
-                async move {
-                    match tokio::time::timeout(ASK_TIMEOUT, ask(a, program, cwd, path_var)).await {
-                        Ok(r) => r,
-                        Err(_) => Err(anyhow!("no answer in {}s", ASK_TIMEOUT.as_secs())),
+            let work = {
+                let mut state = me.lock();
+                state.scanning_installation = false;
+                let mut changed = false;
+                let mut work = Vec::new();
+                for (agent, path, stamp) in installed {
+                    let c = state.connections.entry(agent.id.into()).or_default();
+                    if c.stamp != stamp {
+                        c.stamp = stamp;
+                        // Initial installation must preserve an explicit
+                        // disconnect reported before the first probe.
+                        let account = c.account.clone().filter(|a| *a == Account::Disconnected);
+                        c.invalidate(account);
+                        changed = true;
+                    }
+                    if let Some(path) = path.filter(|_| !c.probing && now >= c.next_at) {
+                        c.probing = true;
+                        work.push((agent, path, c.generation));
                     }
                 }
-            });
-            let results = futures_util::future::join_all(asks).await;
-            let mut state = me.lock();
-            for ((a, _, stamp), result) in stale.iter().zip(results) {
-                let at = now_ms();
-                let before = state.answers.remove(a.id).unwrap_or_default();
-                // What the same version said before stands where this ask
-                // says nothing.
-                let same = before.stamp == *stamp;
-                let (models, lists_sessions, error) = match result {
-                    Ok(asked) if !asked.models.is_empty() => {
-                        tracing::info!("{} offers {} models", a.id, asked.models.len());
-                        (asked.models, asked.lists_sessions, None)
-                    }
-                    other => {
-                        let (lists, e) = match other {
-                            Ok(asked) => (asked.lists_sessions, "no models".into()),
-                            Err(e) => (None, format!("{e:#}")),
-                        };
-                        tracing::info!("couldn't ask {} for its models: {e}", a.id);
-                        let models = if same { before.models } else { vec![] };
-                        (models, lists, Some(e))
-                    }
-                };
-                let answer = Answer {
-                    stamp: stamp.clone(),
-                    at,
-                    models,
-                    error,
-                    lists_sessions: lists_sessions.or(before.lists_sessions.filter(|_| same)),
-                };
-                state.answers.insert(a.id.into(), answer);
+                if changed {
+                    me.changed(&mut state);
+                }
+                work
+            };
+            for (agent, program, generation) in work {
+                let catalog = Arc::clone(&me);
+                let path_var = path_var.clone();
+                tokio::spawn(async move {
+                    let Ok(_slot) = catalog.slots.acquire().await else {
+                        return;
+                    };
+                    catalog
+                        .probe(agent, &program, generation, path_var.as_deref())
+                        .await;
+                });
             }
-            state.asking = false;
-            save(&me.file, &state.answers);
         });
+    }
+
+    fn observe(&self, id: &str, generation: u64, account: Account) -> Option<u64> {
+        let mut state = self.lock();
+        let c = state.connections.get_mut(id)?;
+        if c.generation != generation {
+            return None;
+        }
+        if account == Account::Unknown || c.account.as_ref() == Some(&account) {
+            return Some(generation);
+        }
+        c.invalidate(Some(account));
+        let generation = c.generation;
+        self.changed(&mut state);
+        Some(generation)
+    }
+
+    async fn probe(
+        &self,
+        a: &Agent,
+        program: &Path,
+        generation: u64,
+        path_var: Option<&std::ffi::OsStr>,
+    ) {
+        let mut current = generation;
+        let mut lists = None;
+        let command = |args: &[&str]| probe_command(program, args, &self.cwd, path_var);
+        let result = tokio::time::timeout(ASK_TIMEOUT, async {
+            let before = account(a, &command).await;
+            current = self
+                .observe(a.id, current, before.clone())
+                .context("connection changed")?;
+            if before == Account::Disconnected {
+                bail!("agent signed out");
+            }
+            let result = ask(a, &self.cwd, &command, &mut lists, |account| {
+                if let Some(next) = self.observe(a.id, current, account) {
+                    current = next;
+                    true
+                } else {
+                    false
+                }
+            })
+            .await;
+            if result
+                .as_ref()
+                .is_err_and(|e| e.is::<AuthenticationRequired>())
+            {
+                current = self
+                    .observe(a.id, current, Account::Disconnected)
+                    .context("connection changed")?;
+                return result;
+            }
+            let after = account(a, &command).await;
+            if after != before && after != Account::Unknown {
+                self.observe(a.id, current, after);
+                bail!("account changed during discovery");
+            }
+            // Require a second identity read before accepting a new catalog.
+            if result.is_ok() && before != Account::Unknown && after == Account::Unknown {
+                bail!("account could not be rechecked");
+            }
+            result
+        })
+        .await
+        .unwrap_or_else(|_| Err(anyhow!("model discovery timed out")));
+        let mut state = self.lock();
+        let c = state
+            .connections
+            .get_mut(a.id)
+            .expect("a probe has a connection");
+        let capability = c
+            .stamp
+            .clone()
+            .zip(lists)
+            .filter(|_| c.generation == current);
+        let jitter = rand::random_range(0..=30_000);
+        c.complete(current, now_ms(), result, jitter);
+        if let Some((stamp, lists)) = capability {
+            self.save_lists(&mut state, a.id, &stamp, lists);
+        }
+        self.changed(&mut state);
+    }
+
+    /// Capture the connection that owns a worker's result.
+    pub fn generation(&self, agent: &str) -> u64 {
+        self.lock()
+            .connections
+            .get(agent)
+            .map_or(0, |c| c.generation)
+    }
+
+    pub fn model_access(&self, model: Option<&str>) -> Option<String> {
+        let agent = agent_of(model);
+        let state = self.lock();
+        let c = state.connections.get(agent.id)?;
+        if c.account == Some(Account::Disconnected) {
+            return Some(format!(
+                "Reconnect {} or choose another provider to send this request.",
+                agent.label
+            ));
+        }
+        model.filter(|id| c.unavailable.contains(*id)).map(|id| {
+            format!("The current {} connection denied model {id}. Choose another model or the provider default to send this request.", agent.label)
+        })
+    }
+
+    pub fn deny_model(&self, generation: u64, model: &str) {
+        let agent = agent_of(Some(model));
+        if model == agent.id || check_model(model).is_err() {
+            return;
+        }
+        let mut state = self.lock();
+        let c = state.connections.entry(agent.id.into()).or_default();
+        if c.generation == generation && c.unavailable.insert(model.into()) {
+            self.changed(&mut state);
+        }
     }
 
     /// The installed agents the import's scan asks for their sessions, each
@@ -692,7 +921,7 @@ impl Catalog {
             .filter_map(|(a, path)| {
                 let stamp = stamp(&path?);
                 let said = state
-                    .answers
+                    .capabilities
                     .get(a.id)
                     .filter(|x| x.stamp == stamp)
                     .and_then(|x| x.lists_sessions);
@@ -705,25 +934,18 @@ impl Catalog {
     /// the scan's helper found from its `initialize`. An answer from
     /// another version of it starts over, so its models are asked again.
     pub fn learn_lists(&self, id: &str, stamp: &str, lists: bool) {
-        let mut state = self.lock();
-        let answer = state.answers.entry(id.into()).or_default();
-        if answer.stamp != stamp {
-            *answer = Answer {
-                stamp: stamp.into(),
-                ..Default::default()
-            };
-        }
-        if answer.lists_sessions != Some(lists) {
-            answer.lists_sessions = Some(lists);
-            save(&self.file, &state.answers);
-        }
+        self.save_lists(&mut self.lock(), id, stamp, lists);
     }
-}
 
-/// Writes the answers to `agent-models.json`.
-fn save(file: &Path, answers: &BTreeMap<String, Answer>) {
-    if let Ok(s) = serde_json::to_string_pretty(answers) {
-        let _ = crate::util::write_private(file, &s);
+    fn save_lists(&self, state: &mut State, id: &str, stamp: &str, lists: bool) {
+        let cap = state.capabilities.entry(id.into()).or_default();
+        if cap.stamp != stamp || cap.lists_sessions != Some(lists) {
+            cap.stamp = stamp.into();
+            cap.lists_sessions = Some(lists);
+            if let Ok(s) = serde_json::to_string_pretty(&state.capabilities) {
+                let _ = crate::util::write_private(&self.file, &s);
+            }
+        }
     }
 }
 
@@ -740,8 +962,12 @@ fn stamp(path: &Path) -> String {
 
 /// What a picker offers for an agent: its own default from the table, then
 /// what it said, as mate models; the whole table if it said nothing.
-fn offered(a: &Agent, said: &[Offer]) -> Vec<ModelView> {
+fn offered(a: &Agent, said: Option<&[Offer]>) -> Vec<ModelView> {
     let view = |m: &Model| model_view(m.id.map(str::to_owned), m.label, m.hint);
+    let Some(said) = said else {
+        return a.models.iter().map(view).collect();
+    };
+    let mut seen = BTreeSet::new();
     let own: Vec<ModelView> = said
         .iter()
         .filter(|o| !(a.id == "claude" && o.id == "default"))
@@ -753,12 +979,10 @@ fn offered(a: &Agent, said: &[Offer]) -> Vec<ModelView> {
             };
             check_model(&id)
                 .ok()
+                .filter(|id| seen.insert(id.clone()))
                 .map(|id| model_view(Some(id), &o.label, &o.hint))
         })
         .collect();
-    if own.is_empty() {
-        return a.models.iter().map(view).collect();
-    }
     std::iter::once(view(&a.models[0])).chain(own).collect()
 }
 
@@ -777,34 +1001,103 @@ fn model_view(id: Option<String>, label: &str, hint: &str) -> ModelView {
 
 // ---- asking ----------------------------------------------------------------
 
-async fn ask(
-    a: &Agent,
+#[derive(Debug, thiserror::Error)]
+#[error("provider requested a later retry")]
+struct RetryAfter(i64);
+
+#[derive(Debug, thiserror::Error)]
+#[error("provider requires authentication")]
+struct AuthenticationRequired;
+
+fn retry_after(value: &Value) -> Option<i64> {
+    let seconds = value.as_u64().or_else(|| value.as_str()?.parse().ok());
+    if let Some(seconds) = seconds {
+        return Some(i64::try_from(seconds.saturating_mul(1_000)).unwrap_or(i64::MAX));
+    }
+    let at = chrono::DateTime::parse_from_rfc2822(value.as_str()?).ok()?;
+    Some(at.timestamp_millis().saturating_sub(now_ms()).max(0))
+}
+
+fn probe_command(
     program: &Path,
+    args: &[&str],
     cwd: &Path,
     path_var: Option<&std::ffi::OsStr>,
-) -> anyhow::Result<Asked> {
-    let command = |args: &[&str]| {
-        let mut c = tokio::process::Command::new(program);
-        c.args(args)
-            .current_dir(cwd)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .kill_on_drop(true);
-        if let Some(p) = path_var {
-            c.env("PATH", p);
-        }
-        c
+) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(program);
+    command
+        .args(args)
+        .current_dir(cwd)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+    if let Some(path) = path_var {
+        command.env("PATH", path);
+    }
+    command
+}
+
+/// Only provider-reported identity fields. These stay in memory and never
+/// enter the catalog response, logs or the capability file.
+async fn account(a: &Agent, command: &impl Fn(&[&str]) -> tokio::process::Command) -> Account {
+    if a.id != "claude" {
+        return Account::Unknown;
+    }
+    let Ok(out) = command(&["auth", "status"]).output().await else {
+        return Account::Unknown;
     };
-    let (models, lists_sessions) = match a.ask {
+    let Ok(status) = serde_json::from_slice::<Value>(&out.stdout) else {
+        return Account::Unknown;
+    };
+    match status["loggedIn"].as_bool() {
+        Some(false) => Account::Disconnected,
+        Some(true) => Account::Connected(
+            ["authMethod", "apiProvider", "email", "orgId"]
+                .into_iter()
+                .map(|field| text(&status[field]))
+                .collect(),
+        ),
+        None => Account::Unknown,
+    }
+}
+
+fn codex_account(status: &Value) -> Account {
+    match (
+        status.get("account"),
+        status["requiresOpenaiAuth"].as_bool(),
+    ) {
+        (Some(Value::Null), Some(true)) => Account::Disconnected,
+        (Some(a), _) if a.is_object() => Account::Connected(
+            ["type", "email", "planType"]
+                .into_iter()
+                .map(|field| text(&a[field]))
+                .collect(),
+        ),
+        _ => Account::Unknown,
+    }
+}
+
+async fn ask(
+    a: &Agent,
+    cwd: &Path,
+    command: &impl Fn(&[&str]) -> tokio::process::Command,
+    lists_sessions: &mut Option<bool>,
+    mut observe: impl FnMut(Account) -> bool,
+) -> anyhow::Result<Asked> {
+    let (models, source) = match a.ask {
         Ask::Command(args, format) => {
-            let mut c = command(args);
-            c.stdin(std::process::Stdio::null());
-            let out = c.output().await.context("couldn't run it")?;
+            let out = command(args)
+                .stdin(std::process::Stdio::null())
+                .output()
+                .await?;
             if !out.status.success() {
-                bail!("it exited with {}", out.status);
+                bail!("model list command failed");
             }
-            (parse(format, &String::from_utf8_lossy(&out.stdout)), None)
+            (
+                parse(format, std::str::from_utf8(&out.stdout)?)?,
+                Source::Cli,
+            )
         }
         Ask::Claude => {
             let mut p = Lines::start(command(&[
@@ -818,52 +1111,106 @@ async fn ask(
             ]))?;
             p.send(json!({"type": "control_request", "request_id": "ttyl", "request": {"subtype": "initialize"}}))
                 .await?;
-            let r = p.until(|v| v["type"] == "control_response").await?;
-            (claude_models(&r["response"]["response"]), None)
+            let r = p
+                .until(|v| v["type"] == "control_response" && v["response"]["request_id"] == "ttyl")
+                .await?;
+            (
+                claude_models(&r["response"]["response"])?,
+                Source::ClaudeInitialize,
+            )
         }
         Ask::Codex => {
             let mut p = Lines::start(command(&["app-server"]))?;
             let info =
                 json!({"name": "ttyl", "title": "ttyl", "version": env!("CARGO_PKG_VERSION")});
-            p.send(json!({"id": 1, "method": "initialize", "params": {"clientInfo": info}}))
-                .await?;
-            p.until(|v| v["id"] == 1).await?;
+            p.call(1, "initialize", json!({"clientInfo": info})).await?;
             p.send(json!({"method": "initialized"})).await?;
-            p.send(json!({"id": 2, "method": "model/list", "params": {}}))
-                .await?;
-            let r = p.until(|v| v["id"] == 2).await?;
-            (codex_models(&r["result"]), None)
+            let before = codex_account(
+                &p.call(2, "account/read", json!({}))
+                    .await
+                    .unwrap_or_default(),
+            );
+            if !observe(before.clone()) || before == Account::Disconnected {
+                bail!("Codex connection changed or is signed out");
+            }
+            let mut models = Vec::new();
+            let mut cursor = Value::Null;
+            let mut cursors = BTreeSet::new();
+            loop {
+                let page = p.call(3, "model/list", json!({"cursor": cursor})).await?;
+                models.extend(codex_models(&page)?);
+                cursor = page["nextCursor"].clone();
+                if cursor.is_null() {
+                    break;
+                }
+                let next = cursor.as_str().context("invalid Codex catalog cursor")?;
+                if next.is_empty() || !cursors.insert(next.to_owned()) || cursors.len() >= 100 {
+                    bail!("incomplete Codex catalog");
+                }
+            }
+            let after = codex_account(
+                &p.call(4, "account/read", json!({}))
+                    .await
+                    .unwrap_or_default(),
+            );
+            if before != after || p.account_changed {
+                observe(after);
+                bail!("Codex account changed during discovery");
+            }
+            (models, Source::CodexModelList)
         }
         Ask::Acp(args) => {
             let mut p = Lines::start(command(args))?;
-            let init = p
-                .call(1, "initialize", json!({
-                    "protocolVersion": 1,
-                    "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
-                    "clientInfo": {"name": "ttyl", "title": "ttyl", "version": env!("CARGO_PKG_VERSION")},
-                }))
-                .await?;
-            let new = p
-                .call(2, "session/new", json!({"cwd": cwd, "mcpServers": []}))
-                .await?;
+            let init = p.call(1, "initialize", json!({
+                "protocolVersion": 1,
+                "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
+                "clientInfo": {"name": "ttyl", "title": "ttyl", "version": env!("CARGO_PKG_VERSION")},
+            })).await?;
             let caps = &init["agentCapabilities"]["sessionCapabilities"];
-            // Agents that can close a session drop the one just opened.
-            if !caps["close"].is_null() {
-                let id = new["sessionId"].clone();
-                let _ = p.call(3, "session/close", json!({"sessionId": id})).await;
+            *lists_sessions = Some(!caps["list"].is_null());
+            if !caps["options"].is_null() {
+                match p
+                    .call(2, "session/options", json!({"cwd": cwd, "mcpServers": []}))
+                    .await
+                {
+                    Ok(options) => {
+                        if let Some(models) = acp_config_models(&options)? {
+                            return Ok(Asked {
+                                models,
+                                source: Source::AcpOptions,
+                            });
+                        }
+                    }
+                    Err(e) if e.downcast_ref::<RpcError>().is_some_and(|e| e.0 == -32601) => {}
+                    Err(e) => return Err(e),
+                }
             }
-            (acp_models(&new), Some(!caps["list"].is_null()))
+            let new = p
+                .call(3, "session/new", json!({"cwd": cwd, "mcpServers": []}))
+                .await?;
+            let models =
+                acp_config_models(&new).and_then(|m| m.map_or_else(|| acp_models(&new), Ok));
+            if !caps["close"].is_null() && new["sessionId"].is_string() {
+                let _ = tokio::time::timeout(
+                    Duration::from_secs(2),
+                    p.call(4, "session/close", json!({"sessionId": new["sessionId"]})),
+                )
+                .await;
+            }
+            (models?, Source::AcpSession)
         }
     };
-    Ok(Asked {
-        models,
-        lists_sessions,
-    })
+    Ok(Asked { models, source })
 }
+
+#[derive(Debug, thiserror::Error)]
+#[error("RPC failed with code {0}")]
+struct RpcError(i64);
 
 /// A child speaking JSON lines on stdio; killed when dropped.
 struct Lines {
     _child: tokio::process::Child,
+    account_changed: bool,
     stdin: tokio::process::ChildStdin,
     out: tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
 }
@@ -875,6 +1222,7 @@ impl Lines {
         let out = BufReader::new(child.stdout.take().context("no stdout")?).lines();
         Ok(Lines {
             _child: child,
+            account_changed: false,
             stdin,
             out,
         })
@@ -891,6 +1239,9 @@ impl Lines {
     async fn until(&mut self, want: impl Fn(&Value) -> bool) -> anyhow::Result<Value> {
         while let Some(line) = self.out.next_line().await? {
             if let Ok(v) = serde_json::from_str::<Value>(&line) {
+                if v["method"] == "account/updated" {
+                    self.account_changed = true;
+                }
                 if want(&v) {
                     return Ok(v);
                 }
@@ -905,7 +1256,19 @@ impl Lines {
             .await?;
         let mut r = self.until(|v| v["id"] == id).await?;
         if let Some(e) = r.get("error") {
-            bail!("{method}: {}", e["message"].as_str().unwrap_or("failed"));
+            let code = e["code"].as_i64().unwrap_or_default();
+            if code == -32000 && method.starts_with("session/") {
+                return Err(AuthenticationRequired.into());
+            }
+            if code == 429 || e["data"]["status"].as_u64() == Some(429) {
+                let data = &e["data"];
+                if let Some(ms) = retry_after(&data["retryAfter"])
+                    .or_else(|| retry_after(&data["headers"]["retry-after"]))
+                {
+                    return Err(RetryAfter(ms).into());
+                }
+            }
+            return Err(RpcError(code).into());
         }
         Ok(r["result"].take())
     }
@@ -925,57 +1288,89 @@ fn offer(id: String, label: String, hint: String) -> Option<Offer> {
     })
 }
 
-fn parse(format: Format, out: &str) -> Vec<Offer> {
+fn row(id: String, label: String, hint: String) -> anyhow::Result<Offer> {
+    offer(id, label, hint).context("missing model id")
+}
+
+fn parse(format: Format, out: &str) -> anyhow::Result<Vec<Offer>> {
     match format {
-        Format::Tabbed => out
-            .lines()
-            .filter_map(|l| l.split_once('\t'))
-            .filter_map(|(id, name)| offer(id.trim().into(), name.trim().into(), String::new()))
-            .collect(),
-        Format::GeminiJson => serde_json::from_str::<Vec<Value>>(out.trim())
-            .unwrap_or_default()
+        Format::Tabbed => {
+            let mut models = Vec::new();
+            for line in out.lines().filter(|l| !l.trim().is_empty()) {
+                let (id, name) = line.split_once('\t').context("unknown model list format")?;
+                if models.is_empty()
+                    && id.eq_ignore_ascii_case("id")
+                    && name.eq_ignore_ascii_case("name")
+                {
+                    continue;
+                }
+                models.push(row(id.trim().into(), name.trim().into(), String::new())?);
+            }
+            if models.is_empty() {
+                bail!("empty tabular output has no catalog marker");
+            }
+            Ok(models)
+        }
+        Format::GeminiJson => serde_json::from_str::<Vec<Value>>(out.trim())?
             .iter()
-            .filter_map(|m| {
-                let id = text(&m["modelId"]);
-                let id = if id.is_empty() { text(&m["id"]) } else { id };
-                offer(id, text(&m["displayName"]), text(&m["description"]))
+            .map(|m| {
+                row(
+                    model_id(m, "modelId"),
+                    text(&m["displayName"]),
+                    text(&m["description"]),
+                )
             })
             .collect(),
         Format::OpenCode => {
-            // Each id on a line of its own, then its details as indented JSON.
             let mut models: Vec<Offer> = vec![];
-            let mut json = String::new();
-            for line in out.lines() {
-                if !json.is_empty() || line.starts_with('{') {
-                    json.push_str(line);
+            let mut details = String::new();
+            for line in out.lines().filter(|l| !l.trim().is_empty()) {
+                if !details.is_empty() || line.starts_with('{') {
+                    details.push_str(line);
                     if line == "}" {
-                        let name = serde_json::from_str::<Value>(&json)
-                            .map(|v| text(&v["name"]))
-                            .unwrap_or_default();
-                        if let Some(m) = models.last_mut().filter(|_| !name.is_empty()) {
-                            m.label = name;
+                        let name = text(&serde_json::from_str::<Value>(&details)?["name"]);
+                        let model = models.last_mut().context("missing OpenCode model id")?;
+                        if !name.is_empty() {
+                            model.label = name;
                         }
-                        json.clear();
+                        details.clear();
                     }
-                } else if !line.trim().is_empty() && !line.starts_with(char::is_whitespace) {
+                } else {
                     let id = line.trim();
-                    let provider = id.split_once('/').map_or("", |(p, _)| p);
-                    models.extend(offer(id.into(), String::new(), provider.into()));
+                    let (provider, _) = id.split_once('/').context("missing OpenCode provider")?;
+                    check_model(&format!("opencode/{id}")).map_err(anyhow::Error::msg)?;
+                    models.push(row(id.into(), String::new(), provider.into())?);
                 }
             }
-            models
+            if !details.is_empty() || models.is_empty() {
+                bail!("incomplete OpenCode listing");
+            }
+            Ok(models)
         }
     }
 }
 
-/// `initialize`'s `models`: `[{value, displayName, description}]`.
-fn claude_models(r: &Value) -> Vec<Offer> {
-    r["models"]
+fn model_id(v: &Value, preferred: &str) -> String {
+    let id = text(&v[preferred]);
+    if id.is_empty() {
+        text(&v["id"])
+    } else {
+        id
+    }
+}
+
+fn model_array<'a>(v: &'a Value, field: &str) -> anyhow::Result<&'a [Value]> {
+    v[field]
         .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|m| {
-            offer(
+        .map(Vec::as_slice)
+        .with_context(|| format!("missing {field} list"))
+}
+
+fn claude_models(r: &Value) -> anyhow::Result<Vec<Offer>> {
+    model_array(r, "models")?
+        .iter()
+        .map(|m| {
+            row(
                 text(&m["value"]),
                 text(&m["displayName"]),
                 text(&m["description"]),
@@ -984,34 +1379,59 @@ fn claude_models(r: &Value) -> Vec<Offer> {
         .collect()
 }
 
-/// `model/list`: `{data: [{model, displayName, description}]}`.
-fn codex_models(r: &Value) -> Vec<Offer> {
-    r["data"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|m| {
-            let id = text(&m["model"]);
-            let id = if id.is_empty() { text(&m["id"]) } else { id };
-            offer(id, text(&m["displayName"]), text(&m["description"]))
+fn codex_models(r: &Value) -> anyhow::Result<Vec<Offer>> {
+    model_array(r, "data")?
+        .iter()
+        .map(|m| {
+            row(
+                model_id(m, "model"),
+                text(&m["displayName"]),
+                text(&m["description"]),
+            )
         })
         .collect()
 }
 
-/// `session/new`'s `models.availableModels`: `[{modelId, name, description}]`.
-fn acp_models(r: &Value) -> Vec<Offer> {
-    r["models"]["availableModels"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|m| {
-            offer(
+fn acp_models(r: &Value) -> anyhow::Result<Vec<Offer>> {
+    model_array(&r["models"], "availableModels")?
+        .iter()
+        .map(|m| {
+            row(
                 text(&m["modelId"]),
                 text(&m["name"]),
                 text(&m["description"]),
             )
         })
         .collect()
+}
+
+fn acp_config_models(r: &Value) -> anyhow::Result<Option<Vec<Offer>>> {
+    if r["configOptions"].is_null() {
+        return Ok(None);
+    }
+    let options = model_array(r, "configOptions")?;
+    let Some(model) = options
+        .iter()
+        .find(|o| o["category"] == "model" && o["type"] == "select")
+    else {
+        return Ok(None);
+    };
+    let mut models = Vec::new();
+    for option in model_array(model, "options")? {
+        let options: &[Value] = if option.get("group").is_some() {
+            model_array(option, "options")?
+        } else {
+            std::slice::from_ref(option)
+        };
+        for o in options {
+            models.push(row(
+                text(&o["value"]),
+                text(&o["name"]),
+                text(&o["description"]),
+            )?);
+        }
+    }
+    Ok(Some(models))
 }
 
 #[cfg(test)]

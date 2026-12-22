@@ -177,6 +177,7 @@ pub fn router(core: Arc<Core>) -> Router {
                 .delete(remove_workspace),
         )
         .route("/v1/agents", get(agents))
+        .route("/v1/agents/{id}/connection", post(agent_connection))
         .route("/v1/router", get(get_router).patch(patch_router))
         .route("/v1/routes/{id}/undo", post(undo_route))
         .route("/v1/routes/{id}/reassign", post(reassign_route))
@@ -349,7 +350,7 @@ impl IntoResponse for CoreError {
         let status = match &self {
             CoreError::NotFound(_) => StatusCode::NOT_FOUND,
             CoreError::BadRequest(_) => StatusCode::BAD_REQUEST,
-            CoreError::Conflict(_) => StatusCode::CONFLICT,
+            CoreError::Conflict(_) | CoreError::ModelAccess(_) => StatusCode::CONFLICT,
             CoreError::Internal(e) => {
                 tracing::error!("internal error: {e:#}");
                 StatusCode::INTERNAL_SERVER_ERROR
@@ -696,6 +697,19 @@ async fn agents(State(core): State<Arc<Core>>) -> impl IntoResponse {
     // Finding the agents touches the disk: off the async threads.
     let list = tokio::task::spawn_blocking(move || catalog.list()).await;
     Json(list.unwrap_or_default())
+}
+
+/// A local login flow observed a change. Clients never send an identity or credentials.
+async fn agent_connection(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(change): Json<ttyl_api::api::AgentConnectionChange>,
+) -> ApiResult<StatusCode> {
+    if crate::agents::by_id(&id).is_none() {
+        return Err(CoreError::NotFound("unknown coding agent".into()));
+    }
+    core.agents().connection_changed(&id, change.disconnected);
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// The router's agent and model, and what Auto picks now

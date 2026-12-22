@@ -351,6 +351,7 @@ impl Core {
         let lane = lanes.get_mut(&(mate_id.to_owned(), session.to_owned()))?;
         let _ = tx.send(DaemonFrame::Welcome {
             mate_id: mate_id.into(),
+            model_generation: None,
         });
         let _ = tx.send(settings_frame(&l.rec));
         lane.channel = Some((conn, tx));
