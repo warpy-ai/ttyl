@@ -267,6 +267,40 @@ fn load_words() -> Vec<String> {
         .unwrap_or_default()
 }
 
+fn mode_path() -> PathBuf {
+    crate::daemon::data_dir().join("voice-mode.json")
+}
+
+/// The dictation mode the owner last chose. Nothing saved means push-to-talk:
+/// that is what the hotkey has always done, and it is what makes a panel's mic
+/// work on a fresh Mac. A saved open mic comes back as push-to-talk — quitting
+/// with the microphone live is not a request to reopen it at the next launch.
+fn load_mode() -> Mode {
+    saved_mode(std::fs::read(mode_path()).ok().as_deref())
+}
+
+/// What a saved file means, split out so it is tested without a data dir.
+/// Only a saved `off` is honoured: anything else, including an open mic and a
+/// missing or unreadable file, comes back as push-to-talk.
+fn saved_mode(bytes: Option<&[u8]>) -> Mode {
+    match bytes.and_then(|b| serde_json::from_slice::<Mode>(b).ok()) {
+        Some(Mode::Off) => Mode::Off,
+        _ => Mode::PushToTalk,
+    }
+}
+
+/// Only the owner's own choice is written, so a failed model load does not
+/// save an Off the owner never asked for.
+fn save_mode(mode: Mode) {
+    let path = mode_path();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(bytes) = serde_json::to_vec(&mode) {
+        let _ = std::fs::write(&path, bytes);
+    }
+}
+
 #[derive(Default)]
 struct Vocab {
     mates: Vec<String>,
@@ -461,8 +495,12 @@ pub struct Voice {
 }
 
 impl Voice {
+    /// The mode, read from disk the first time, as the custom words are.
+    /// `Voice::default()` starts with none, so without this every launch
+    /// reported `off` and every panel's mic was inert for the session (#1047).
     pub fn mode(&self) -> Mode {
-        self.state.lock().unwrap().mode.unwrap_or(Mode::Off)
+        let mut st = self.state.lock().unwrap();
+        *st.mode.get_or_insert_with(load_mode)
     }
 
     /// A push-to-talk hold is recording.
@@ -540,6 +578,7 @@ pub async fn set_mode(app: AppHandle, mode: Mode) -> Result<(), String> {
     if mode == Mode::OpenMic {
         start_open_mic(&app).map_err(|e| e.to_string())?;
     }
+    save_mode(mode);
     Voice::publish(&app);
     crate::refresh_voice_menu(&app);
     Ok(())
@@ -643,7 +682,10 @@ fn transcribe_and_emit(app: &AppHandle, audio: Vec<f32>, mode: Mode) {
 /// Starts or ends a push-to-talk hold (the hotkey or the mic button).
 pub async fn push_to_talk(app: AppHandle, down: bool) -> Result<(), String> {
     let voice = app.state::<Voice>();
-    if voice.mode() == Mode::OpenMic {
+    // Off means off on both paths. The panel mics already refuse while the mode
+    // is off (InlineComposer's PanelMic) and say so; the hotkey recorded anyway,
+    // so the two disagreed about what the owner had turned off (#1047).
+    if matches!(voice.mode(), Mode::OpenMic | Mode::Off) {
         return Ok(());
     }
     if down {
@@ -874,6 +916,20 @@ mod tests {
         audio.extend(tone(1.5, 0.0));
         let found: usize = audio.chunks(800).map(|c| vad.push(c).len()).sum();
         assert_eq!(found, 0);
+    }
+
+    /// #1047: the mode outlives the session, an open mic does not reopen itself
+    /// at launch, and a fresh Mac gets a working panel mic rather than a dead one.
+    #[test]
+    fn saved_mode_survives_a_restart() {
+        let of = |m: Mode| serde_json::to_vec(&m).unwrap();
+        assert_eq!(saved_mode(Some(&of(Mode::Off))), Mode::Off);
+        assert_eq!(saved_mode(Some(&of(Mode::PushToTalk))), Mode::PushToTalk);
+        // Quitting with the microphone live is not a request to reopen it.
+        assert_eq!(saved_mode(Some(&of(Mode::OpenMic))), Mode::PushToTalk);
+        // Nothing saved yet, or a file we cannot read.
+        assert_eq!(saved_mode(None), Mode::PushToTalk);
+        assert_eq!(saved_mode(Some(b"not json")), Mode::PushToTalk);
     }
 
     #[test]

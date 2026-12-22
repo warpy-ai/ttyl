@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
+import type { VoiceMode } from '../lib/voice.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import {
   alertOn,
@@ -34,6 +35,16 @@ const ALERT_ROWS: { key: Exclude<AlertKey, 'sound'>; label: string; detail: stri
   { key: 'notes', label: t('Heads-ups from mates'), detail: t('Time-sensitive notes while they keep working.') },
 ]
 
+/**
+ * What the mic in a panel's corner and the push-to-talk hotkey do. The mic's
+ * own tooltip sends the owner here, so this is where it has to be (#1047).
+ */
+const DICTATION_MODES: { mode: VoiceMode; label: string }[] = [
+  { mode: 'off', label: t('Off') },
+  { mode: 'push_to_talk', label: t('Hold to talk') },
+  { mode: 'open_mic', label: t('Open mic') },
+]
+
 /** Words per minute a Mac voice can speak at. */
 const RATE = { min: 120, max: 320 }
 
@@ -57,6 +68,7 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
   const [note, setNote] = useState<string | null>(null)
   const [words, setWords] = useState('')
   const [rate, setRate] = useState('')
+  const [dictation, setDictation] = useState<VoiceMode | null>(null)
   const [choosing, setChoosing] = useState(false)
 
   const fail = (e: unknown) => setError(String((e as Error).message ?? e))
@@ -66,10 +78,18 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
     bridge.alertPrefs().then(setAlerts).catch(() => setAlerts(DEFAULT_ALERTS))
     bridge.speechKeys().then(setKeys).catch(() => {})
     bridge.voiceWords().then((w) => setWords(w.join(', '))).catch(() => {})
-    return bridge.onSpeech((ev) => {
+    bridge.voiceState().then((v) => setDictation(v.mode)).catch(() => {})
+    const offSpeech = bridge.onSpeech((ev) => {
       if (ev.kind === 'prefs') setSpeech(ev.prefs)
       if (ev.kind === 'error') setError(ev.message)
     })
+    // The menu bar's Voice submenu and the open-mic shortcut set the same mode,
+    // so follow the shell rather than letting this row go stale.
+    const offVoice = bridge.onVoice((ev) => {
+      if (ev.kind === 'state') setDictation(ev.mode)
+      if (ev.kind === 'error') setError(ev.message)
+    })
+    return () => (offSpeech(), offVoice())
   }, [bridge])
 
   const provider = speech?.provider
@@ -279,6 +299,23 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
               )}
             </>
           )}
+          <Row
+            title={t('Dictation')}
+            className="set-voice-dictation"
+            hint={t('What the mic in a panel\u2019s corner and the hold-to-talk shortcut do. Off records nothing, anywhere. Speech stays on this Mac.')}
+          >
+            <Seg
+              value={dictation ?? 'off'}
+              label={t('Dictation')}
+              options={DICTATION_MODES.map((m) => ({ value: m.mode, label: m.label }))}
+              onChange={(mode) => {
+                // Show the choice at once; the shell's own state event corrects
+                // it if the model cannot load.
+                setDictation(mode)
+                bridge.voiceSetMode(mode).catch(fail)
+              }}
+            />
+          </Row>
           <Row
             title={t('Words to listen for')}
             hint={t("Names and terms speech recognition should spell your way, separated by commas. Your mates' names are always included, so saying \"pam, …\" reaches pam. Everything stays on this Mac.")}
