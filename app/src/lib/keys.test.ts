@@ -319,7 +319,7 @@ for (const platform of ['mac', 'linux'] as const)
 
     /** Waits up to 3 seconds for `ok`, as a person would: a send flashes over the field for a moment. Whether it came. */
     async function waited(ok: () => unknown, ms = 3000): Promise<boolean> {
-      for (const end = jest.now() + ms; !ok(); await settle()) if (jest.now() > end) return false
+      for (const end = Date.now() + ms; !ok(); await settle()) if (Date.now() > end) return false
       return true
     }
 
@@ -751,7 +751,7 @@ for (const platform of ['mac', 'linux'] as const)
         }
         // Each successful send holds the input behind its acknowledgement.
         // Advance the same UI timers while exercising the rest of the bar keys.
-        jest.useFakeTimers()
+        jest.useFakeTimers({ now: Date.now() })
         virtualTime = true
         try {
           await checkScope()
