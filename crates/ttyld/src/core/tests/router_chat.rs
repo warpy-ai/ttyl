@@ -1244,8 +1244,18 @@ async fn stopping_a_consult_ends_its_call_and_the_router_goes_on_without_it() {
     let pm = named(&f.core, "pm", None);
     hanging_consult(&f);
     let core = f.core.clone();
-    let say = tokio::spawn(async move { core.router_say(1, "how long are writes kept?").await });
+    let say = tokio::spawn(async move {
+        core.router_say_turn(
+            1,
+            "how long are writes kept?",
+            &[],
+            &[],
+            Some("desktop-turn"),
+        )
+        .await
+    });
     let talk = live_consult(&f).await;
+    assert_eq!(talk.client_turn.as_deref(), Some("desktop-turn"));
     let pid = std::fs::read_to_string(f.core.config().data_dir.join("quick/consult.pid"))
         .unwrap()
         .trim()
@@ -1258,6 +1268,12 @@ async fn stopping_a_consult_ends_its_call_and_the_router_goes_on_without_it() {
         .expect("the router went on")
         .unwrap()
         .unwrap();
+
+    let reply = chat
+        .messages
+        .iter()
+        .find(|line| Some(&line.id) == chat.reply_id.as_ref());
+    assert_eq!(reply.unwrap().text, "pm didn't answer, so I can't say.");
 
     // The asked mate's call is gone, with the process it ran.
     let alive = || {

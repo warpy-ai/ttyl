@@ -10,18 +10,29 @@ import { setAgents } from '../lib/agents.ts'
 import { DEMO_AGENTS } from '../lib/demo-agents.ts'
 import type { DaemonState } from '../lib/store.ts'
 import type { WorkspaceView } from '../lib/types.ts'
+import { RouterPanel } from '../components/RouterChat.tsx'
+import type { LiveTalk } from '../lib/types.ts'
 import { ProjectHome } from './ProjectHome.tsx'
+import { forgetDrafts } from './InlineComposer.tsx'
 
 // The Project home (H0): the header with the Captain line that ⌘K pulls
 // inline (H3), six tabs that ⌥1–6 and ⌃Tab reach, Esc back to the boxes, and
 // a resting home that keeps no keys.
 
+let animate: Element['animate']
 beforeAll(() => {
   GlobalRegistrator.register({ url: 'http://localhost:5173/' })
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   setPlatformForTests('mac')
+  animate = Element.prototype.animate
+  Element.prototype.animate = (() => ({
+    cancel() {}, addEventListener() {}, removeEventListener() {}, effect: null, finished: Promise.resolve(),
+  })) as unknown as Element['animate']
 })
-afterAll(() => GlobalRegistrator.unregister())
+afterAll(() => {
+  Element.prototype.animate = animate
+  GlobalRegistrator.unregister()
+})
 
 const state = {
   mates: [
@@ -36,16 +47,25 @@ const ws = { n: 1, name: 'ttyl', dir: '~/ttyl', dirs: ['~/ttyl'], branch: 'main'
 
 const line = (id: string, role: string, text: string) => ({ id, role, text, tasks: [], created_at: 1 })
 
-async function mount(tab: HomeTab, opts: { resting?: boolean; crew?: boolean; run?: string } = {}) {
+async function mount(tab: HomeTab, opts: { resting?: boolean; crew?: boolean; run?: string; panel?: boolean; wait?: Promise<void> } = {}) {
   const calls: string[] = []
+  const subs = new Set<(ev: unknown) => void>()
+  let turn: string | undefined
   const chat = [line('l1', 'owner', 'earlier'), line('l2', 'router', 'An earlier answer.')]
   const bridge = {
-    api: async (m: string, path: string, body?: { text?: string }) => {
+    api: async (m: string, path: string, body?: { text?: string; client_turn?: string }) => {
       if (m === 'POST') calls.push(`POST ${path} ${body?.text}`)
       if (path.startsWith('/v1/crew/debug')) return { crew: true, events: [], last_seq: 0, warnings: [], stages: [], queue: [], leases: [{ stage: 'review', run: 'r_48', run_tag: 'LIN-48', mate_id: 'eng' }] }
       if (path === '/v1/router') return { pick: null, auto: { agent: 'claude', model: 'haiku' }, answer_ms: {}, ask: true }
       if (path.endsWith('/router/chat')) {
-        if (m === 'POST') chat.push(line(`l${chat.length + 1}`, 'owner', body!.text!), line(`l${chat.length + 2}`, 'router', 'Two runs wait on review.'))
+        if (m === 'POST') {
+          turn = body?.client_turn
+          await opts.wait
+          const owner = { ...line('new-owner', 'owner', body!.text!), created_at: Date.now() }
+          const reply = { ...line('new-reply', 'router', 'Two runs wait on review.'), created_at: owner.created_at + 1 }
+          chat.push(owner, reply)
+          return { workspace: 1, messages: [...chat], reply_id: reply.id }
+        }
         return { workspace: 1, messages: [...chat] }
       }
       return {}
@@ -58,24 +78,30 @@ async function mount(tab: HomeTab, opts: { resting?: boolean; crew?: boolean; ru
     showProject: async () => void calls.push('project'),
     openBox: async (id: string) => void calls.push(`open ${id}`),
     setTarget: () => {},
-    onEvent: () => () => {},
+    onEvent: (cb: (ev: unknown) => void) => (subs.add(cb), () => void subs.delete(cb)),
     onConnection: () => () => {},
   } as unknown as Bridge
   const el = document.createElement('div')
   document.body.append(el)
   const root = createRoot(el)
   const render = async (run: string | null) => {
-    await act(async () => root.render(createElement(ProjectHome, { bridge, state, workspace: 1, ws: { ...ws, crew: opts.crew ?? true }, name: 'ttyl', tab, run, resting: opts.resting })))
+    await act(async () => root.render([
+      createElement(ProjectHome, { key: 'home', bridge, state, workspace: 1, ws: { ...ws, crew: opts.crew ?? true }, name: 'ttyl', tab, run, resting: opts.resting }),
+      opts.panel && createElement(RouterPanel, { key: 'panel', bridge, workspace: 1 }),
+    ]))
     await act(async () => void (await new Promise((r) => setTimeout(r, 40))))
   }
   await render(opts.run ?? null)
-  return { el, calls, render, done: () => act(() => root.unmount()) }
+  return { el, calls, render, turn: () => turn, emit: (ev: unknown) => act(async () => subs.forEach((cb) => cb(ev))), done: () => act(() => (root.unmount(), el.remove())) }
 }
 
 const key = (target: EventTarget, init: KeyboardEventInit) => act(async () => void target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })))
 
 // Model names come from the agent list, which other files also set: start each test from the demo's.
-beforeEach(() => setAgents(DEMO_AGENTS))
+beforeEach(() => {
+  forgetDrafts()
+  setAgents(DEMO_AGENTS)
+})
 
 test('the header: the name, the Captain and this project’s mates, where it runs, and the six tabs', async () => {
   const { el, done } = await mount('threads')
@@ -166,6 +192,68 @@ test('the Captain answers in the home and its panel stays closed until you open 
   await act(async () => [...el.querySelectorAll<HTMLButtonElement>('.home-captain button')].find((b) => b.textContent?.startsWith('Open the Captain panel'))!.click())
   expect(calls.at(-1)).toBe('captain')
   done()
+})
+
+test('a Project send shows one live turn in both views and only its own consult replaces Thinking', async () => {
+  const wait = Promise.withResolvers<void>()
+  const { el, calls, turn, emit, done } = await mount('threads', { panel: true, wait: wait.promise })
+  await key(document.body, mod)
+  await typeIn(captainLine(el), 'what is waiting?')
+  await key(captainLine(el), { key: 'Enter', code: 'Enter' })
+  const home = el.querySelector('.home-captain')!
+  const panel = el.querySelector('.router-panel')!
+  const status = (view: Element) => view.querySelector('[data-slot=ai-status]')
+  expect(home.querySelector('.home-captain-owner')?.textContent).toBe('what is waiting?')
+  expect([...panel.querySelectorAll('.router-line.owner .router-text')].at(-1)?.textContent).toBe('what is waiting?')
+  for (const view of [home, panel]) {
+    expect(status(view)?.getAttribute('data-state')).toBe('thinking')
+    expect(view.querySelectorAll('[data-active=true]')).toHaveLength(1)
+    expect(status(view)?.querySelector('[data-slot=ai-status-timer]')?.textContent).toBe('0s')
+  }
+
+  const other: LiveTalk = { id: 'lt_other', kind: 'consult', workspace: 1, from_id: 'router', from_label: 'Router', to_id: 'eng', to_label: '#2 eng', summary: 'another question', started_at: Date.now(), client_turn: 'other' }
+  await emit({ type: 'talking', talk: other })
+  expect(panel.querySelector('.router-asking')?.textContent).toContain('another question')
+  expect(status(panel)?.getAttribute('data-state')).toBe('thinking')
+  await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 1100))))
+  const own = { ...other, id: 'lt_own', to_id: 'pm', to_label: '#1 pm', client_turn: turn(), summary: 'what is waiting?' }
+  await emit({ type: 'talking', talk: own })
+  for (const view of [home, panel]) {
+    expect(view.querySelectorAll('[data-active=true]')).toHaveLength(1)
+    expect(status(view)?.getAttribute('data-state')).toBe('consulting')
+    expect(status(view)?.textContent).toContain('Asking pm')
+    expect(status(view)?.querySelector('[data-slot=ai-status-timer]')?.textContent).toMatch(/^[1-9]\d*s$/)
+  }
+  expect(panel.querySelectorAll('.router-asking')).toHaveLength(1)
+  await key(captainLine(el), { key: 'Escape', code: 'Escape' })
+  expect(calls.at(-1)).toContain('/router/consults/lt_own/cancel')
+  await emit({ type: 'talking', talk: { ...own, ended_at: Date.now(), ok: false } })
+  expect(status(home)?.getAttribute('data-state')).toBe('thinking')
+  expect(status(panel)?.getAttribute('data-state')).toBe('thinking')
+  await emit({ type: 'router_chat', workspace: 1, message: { ...line('run-note', 'router', 'Another run finished.'), kind: 'status', run: 'r_other', state: 'done' } })
+  await act(async () => wait.resolve())
+  for (const view of [home, panel]) {
+    expect(view.textContent).toContain('Two runs wait on review.')
+    expect(view.querySelector('[data-active=true]')).toBeNull()
+    expect(status(view)?.textContent).toMatch(/Worked for \d+s/)
+  }
+  expect(panel.querySelector('.router-note')?.textContent).toContain('Another run finished.')
+  expect(panel.querySelector('.router-asking')?.textContent).toContain('another question')
+  await done()
+})
+
+test('a failed Project send clears the live status and restores the draft', async () => {
+  const wait = Promise.withResolvers<void>()
+  const { el, done } = await mount('threads', { wait: wait.promise })
+  await key(document.body, mod)
+  await typeIn(captainLine(el), 'try this')
+  await key(captainLine(el), { key: 'Enter', code: 'Enter' })
+  expect(el.querySelector('[data-state=thinking]')).not.toBeNull()
+  await act(async () => wait.reject(new Error('Captain unavailable')))
+  expect(el.querySelector('.home-captain-error')?.textContent).toBe('Captain unavailable')
+  expect(el.querySelector('[data-slot=ai-status]')).toBeNull()
+  expect(captainLine(el).value).toBe('try this')
+  await done()
 })
 
 test('the Captain line’s row: who it talks to and whether it asks, the model it runs, and send', async () => {

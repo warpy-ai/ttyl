@@ -4,18 +4,21 @@
 
 /* The follow-up line (#696): pinned to the panel's bottom edge, outside the
    scroller, so a streamed line never moves it. It grows upward as you type.
-   Its foot leaves the corner row to the model; the corner stays clickable. */
+   Its foot leaves the corner row to the model; the corner stays clickable.
+   The gutter and the column's cap are variables so the foot under the line reads
+   the same two and lands its corner on the input's right edge (#1036,
+   views/reading.css, panel-foot.test.ts). */
 .inline-composer {
   flex: none; position: relative; z-index: 4; display: flex; justify-content: center; box-sizing: border-box;
-  padding: 0 56px 38px; pointer-events: none;
+  padding: 0 var(--inline-gutter, 56px) 38px; pointer-events: none;
 }
-@container box (max-width: 480px) { .inline-composer { padding-inline: 28px; } }
+@container box (max-width: 480px) { .inline-composer, .box-meta { --inline-gutter: 28px; } }
 /* The conversation fades out over the line, not under it. */
 .inline-composer::before {
   content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 28px; pointer-events: none;
   background: linear-gradient(color-mix(in srgb, var(--under) 0%, transparent), var(--under));
 }
-.inline-col { width: min(100%, 580px); min-width: 0; display: flex; flex-direction: column; gap: 8px; pointer-events: auto; }
+.inline-col { width: min(100%, var(--inline-col, 580px)); min-width: 0; display: flex; flex-direction: column; gap: 8px; pointer-events: auto; }
 .inline-line { display: flex; align-items: flex-end; gap: 8px; }
 .inline-composer textarea {
   all: unset; box-sizing: border-box; flex: 1; min-width: 0; resize: none; overflow: hidden;
@@ -182,3 +185,8 @@
 .captain-url:focus .inline-chip-name { white-space: normal; overflow-wrap: anywhere; }
 .router-text a, .router-text button.ref-link { color: inherit; text-decoration: underline; overflow-wrap: anywhere; }
 .router-text button.ref-link { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+
+/* A mate whose queued messages wait on its model or its login
+   (MateView.model_access_held): nothing to resend, so this is a note, not an
+   error. The picker beside it is the way out. */
+.inline-held { color: var(--ask); font-size: 12px; line-height: 1.45; }

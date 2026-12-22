@@ -1,3 +1,5 @@
+import { CaptainWorking } from './CaptainTurnStatus.tsx'
+import { AiStatus } from './rare/ai-status.tsx'
 // The router panel (brief #644 R1/R3/R7, #663): the workspace's chat with
 // the router, the crew's foreman (#578, API #574), pinned as the leftmost
 // panel while Crew is on. The owner asks for work or where something is;
@@ -10,7 +12,7 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { ENDED, askPath, consultCancelPath, fanoutPath, giveTo, holdPath, reassignPath, routerRows, routerHistory, runTagOf, sentArtifacts, useRouterChat, watching, withMerges, type BounceStage, type RouterChatAttachment, type RouterChatLine } from '../lib/routerChat.ts'
+import { ENDED, askPath, consultCancelPath, fanoutPath, giveTo, holdPath, reassignPath, routerRows, routerHistory, runTagOf, sentArtifacts, turnConsult, useRouterChat, watching, withMerges, type BounceStage, type RouterChatAttachment, type RouterChatLine } from '../lib/routerChat.ts'
 import { shortLabel, talkingNow, useLiveTalks } from '../lib/talks.ts'
 import type { Attachment, LiveTalk, MateView, MergeView } from '../lib/types.ts'
 import { fromPath, preview, sizeLabel } from '../lib/attach.ts'
@@ -603,7 +605,8 @@ function Attached({ bridge, files }: { bridge: Bridge; files: RouterChatAttachme
   )
 }
 
-function Words({ line, bridge, mates, replyArtifacts, onOpen }: {
+function Words({ line, bridge, worked, mates, replyArtifacts, onOpen }: {
+  worked?: number
   line: RouterChatLine
   bridge: Bridge
   mates: ReadonlyMap<number, MateView>
@@ -621,8 +624,15 @@ function Words({ line, bridge, mates, replyArtifacts, onOpen }: {
           {owner ? <CaptainText bridge={bridge} text={line.text} /> : <CaptainReply bridge={bridge} text={line.text} mates={mates} artifacts={replyArtifacts} onOpen={onOpen} />}
         </p>
       )}
+      {owner && line.state === 'model_held' && (
+        <p className="router-held" role="alert">
+          {line.answer || t("This model isn't available on the current login.")}{' '}
+          {t('This message waits here with its files and sends itself once you pick a model the Captain can use, or the provider is back.')}
+        </p>
+      )}
       {owner && files.length > 0 && <Attached bridge={bridge} files={files} />}
       <CaptainArtifacts bridge={bridge} artifacts={artifacts} />
+      {worked !== undefined && <AiStatus state="done" elapsed={worked} className="mate-status" />}
     </li>
   )
 }
@@ -779,7 +789,7 @@ export function RouterPanel({
   /** Switches Chat with the other way for this workspace, as Mod+Shift+0 does (R6). */
   onChatWith?(): void
 }) {
-  const { lines, error, busy, say } = useRouterChat(bridge, workspace)
+  const { lines, error, busy, pending, worked, say } = useRouterChat(bridge, workspace)
   const workspaceArtifacts = useCaptainArtifacts(bridge, workspace)
   const replyArtifacts = useMemo(() => captainReplyArtifacts(workspaceArtifacts?.values() ?? []), [workspaceArtifacts])
   const crewBounds = useCrewBounds(bridge, workspace)
@@ -815,6 +825,7 @@ export function RouterPanel({
   // The Captain's own talks (R1, R2): a mate asking a mate is not the Captain talking or waiting.
   const talking = talkingNow(live, workspace).filter((x) => x.from_id === 'router')
   const asking = talking.filter((x) => x.kind === 'consult')
+  const consult = turnConsult(asking, pending?.id)
   // Stop (K2): ttyld ends the call, the talk and says so in the chat; a second stop is nothing.
   const stopAsking = (talk: LiveTalk) => void bridge.api('POST', consultCancelPath(workspace, talk.id)).catch(() => {})
   const now = useNow(runs > 0, lines ? lines.map((l) => `${l.id}:${l.state ?? ''}`).join() : '')
@@ -972,7 +983,7 @@ export function RouterPanel({
       }}
       // Esc stops a consult in flight before anything else in the panel uses it (K2).
       onKeyDownCapture={(e) => {
-        const live = asking.at(-1)
+        const live = consult ?? asking.at(-1)
         if (live && matches(e, 'consult-stop')) {
           e.preventDefault()
           e.stopPropagation()
@@ -1067,13 +1078,17 @@ export function RouterPanel({
             ) : r.kind === 'fanout' ? (
               <Fanout key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} mates={byId} />
             ) : (
-              <Words key={r.line.id} line={r.line} bridge={bridge} mates={matesByNumber} replyArtifacts={replyArtifacts} onOpen={onPeek} />
+              <Words worked={worked.get(r.line.id)} key={r.line.id} line={r.line} bridge={bridge} mates={matesByNumber} replyArtifacts={replyArtifacts} onOpen={onPeek} />
             ),
           )}
-          {asking.map((x) => (
+          {asking.filter((x) => x !== consult).map((x) => (
             <Asking key={x.id} talk={x} mates={byId} onStop={() => stopAsking(x)} />
           ))}
-          {busy && <li className="router-line router pending dim">{t('The Captain is thinking…')}</li>}
+          {pending && (
+            <li className="router-line router">
+              <CaptainWorking key={pending.id} started={pending.line.created_at} consult={consult} onStop={() => consult && stopAsking(consult)} />
+            </li>
+          )}
           <li ref={end} aria-hidden className="router-end" />
         </ol>
         </div>

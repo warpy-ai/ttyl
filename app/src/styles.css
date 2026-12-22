@@ -618,6 +618,9 @@ input, textarea, [contenteditable] { caret-color: var(--cursor); }
 /* Rare UI's AI status line, sized for a reply's "Worked for" line. */
 .mate-status { height: 22px; font: 500 12px/16px var(--font); color: var(--text); }
 .mate-status [data-slot='ai-status-detail'] span:last-child { max-width: 200px; }
+.captain-working { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.captain-working .mate-status { min-width: 0; }
+.captain-working .working-stop { flex: none; }
 /* A turn's steps (components/TurnSteps.tsx): live at the foot of the
    conversation while the mate works, and unfolded from a reply's "Worked
    for" line. The mate's words stay in the open, each run of tools folds to
@@ -1957,6 +1960,14 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .mp-row-agent { flex: none; font-size: 12px; color: var(--text-dim); }
 .mp-check { margin-left: auto; flex: none; }
 .mp-empty { padding: 8px 10px; font-size: 12px; color: var(--text-dim); }
+/* A model this login turned down, or one it no longer lists: still in the list, still
+   named on the chip, never picked for the owner (docs the catalog contract, #1039). */
+.mp-row.held { cursor: default; color: var(--text-dim); }
+.mp-row.held .mp-row-name { text-decoration: line-through; text-decoration-color: var(--faint); }
+.mp-row-tag { flex: none; font-size: 11px; letter-spacing: .02em; color: var(--ask); }
+.mp-held { margin: 2px 0 4px; padding: 8px 10px; border-radius: 10px; font-size: 12px; line-height: 1.45; color: var(--text); background: var(--solid); box-shadow: inset 0 0 0 1px var(--ask); }
+.mp-held strong { font-weight: 600; color: var(--ask); }
+.mp-chip.held { color: var(--ask); }
 .mp-detail-card { flex: none; display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding: 10px; border-radius: 10px; background: var(--solid); }
 .mp-about { color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mp-meter { display: flex; align-items: center; gap: 10px; }
@@ -3857,16 +3868,16 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-end { height: 0; }
 /* Router only (R2): the chat is the whole panel, so its column stays a readable width, centred. */
 .router-panel.only .router-lines, .router-panel.only .router-error, .router-panel.expanded .router-lines, .router-panel.expanded .router-error, .router-panel:is(.only, .expanded) .router-roster { box-sizing: border-box; width: 100%; max-width: 810px; margin-inline: auto; }
-/* R1, R2: the line starts where the chat's lines do, in their column. */
-.router-panel .inline-composer { padding-inline: var(--router-gutter); }
-.router-panel:is(.only, .expanded) .inline-col { width: min(100%, 698px); }
+/* R1, R2: the line, and the foot under it, start where the chat's lines do, in their column. */
+.router-panel :is(.inline-composer, .box-meta) { --inline-gutter: var(--router-gutter, 56px); }
+.router-panel:is(.only, .expanded) { --inline-col: 698px; }
 /* The rail lives in the lines' own gutter (#1016): its hit target (dash left 14 + 28 wide) ends 52px into the lines box and the 56px padding keeps the text clear of it at every width.
    Narrow (the rail hides, like a mate box's) the gutter shrinks back to 22px. Keep --router-gutter and the rail's left in step (router-rail.test.ts). */
 .router-panel .turn-rail { left: 10px; }
 .router-panel:is(.only, .expanded) .turn-rail { left: max(10px, calc(50% - 395px)); }
-@container box (max-width: 480px) { .router-panel :is(.router-lines, .router-roster, .inline-composer) { --router-gutter: 22px; } .router-panel .turn-rail { display: none; } }
+@container box (max-width: 480px) { .router-panel :is(.router-lines, .router-roster, .inline-composer, .box-meta) { --router-gutter: 22px; } .router-panel .turn-rail { display: none; } }
 /* Expanded with the side panel the lines get 380px less than the box: no room for a gutter under 860px, so the rail steps aside. */
-@container box (max-width: 860px) { .router-panel.expanded.with-side :is(.router-lines, .router-roster, .inline-composer) { --router-gutter: 22px; } .router-panel.expanded.with-side .turn-rail { display: none; } }
+@container box (max-width: 860px) { .router-panel.expanded.with-side :is(.router-lines, .router-roster, .inline-composer, .box-meta) { --router-gutter: 22px; } .router-panel.expanded.with-side .turn-rail { display: none; } }
 .router-talking { color: var(--working); font-size: 12px; }
 .router-recall { list-style: none; padding: 0 14px; }
 .router-recall .router-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
@@ -3937,6 +3948,9 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-hint { margin: 0; font-size: 12px; }
 .router-alert .router-chip { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .router-error { margin: 0; padding: 0 14px; font-size: 12px; color: var(--error); overflow-wrap: anywhere; }
+/* An owner line ttyld is holding on a model it can't use (state model_held): it
+   keeps its place and its files, so this reads as waiting, not as a failure. */
+.router-held { margin: 4px 0 0; font-size: 12px; line-height: 1.45; color: var(--ask); overflow-wrap: anywhere; }
 
 /* Chat with (components/ChatWith.tsx, brief #644 R6/R6b): two cards in
    Settings › Workspaces, two rows in the New workspace form. */
@@ -4274,7 +4288,8 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .home-captain p { margin: 0; }
 .home-captain-head { display: flex; align-items: center; gap: 8px; font: var(--t-small) var(--font); }
 .home-captain-head b { font-weight: 600; color: var(--text); }
-.home-captain-text { font: var(--t-body) var(--font); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.home-captain-text, .home-captain-owner { font: var(--t-body) var(--font); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.home-captain-owner { font-weight: 600; }
 .home-captain-error { color: var(--error); }
 .home-captain-links { display: flex; gap: 6px; }
 .home-captain-links .btn { height: 26px; padding: 0 11px; border-radius: 999px; }

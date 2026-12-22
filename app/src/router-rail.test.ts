@@ -11,7 +11,7 @@ const RAIL_WIDTH = Number(/\.turn-rail \{[^}]*width: (\d+)px/.exec(reading)?.[1]
 
 test('the router lines pad with the gutter variable, never a fixed 22px', () => {
   expect(css).toMatch(/\.router-lines \{[^}]*padding: 0 var\(--router-gutter\) 20px/)
-  expect(css).toMatch(/\.router-panel \.inline-composer \{ padding-inline: var\(--router-gutter\)/)
+  expect(css).toMatch(/\.router-panel :is\(\.inline-composer, \.box-meta\) \{ --inline-gutter: var\(--router-gutter, 56px\); \}/)
 })
 
 test('the default gutter clears the rail and its whole hit target (dash left + width)', () => {
@@ -30,6 +30,6 @@ test('the roster pads with the same gutter, and the wide rail offset has no side
 })
 
 test('wherever the gutter shrinks the rail is hidden', () => {
-  expect(css).toMatch(/@container box \(max-width: 480px\) \{ \.router-panel :is\(\.router-lines, \.router-roster, \.inline-composer\) \{ --router-gutter: 22px; \} \.router-panel \.turn-rail \{ display: none; \} \}/)
-  expect(css).toMatch(/@container box \(max-width: 860px\) \{ \.router-panel\.expanded\.with-side :is\(\.router-lines, \.router-roster, \.inline-composer\) \{ --router-gutter: 22px; \} \.router-panel\.expanded\.with-side \.turn-rail \{ display: none; \} \}/)
+  expect(css).toMatch(/@container box \(max-width: 480px\) \{ \.router-panel :is\(\.router-lines, \.router-roster, \.inline-composer, \.box-meta\) \{ --router-gutter: 22px; \} \.router-panel \.turn-rail \{ display: none; \} \}/)
+  expect(css).toMatch(/@container box \(max-width: 860px\) \{ \.router-panel\.expanded\.with-side :is\(\.router-lines, \.router-roster, \.inline-composer, \.box-meta\) \{ --router-gutter: 22px; \} \.router-panel\.expanded\.with-side \.turn-rail \{ display: none; \} \}/)
 })

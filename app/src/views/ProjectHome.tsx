@@ -1,3 +1,6 @@
+import { CaptainWorking } from '../components/CaptainTurnStatus.tsx'
+import { AiStatus } from '../components/rare/ai-status.tsx'
+import { talkingNow, useLiveTalks } from '../lib/talks.ts'
 // The Project home (docs/DESKTOP-DESIGN-PLAN.md, H0; canvas frames H1–H12):
 // the project's name, its mates and where it runs, a line to the Captain
 // that Mod+K pulls inline (H3), then one tab per view of the project. It
@@ -19,7 +22,7 @@ import { ModelPick } from '../components/ModelPick.tsx'
 import { CAPTAIN, InlineComposer, PanelMic, modelPick, pickModel, useCaptainModel, type LineFoot } from './InlineComposer.tsx'
 import { modelLabel } from '../lib/agents.ts'
 import { EFFORTS, MODES } from '../lib/commands-builtin.ts'
-import { routerHistory, useRouterChat, type RouterChatLine } from '../lib/routerChat.ts'
+import { consultCancelPath, routerHistory, turnConsult, useRouterChat } from '../lib/routerChat.ts'
 import { HOME_TABS, homeTabName, stepTab, type HomeTab } from '../lib/home.ts'
 import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { runTag, useCrewBoard, useGraphMode, type CrewBoard } from '../lib/crew.ts'
@@ -103,6 +106,11 @@ export function ProjectHome({
 
   // The Captain, inline above the tabs (H3, H4): its chat, said from the shared panel line, answered here.
   const chat = useRouterChat(bridge, workspace)
+  const talks = useLiveTalks(bridge, workspace)
+  const consult = turnConsult(talkingNow(talks, workspace), chat.pending?.id)
+  const stopConsult = () => {
+    if (consult) void bridge.api('POST', consultCancelPath(workspace, consult.id)).catch(() => {})
+  }
   const [asking, setAsking] = useState(false)
   // Mod+K pulls it here in place of the palette, wherever the keyboard is in the home or the bar.
   // From its own line Mod+K opens the palette; a box, the Captain's panel and the palette keep theirs.
@@ -196,6 +204,7 @@ export function ProjectHome({
               if (e.key !== 'Escape' || e.isDefaultPrevented() || !asking) return
               e.preventDefault()
               e.stopPropagation()
+              if (consult) return stopConsult()
               setAsking(false)
               root.current?.focus()
             }}
@@ -210,7 +219,7 @@ export function ProjectHome({
             />
           </div>
         )}
-        {crewOn && asking && <HomeCaptain lines={chat.lines} busy={chat.busy} error={chat.error} open={() => bridge.showRouter()} />}
+        {crewOn && asking && <HomeCaptain chat={chat} consult={consult} stopConsult={stopConsult} open={() => bridge.showRouter()} />}
         <nav className="home-tabs" role="tablist" aria-label={t('Project views')}>
           {HOME_TABS.map((v, i) => (
             <button key={v} role="tab" aria-selected={v === tab} className={v === tab ? 'on' : ''} title={hint('home-tab', i)} onClick={() => go(v)}>
@@ -308,6 +317,7 @@ function AskFoot({ bridge, line, returnFocus }: { bridge: Bridge; line: LineFoot
         <PanelMic bridge={bridge} id={CAPTAIN} />
         <ModelPick
           defaultName={t('Fast model · Auto')}
+          auto={pickModel(c.view?.auto)}
           notice={c.notice}
           agents={c.agents}
           current={pickModel(c.view?.pick)}
@@ -348,26 +358,42 @@ function EffortKnob() {
  * The Captain's answer to what you just said, in the home (H4): the panel
  * stays closed, and a button opens it for the whole chat.
  */
-function HomeCaptain({ lines, busy, error, open }: { lines: RouterChatLine[] | null; busy: boolean; error: string | null; open(): void }) {
+function HomeCaptain({ chat, consult, stopConsult, open }: {
+  chat: ReturnType<typeof useRouterChat>
+  consult: ReturnType<typeof turnConsult>
+  stopConsult(): void
+  open(): void
+}) {
+  const { lines, pending, error, worked } = chat
   const all = lines ?? []
   const asked = all.map((l) => l.role).lastIndexOf('owner')
   const reply = asked < 0 ? [] : all.slice(asked + 1).filter((l) => l.text)
+  const owner = pending?.line ?? (!error && reply.some((l) => worked.has(l.id)) ? all[asked] : undefined)
+  const files = owner?.attachments?.map((file) => file.name || file.path.split(/[\\/]/).at(-1)).filter(Boolean) ?? []
   return (
-    <section className="home-captain" aria-label={t('Captain')} aria-live="polite">
+    <section className="home-captain" aria-label={t('Captain')} aria-live="polite" onKeyDown={(e) => {
+      if (!consult || !matches(e, 'consult-stop')) return
+      e.preventDefault()
+      e.stopPropagation()
+      stopConsult()
+    }}>
       <div className="home-captain-head">
         <RouterMark size={18} />
         <b>{t('Captain')}</b>
         <span className="dim">{t('· answering here, the panel stays closed')}</span>
       </div>
-      {busy ? (
-        <p className="dim">{t('The Captain is thinking…')}</p>
+      {owner?.text && <p className="home-captain-owner">{owner.text}</p>}
+      {files.length > 0 && <p className="dim">{files.join(', ')}</p>}
+      {pending ? (
+        <CaptainWorking key={pending.id} started={pending.line.created_at} consult={consult} onStop={stopConsult} />
       ) : error ? (
         <p className="home-captain-error">{error}</p>
       ) : reply.length ? (
         reply.map((l) => (
-          <p key={l.id} className="home-captain-text">
-            {l.text}
-          </p>
+          <div key={l.id}>
+            <p className="home-captain-text">{l.text}</p>
+            {worked.has(l.id) && <AiStatus state="done" elapsed={worked.get(l.id)} className="mate-status" />}
+          </div>
         ))
       ) : (
         <p className="dim">{t('Ask about the crew, or give it work: the answer shows here.')}</p>

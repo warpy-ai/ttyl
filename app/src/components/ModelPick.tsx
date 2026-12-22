@@ -5,7 +5,7 @@
 // the list open; picking a model closes it.
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { agentOf, agentView, modelLabel, runningLabel, offeredAgents, say, type AgentView } from '../lib/agents.ts'
+import { agentOf, agentView, catalogNote, modelHoldIn, modelLabel, modelUnverifiedIn, runningLabel, offeredAgents, say, type AgentView } from '../lib/agents.ts'
 import { EFFORTS, MODES } from '../lib/commands-builtin.ts'
 import { t } from '../lib/i18n/index.ts'
 import type { MateView, PermissionMode } from '../lib/types.ts'
@@ -34,14 +34,26 @@ export interface Row {
   intelligence?: number
   /** More words the search matches. */
   keywords: string
+  /** Why this connection won't take it; it stays in the list, unpickable, so nothing switches behind the owner's back. */
+  held?: string
+  /** This login no longer lists it, and said nothing against it either: it still sends, unvouched for. */
+  unverified?: boolean
+  /** How current this agent's list is, when that is worth saying. */
+  note?: string
 }
 
-/** Every model to offer, grouped Claude, Codex, ACP, keeping ttyld's order inside each. */
-export function rowsOf(agents: AgentView[], current: string | null): Row[] {
+/**
+ * Every model to offer, grouped Claude, Codex, ACP, keeping ttyld's order
+ * inside each. `auto` is what the no-pick row really runs on when it isn't
+ * Claude's own default: the Captain's Auto, which can land on any agent, so
+ * Claude's hold is none of its business.
+ */
+export function rowsOf(agents: AgentView[], current: string | null, auto?: { model: string | null }): Row[] {
   const on = agentOf(current).id
   const shown = [...offeredAgents(agents), ...agents.filter((a) => a.id === on && !a.installed)]
   const rows = shown.flatMap((a) => {
     const family = familyOf(a.id)
+    const note = catalogNote(a)
     const list: Row[] = a.models.map((m) => ({
       id: m.id ?? DEFAULT_ROW,
       name: say(m.label),
@@ -51,10 +63,22 @@ export function rowsOf(agents: AgentView[], current: string | null): Row[] {
       speed: m.speed,
       intelligence: m.intelligence,
       keywords: `${a.label} ${a.maker} ${m.id ?? ''}`.toLowerCase(),
+      held: m.id === null && auto ? (auto.model === null ? undefined : modelHoldIn(agents, auto.model)) : modelHoldIn(agents, m.id),
+      note,
     }))
-    // A model set with /model that the agent doesn't list still shows, checked.
+    // A model set with /model, or one this login stopped listing, still shows, checked.
     if (a.id === on && current && !a.models.some((m) => m.id === current))
-      list.push({ id: current, name: modelLabel(current), family, agent: family === 'acp' ? a.label : undefined, description: t('set with /model'), keywords: current })
+      list.push({
+        id: current,
+        name: modelLabel(current),
+        family,
+        agent: family === 'acp' ? a.label : undefined,
+        description: modelUnverifiedIn(agents, current) ? t("Not in this login's list. It still sends; ttyl can't vouch for it.") : t('set with /model'),
+        keywords: current,
+        held: modelHoldIn(agents, current),
+        unverified: modelUnverifiedIn(agents, current),
+        note,
+      })
     return list
   })
   return FAMILIES.flatMap((f) => rows.filter((r) => r.family === f.id))
@@ -104,6 +128,7 @@ export function ModelPick({
   current,
   mate,
   forNew,
+  auto,
   onOpenChange,
   onPick,
   onSettings,
@@ -116,6 +141,12 @@ export function ModelPick({
   defaultName?: string
   /** Explains why some installed agents are unavailable to this picker. */
   notice?: string
+  /**
+   * What the no-pick row runs on when it isn't Claude's own default: the
+   * model the Captain's Auto picks now. Auto can land on any agent, so one
+   * provider's hold neither holds Auto nor takes the owner off it.
+   */
+  auto?: string | null
   /** The chip's own face in place of the dot and the name (the Project home's, H1). */
   chip?: ReactNode
   /** What ttyld lists: every agent, whether this Mac has it, and its models. */
@@ -132,7 +163,9 @@ export function ModelPick({
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const value = current ?? DEFAULT_ROW
-  const rows = useMemo(() => rowsOf(agents, current).map((r) => (defaultName && r.id === DEFAULT_ROW ? { ...r, name: defaultName } : r)), [agents, current, defaultName])
+  // `defaultName` marks the Captain's picker, where the no-pick row is Auto.
+  const autoRow = useMemo(() => (defaultName ? { model: auto ?? null } : undefined), [defaultName, auto])
+  const rows = useMemo(() => rowsOf(agents, current, autoRow).map((r) => (defaultName && r.id === DEFAULT_ROW ? { ...r, name: defaultName } : r)), [agents, current, defaultName, autoRow])
   const q = query.trim().toLowerCase()
   const found = q ? rows.filter((r) => `${r.name} ${r.agent ?? ''} ${r.keywords}`.toLowerCase().includes(q)) : rows
   const [active, setActive] = useState(value)
@@ -144,7 +177,22 @@ export function ModelPick({
   const effort = mate?.effort ?? null
   const mode = mate?.permission_mode ?? 'ask'
   const missing = agents.filter((a) => !a.installed && a.id !== 'claude' && a.id !== on)
-  const shown = found.find((r) => r.id === active) ?? found[0]
+  // Where the highlight sat, so a row that leaves the list mid-read (a model
+  // this login dropped) hands the highlight to its neighbour instead of
+  // throwing it back to the top.
+  const was = useRef(0)
+  const at = found.findIndex((r) => r.id === active)
+  const shown = at >= 0 ? found[at] : found[Math.min(was.current, found.length - 1)]
+  useEffect(() => {
+    if (at >= 0) was.current = at
+    else if (open && shown) setActive(shown.id)
+  }, [at, open, shown])
+  /**
+   * Why the current pick can't be sent: the agent turned it down, or its
+   * provider is signed out. On Auto that is the model Auto picks now, not
+   * Claude's, and an Auto with nowhere named in particular is never held.
+   */
+  const held = current === null && autoRow ? (autoRow.model === null ? undefined : modelHoldIn(agents, autoRow.model)) : modelHoldIn(agents, current)
 
   /** Closing hands the keyboard back to the bar, unless a click outside put it somewhere else. */
   const toggle = (next: boolean, refocus = true) => {
@@ -189,7 +237,9 @@ export function ModelPick({
     if (open) root.current?.querySelector(`[data-id="${CSS.escape(shown?.id ?? '')}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [open, shown?.id])
 
+  /** A held row stays readable and stays put: picking it would only hold the next send again. */
   const pick = (id: string) => {
+    if (found.find((r) => r.id === id)?.held) return
     toggle(false)
     if (id !== value) onPick(id === DEFAULT_ROW ? null : id)
   }
@@ -215,11 +265,11 @@ export function ModelPick({
     <div className="model-pick" ref={root} data-family={familyOf(on)}>
       <button
         type="button"
-        className="mp-chip"
+        className={`mp-chip${held ? ' held' : ''}`}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={t('Model: {model}', { model: shownName })}
-        title={forNew ? t('Model for the next new mate (/model)') : defaultName ? t('Captain model') : t('Model for this mate (/model). An idle mate restarts on it.')}
+        aria-label={held ? t('Model: {model}, on hold', { model: shownName }) : t('Model: {model}', { model: shownName })}
+        title={held ?? (forNew ? t('Model for the next new mate (/model)') : defaultName ? t('Captain model') : t('Model for this mate (/model). An idle mate restarts on it.'))}
         onClick={() => toggle(!open)}
       >
         {chip ?? (
@@ -238,6 +288,11 @@ export function ModelPick({
       </button>
       {open && (
         <div className="mp-panel" onKeyDown={onKey} style={room ? { maxHeight: room } : undefined}>
+          {held && (
+            <p className="mp-held" role="alert">
+              <strong>{t('{model} is on hold.', { model: shownName })}</strong> {held}
+            </p>
+          )}
           <label className="mp-search">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
               <circle cx="11" cy="11" r="6.5" />
@@ -268,12 +323,16 @@ export function ModelPick({
                     role="option"
                     data-id={r.id}
                     aria-selected={r.id === value}
-                    className={`mp-row${r.id === shown?.id ? ' active' : ''}`}
+                    aria-disabled={r.held ? true : undefined}
+                    title={r.held}
+                    className={`mp-row${r.id === shown?.id ? ' active' : ''}${r.held ? ' held' : ''}`}
                     onPointerMove={() => r.id !== active && setActive(r.id)}
                     onClick={() => pick(r.id)}
                   >
                     <span className="mp-dot" data-family={r.family} aria-hidden />
                     <span className="mp-row-name">{r.name}</span>
+                    {r.unverified && <span className="mp-row-tag">{t('unverified')}</span>}
+                    {r.held && <span className="mp-row-tag">{t('on hold')}</span>}
                     {r.agent && <span className="mp-row-agent">{r.agent}</span>}
                     {r.id === value && (
                       <svg className="mp-check" width="14" height="14" viewBox="0 0 24 24" aria-hidden>
@@ -292,6 +351,7 @@ export function ModelPick({
               </span>
             )}
           </div>
+          {shown?.note && <span className="mp-empty">{shown.note}</span>}
           {notice && <span className="mp-empty">{notice}</span>}
           {/* Every row always drawn, so the card keeps one height while the picker is open:
               through a search that finds nothing, and when ttyld's agents arrive and the
