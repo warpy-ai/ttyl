@@ -34,6 +34,7 @@ import { createDemoPlugins, demoPluginView } from './plugins.ts'
 import { createDemoSkills } from './skills.ts'
 import type { AddCustomApp } from './custom-apps.ts'
 import { DEMO_AGENTS } from './demo-agents.ts'
+import type { AgentCatalogView, AgentView } from './agents.ts'
 import { parseAppearance } from './theme.ts'
 import { defaultModel } from './defaults.ts'
 import { fromPath } from './attach.ts'
@@ -541,6 +542,25 @@ export function createDemoBridge(): Shell {
   }
   /** `?crew&captain`: the Captain chat R1 and R7 draw, with the demo's mates (code is eng, inbox is review), in place of the bounce and the live consult. */
   const captainOn = () => typeof location !== 'undefined' && new URLSearchParams(location.search).has('captain')
+  /**
+   * `?catalog=held`: the account-scoped model catalog with something wrong
+   * (lib/agents.ts, the contract in #1039). Claude's login turned Fable down,
+   * Codex is signed out, and Gemini's list is the last one ttyl could read.
+   * Without it every agent reads fresh, as a working Mac does.
+   */
+  const heldCatalog = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('catalog') === 'held'
+  /** `GET /v1/agents` with each row's `catalog`, as a daemon that reads the logins answers. */
+  const demoAgents = (): AgentView[] => {
+    const fresh = (source: AgentCatalogView['source']): AgentCatalogView => ({ revision: 12, status: 'fresh', source, account_known: true, last_success_at: now() - 90_000, unavailable_models: [] })
+    return DEMO_AGENTS.map((a) => {
+      const source: AgentCatalogView['source'] = a.id === 'claude' ? 'claude_initialize' : a.id === 'codex' ? 'codex_model_list' : a.id === 'gemini' ? 'cli' : 'acp_session'
+      if (!heldCatalog()) return { ...a, catalog: fresh(source) }
+      if (a.id === 'claude') return { ...a, catalog: { ...fresh(source), unavailable_models: ['fable'] } }
+      if (a.id === 'codex') return { ...a, catalog: { ...fresh(source), status: 'disconnected', account_known: false } }
+      if (a.id === 'gemini') return { ...a, catalog: { ...fresh(source), status: 'stale', last_success_at: now() - 3_600_000 } }
+      return { ...a, catalog: fresh(source) }
+    })
+  }
   const captainR1 = (who: (name: string) => string | undefined): RouterChatLine[] => {
     const t = now()
     const line = (ago: number, l: Omit<RouterChatLine, 'tasks' | 'created_at'>): RouterChatLine => ({ tasks: [], created_at: t - ago * 1000, ...l })
@@ -792,6 +812,8 @@ export function createDemoBridge(): Shell {
   const turns = new Map<string, TurnView[]>()
   mates.get('c_demo1')!.unread = 1
   mates.get('c_demo2')!.profile = 'code'
+  // `?catalog=held`: a mate on a model its login turned down, with its queue waiting on a replacement.
+  if (heldCatalog()) Object.assign(mates.get('c_demo1')!, { model: 'fable', model_access_held: true })
   const earlier = msg('c_demo1', 'user', 'is the 2.11 tray bug fixed upstream?', 3_400_000)
   const later = msg('c_demo1', 'user', 'did the vibrancy change break anything for us?', 2_600_000)
   const asked = msg('c_demo1', 'user', "what's new in Tauri 2.12?", 900_000)
@@ -2672,6 +2694,20 @@ export function createDemoBridge(): Shell {
           { id: 'rc2r', role: 'router', text: 'queued writes', tasks: [], created_at: t - 200_000, kind: 'recall', to_label: 'eng', state: '1' },
           { id: 'rc2p', role: 'router', text: 'review has no free mate: 2 waiting, the oldest for 14 min. Start review-2?', tasks: [], created_at: t - 100_000, kind: 'status', state: 'proposal', to_label: 'review' },
           { id: 'rc3', role: 'router', text: 'LIN-57 went implement → review 3 times. Limit is 2.', tasks: [], created_at: t - 60_000, kind: 'bounce', run: 'r_57', run_tag: 'LIN-57', from_label: 'eng', to_label: 'review' },
+          ...(heldCatalog()
+            ? [
+                {
+                  id: 'rc4',
+                  role: 'owner',
+                  text: 'Draft the release notes for Friday',
+                  tasks: [],
+                  created_at: t - 20_000,
+                  state: 'model_held',
+                  answer: 'The current Codex connection denied codex/gpt-5.5. Choose another model or the provider default to send this request.',
+                  attachments: [{ path: '/demo/notes.md', name: 'notes.md' }],
+                } as RouterChatLine,
+              ]
+            : []),
         ]
       }
       if (method === 'POST') {
@@ -2799,8 +2835,7 @@ export function createDemoBridge(): Shell {
             }
       ) as T
     }
-    if (res === 'agents' && method === 'GET')
-      return DEMO_AGENTS as T
+    if (res === 'agents' && method === 'GET') return demoAgents() as T
     if (res === 'routes' && method === 'GET' && rid === 'asking') return [...demoRoutes.values()].filter((r) => r.route.state === 'asking').map((r) => ({ ...r.route })) as T
     if (res === 'routes' && method === 'GET' && rid === 'proposed') return [...demoRoutes.values()].filter((r) => r.route.state === 'proposed').map((r) => ({ ...r.route })) as T
     if (res === 'routes' && method === 'POST') return moveRoute(rid!, sub!, body) as T

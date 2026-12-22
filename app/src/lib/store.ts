@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
 import type { Target } from './routing.ts'
 import type { SubagentDetail, ApprovalView, ArtifactComment, ArtifactView, MateView, MergeView, MessageView, StreamEvent, TurnDraft, TurnView, WorkspaceView } from './types.ts'
-import { loadAgents } from './agents.ts'
+import { catalogSync, loadAgents } from './agents.ts'
 import { mergeArtifact } from './artifacts.ts'
 import { mergeComment } from './docEdit.ts'
 import { mergeMessage, rateIn } from './sessions.ts'
@@ -52,6 +52,9 @@ export function useDaemon(bridge: Shell): DaemonState {
 
   useEffect(() => {
     reload()
+    // The shared model catalog, for every picker at once: a revision event, a
+    // reconnect or a new daemon epoch reloads it here, not per picker.
+    const offCatalog = catalogSync(bridge)
     const offConn = bridge.onConnection((up) => {
       setConnected(up)
       if (up) reload()
@@ -97,6 +100,7 @@ export function useDaemon(bridge: Shell): DaemonState {
     return () => {
       off()
       offConn()
+      offCatalog()
     }
   }, [bridge, reload])
 

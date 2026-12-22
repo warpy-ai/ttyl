@@ -243,3 +243,148 @@ test('a mate the Captain changed carries a Captain tag until the owner steers it
   expect(host.querySelector('.mp-chip .mp-captain-tag')?.textContent).toBe('Captain')
   expect(host.querySelector('.mp-chip .mp-lock')).toBeNull()
 })
+
+// The account-scoped catalog in the picker: a model the login turned down, a
+// model it no longer lists, and a list ttyl couldn't read this time.
+
+const WITH_CATALOG = (over: Partial<import('../lib/agents.ts').AgentCatalogView>): AgentView[] =>
+  AGENTS.map((a) => (a.id === 'claude' ? { ...a, catalog: { revision: 4, status: 'fresh', source: 'claude_initialize', account_known: true, unavailable_models: [], ...over } } : a))
+
+/** Renders the picker open, on `agents`. */
+async function openOn(agents: AgentView[], current: string | null, onPick: (m: string | null) => void = () => {}) {
+  const noop = () => {}
+  await act(async () => root.render(<ModelPick agents={agents} current={current} mate={mate} forNew={false} onOpenChange={noop} onPick={onPick} onSettings={noop} returnFocus={noop} />))
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-haspopup=listbox]')!.click())
+}
+
+test('a denied model keeps its row and its check, and nothing picks it', async () => {
+  const picked: (string | null)[] = []
+  const agents = WITH_CATALOG({ unavailable_models: ['opus'] })
+  await openOn(agents, 'opus', (m) => picked.push(m))
+  const row = host.querySelector<HTMLElement>('[data-id="opus"]')!
+  // Still there, still the chosen one: ttyl never switches the model itself.
+  expect(row.getAttribute('aria-selected')).toBe('true')
+  expect(row.getAttribute('aria-disabled')).toBe('true')
+  expect(row.className).toContain('held')
+  await act(async () => row.click())
+  expect(picked).toEqual([])
+  // And the panel says why, with the model named.
+  expect(host.querySelector('.mp-held')?.textContent).toContain('Opus 5.5')
+  expect(host.querySelector('.mp-held')?.textContent).toContain('denied')
+  // An eligible model is still one click away.
+  await act(async () => host.querySelector<HTMLElement>('[data-id="claude-opus-4-8"]')!.click())
+  expect(picked).toEqual(['claude-opus-4-8'])
+})
+
+test('a signed-out provider holds its rows, the other agents stay pickable', async () => {
+  const picked: (string | null)[] = []
+  await openOn(WITH_CATALOG({ status: 'disconnected' }), 'opus', (m) => picked.push(m))
+  expect(host.querySelector('[data-id="__ttyl_default__"]')!.className).toContain('held')
+  expect(host.querySelector('[data-id="gemini"]')!.className).not.toContain('held')
+  expect(host.querySelector('.mp-held')?.textContent).toContain('Reconnect')
+  await act(async () => host.querySelector<HTMLElement>('[data-id="gemini"]')!.click())
+  expect(picked).toEqual(['gemini'])
+})
+
+test("a model this login no longer lists stays, marked unverified, and still sends", async () => {
+  const picked: (string | null)[] = []
+  await openOn(WITH_CATALOG({}), 'claude-opus-9-9', (m) => picked.push(m))
+  const row = host.querySelector<HTMLElement>('[data-id="claude-opus-9-9"]')!
+  expect(row.className).not.toContain('held')
+  expect(row.textContent).toContain('unverified')
+  await act(async () => host.querySelector<HTMLElement>('[data-id="opus"]')!.click())
+  expect(picked).toEqual(['opus'])
+})
+
+test("a list ttyl couldn't read this time says when the last one was", async () => {
+  await openOn(WITH_CATALOG({ status: 'stale', last_success_at: Date.UTC(2026, 0, 2, 3, 4) }), 'opus')
+  expect([...host.querySelectorAll('.mp-empty')].map((e) => e.textContent).join(' ')).toContain('Claude Code')
+})
+
+test('a row that leaves the list while the picker is open hands the highlight on', async () => {
+  const agents = WITH_CATALOG({})
+  await openOn(agents, 'opus')
+  // Highlight the third Claude row, then let that model go from the list.
+  await act(async () => host.querySelector('[data-id="claude-opus-4-8"]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true })))
+  expect(host.querySelector('.mp-row.active')?.getAttribute('data-id')).toBe('claude-opus-4-8')
+  const fewer = agents.map((a) => (a.id === 'claude' ? { ...a, models: a.models.filter((m) => m.id !== 'claude-opus-4-8') } : a))
+  const noop = () => {}
+  await act(async () => root.render(<ModelPick agents={fewer} current="opus" mate={mate} forNew={false} onOpenChange={noop} onPick={noop} onSettings={noop} returnFocus={noop} />))
+  // Its neighbour takes it, not the top of the list.
+  expect(host.querySelector('.mp-row.active')?.getAttribute('data-id')).toBe('gemini')
+})
+
+// The Captain's picker: its no-pick row is Auto, which can land on any agent,
+// so one provider's hold is none of Auto's business.
+
+/** The Captain's picker: `defaultName` names the no-pick row, `auto` says what it runs now. */
+async function openCaptain(agents: AgentView[], auto: string | null, onPick: (m: string | null) => void = () => {}) {
+  const noop = () => {}
+  await act(async () =>
+    root.render(<ModelPick defaultName="Fast model · Auto" auto={auto} agents={agents} current={null} mate={null} forNew={false} onOpenChange={noop} onPick={onPick} onSettings={noop} returnFocus={noop} />),
+  )
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-haspopup=listbox]')!.click())
+}
+
+test("a signed-out Claude doesn't hold the Captain's Auto, and Auto stays pickable", async () => {
+  const picked: (string | null)[] = []
+  // Auto is on Gemini here, so Claude's login says nothing about it.
+  await openCaptain(WITH_CATALOG({ status: 'disconnected' }), 'gemini', (m) => picked.push(m))
+  const row = host.querySelector<HTMLElement>('[data-id="__ttyl_default__"]')!
+  expect(row.className).not.toContain('held')
+  expect(host.querySelector('.mp-held')).toBeNull()
+  expect(host.querySelector('.mp-chip')!.className).not.toContain('held')
+  // Claude's own models are held all the same.
+  expect(host.querySelector('[data-id="opus"]')!.className).toContain('held')
+  // Auto is already the pick, so clicking it sends nothing; it closes the
+  // panel, which a refused row never does.
+  await act(async () => row.click())
+  expect(picked).toEqual([])
+  expect(host.querySelector('.mp-panel')).toBeNull()
+})
+
+test('Auto is held only when the model it picks now is', async () => {
+  const picked: (string | null)[] = []
+  await openCaptain(WITH_CATALOG({ unavailable_models: ['opus'] }), 'opus', (m) => picked.push(m))
+  expect(host.querySelector('[data-id="__ttyl_default__"]')!.className).toContain('held')
+  expect(host.querySelector('.mp-held')?.textContent).toContain('denied')
+  await act(async () => host.querySelector<HTMLElement>('[data-id="__ttyl_default__"]')!.click())
+  expect(picked).toEqual([])
+  // Refused, so the panel stays open with the reason on it.
+  expect(host.querySelector('.mp-panel')).not.toBeNull()
+})
+
+test('an Auto with no model named yet is never held', async () => {
+  await openCaptain(WITH_CATALOG({ status: 'disconnected' }), null)
+  expect(host.querySelector('[data-id="__ttyl_default__"]')!.className).not.toContain('held')
+  expect(host.querySelector('.mp-held')).toBeNull()
+})
+
+test('a mate picker still reads the no-pick row as its agent, which a hold reaches', async () => {
+  // Not the Captain: `Default` is Claude on the profile's model, so a signed-out Claude holds it.
+  await openOn(WITH_CATALOG({ status: 'disconnected' }), null)
+  expect(host.querySelector('[data-id="__ttyl_default__"]')!.className).toContain('held')
+})
+
+test('clearing a login ttyl can no longer vouch for re-renders what reads the store', async () => {
+  const { catalogSync, setAgents, useAgents, resetAgentsForTests } = await import('../lib/agents.ts')
+  function Probe() {
+    return <span id="probe">{useAgents().map((a) => a.id).join(',')}</span>
+  }
+  resetAgentsForTests()
+  let drop: (up: boolean) => void = () => {}
+  const stop = catalogSync({
+    api: <T,>() => new Promise<T>(() => {}),
+    onEvent: () => () => {},
+    onConnection: (cb) => ((drop = cb), () => {}),
+  })
+  await act(async () => root.render(<Probe />))
+  await act(async () => setAgents(AGENTS))
+  expect(host.querySelector('#probe')!.textContent).toBe('claude,gemini')
+  // The socket drops and the read that follows hangs: the picker must empty
+  // on its own, not wait for a list that may never come.
+  await act(async () => drop(false))
+  expect(host.querySelector('#probe')!.textContent).toBe('')
+  stop()
+  await act(async () => setAgents(AGENTS))
+})
