@@ -34,6 +34,10 @@ impl Engine for Scripted {
 }
 
 pub(super) fn routed_fixture() -> Fixture {
+    routed_fixture_with_db(|_| crate::db::open_memory().unwrap())
+}
+
+pub(super) fn routed_fixture_with_db(db: impl FnOnce(&Path) -> rusqlite::Connection) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let core = Core::new(
         Config {
@@ -43,7 +47,7 @@ pub(super) fn routed_fixture() -> Fixture {
             channel_command: vec!["bun".into(), "channel.ts".into()],
         },
         Arc::new(Scripted(dir.path().join("quick.sh"))),
-        crate::db::open_memory().unwrap(),
+        db(dir.path()),
     )
     .unwrap();
     core.set_hub_url("ws://127.0.0.1:1/channel".into()).unwrap();

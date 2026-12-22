@@ -5260,8 +5260,8 @@ pub enum RouterMessageKind {
 }
 
 /// One line of a workspace's router chat: what the owner said (`owner`) or
-/// the router answered (`router`), the tasks the answer queued, and, for the
-/// router's own notes, what happened to its runs.
+/// the router answered (`router`), and what happened in its workspace's
+/// runs, including authored replies, progress and publications (`mate`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RouterChatMessage {
     pub id: String,
@@ -5287,15 +5287,15 @@ pub struct RouterChatMessage {
     pub run_tag: Option<String>,
     /// A `task`'s state: `ready`, `running`, `done`, `failed`, `blocked` or
     /// `canceled`. Changes arrive as `StreamEvent::RouterChat` with the same
-    /// `id`.
+    /// `id`. A mate's authored status line has state `progress`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
-    /// A `handoff`'s sender (a mate) and the stage it went to.
+    /// The visible author of a mate line, or a `handoff`'s sender.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to_label: Option<String>,
-    /// A `task`'s mate: the one that holds or last held its claim.
+    /// The author of a mate line, or the mate that holds or last held a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mate_id: Option<String>,
     /// When a `task`'s `state` last changed.
@@ -5329,14 +5329,13 @@ pub struct RouterChatMessage {
     /// A `steer` line's change, or the one an `ask` for Auto asks to allow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steer: Option<RouterSteer>,
-    /// What a Captain reply points at, drawn as chips under it (I5): the
-    /// mates that took the work it handed out, then the files and artifacts
-    /// of the say it answers that it names.
+    /// References drawn as chips: mates, files and artifacts mentioned by
+    /// the Captain, or the exact artifact version published by a mate.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refs: Vec<RouterRef>,
 }
 
-/// One chip under a Captain reply.
+/// One reference on a Captain history line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RouterRef {
@@ -5354,8 +5353,17 @@ pub enum RouterRef {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         line: Option<u32>,
     },
-    /// An artifact the owner attached to that say.
-    Artifact { id: String, title: String },
+    /// An artifact attached by the owner or published by a mate.
+    Artifact {
+        id: String,
+        title: String,
+        /// The exact version for a publication.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<u32>,
+        /// Original filename used for display and downloads.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<String>,
+    },
 }
 
 /// What a `steer` line changed, in raw values as [`MateView`] has them.

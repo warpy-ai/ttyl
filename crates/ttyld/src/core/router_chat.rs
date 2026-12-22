@@ -236,6 +236,8 @@ fn attachment_refs(
                 Some(id) => Some(RouterRef::Artifact {
                     id: id.clone(),
                     title: a.name.clone(),
+                    version: a.artifact_version,
+                    source: a.artifact_source.clone(),
                 }),
                 None if a.kind == AttachmentKind::Folder => None,
                 None => Some(RouterRef::File {
@@ -441,7 +443,7 @@ pub(super) fn messages(
     let mut out: Vec<RouterChatMessage> = db
         .prepare(&format!(
             "SELECT {COLUMNS} FROM router_chat WHERE workspace = ?1
-             AND (?3 = 0 OR kind = 'text')
+             AND (?3 = 0 OR (kind = 'text' AND role IN ('owner', 'router')))
              ORDER BY created_at DESC, rowid DESC LIMIT ?2"
         ))?
         .query_map(params![n, limit as i64, texts], row)?
@@ -472,6 +474,7 @@ pub(super) fn messages(
 /// stored (`emitted` 0 until then, see [`Core::flush_router_chat`]).
 #[derive(Default)]
 struct Extra<'a> {
+    id: Option<&'a str>,
     kind: Option<RouterMessageKind>,
     run: Option<&'a str>,
     task_id: Option<&'a str>,
@@ -508,13 +511,14 @@ fn store_as(
     at: i64,
     x: Extra,
 ) -> rusqlite::Result<String> {
-    let id = new_id("rc");
+    let id = x.id.map_or_else(|| new_id("rc"), str::to_owned);
     db.execute(
         "INSERT INTO router_chat (id, workspace, role, text, tasks, created_at, kind, run,
                                   task_id, state, from_label, to_label, emitted, state_at,
                                   ask_mate, options, attachments, bounce, bounds, steer, refs)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?6, ?13, ?14, ?15, ?16,
-                 ?17, ?18, ?19)",
+                 ?17, ?18, ?19)
+         ON CONFLICT(id) DO NOTHING",
         params![
             id,
             n,
@@ -540,6 +544,119 @@ fn store_as(
         ],
     )?;
     Ok(id)
+}
+
+/// A delivered turn is the source of a mate's words, even after handing the
+/// claim to someone else. A standalone owner chat in the same session ends
+/// implicit attribution. The run and the mate's session must share a project.
+pub(super) struct MateTurn {
+    pub run: String,
+    pub workspace: u32,
+    pub delivered_at: i64,
+}
+
+pub(super) fn mate_turn(
+    db: &Connection,
+    mate: &str,
+    turn: Option<&str>,
+    ended_delivery: Option<i64>,
+) -> rusqlite::Result<Option<MateTurn>> {
+    let origin: Option<(Option<String>, u32, i64)> = db
+        .query_row(
+            "SELECT m.run, s.workspace, COALESCE(?3, m.delivered_at)
+             FROM mates a JOIN messages m ON m.mate_id = a.id AND m.session_id = a.session_id
+             JOIN sessions s ON s.id = m.session_id
+             WHERE a.id = ?1 AND m.role = 'user'
+               AND (m.delivered_at IS NOT NULL OR (m.id = ?2 AND ?3 IS NOT NULL))
+               AND (m.kind IN ('chat', 'routine', 'wrap_up', 'memory_pass')
+                    OR (m.kind = 'handoff' AND (m.run IS NOT NULL OR m.id = ?2)))
+               AND (?2 IS NULL OR m.id = ?2)
+             ORDER BY m.seq DESC LIMIT 1",
+            params![mate, turn, ended_delivery],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let Some((Some(run), workspace, delivered_at)) = origin else {
+        return Ok(None);
+    };
+    if sessions::run_workspace(db, &run)? != Some(workspace) || !factory::crew_on(db, workspace) {
+        return Ok(None);
+    }
+    Ok(Some(MateTurn {
+        run,
+        workspace,
+        delivered_at,
+    }))
+}
+
+/// Projects an already-authored box message into Capitain history. The
+/// source message (one per reply or published version) supplies its identity.
+pub(super) fn post_mate_message(
+    db: &Connection,
+    turn: &MateTurn,
+    msg: &MessageView,
+    label: &str,
+    refs: &[RouterRef],
+) -> rusqlite::Result<()> {
+    store_as(
+        db,
+        turn.workspace,
+        "mate",
+        &msg.text,
+        &[],
+        msg.created_at,
+        Extra {
+            id: Some(&format!("rc_{}", msg.id)),
+            run: Some(&turn.run),
+            from_label: Some(label),
+            ask_mate: Some(&msg.mate_id),
+            refs,
+            ..Default::default()
+        },
+    )?;
+    Ok(())
+}
+
+pub(super) fn post_progress(
+    db: &Connection,
+    mate: &str,
+    live: &Live,
+    text: &str,
+    at: i64,
+) -> rusqlite::Result<bool> {
+    let active = live.turns.last().filter(|t| t.ended_at.is_none());
+    let Some(turn) = mate_turn(db, mate, active.map(|t| t.turn.as_str()), None)? else {
+        return Ok(false);
+    };
+    let previous: Option<String> = db
+        .query_row(
+            "SELECT text FROM router_chat WHERE workspace = ?1 AND run = ?2
+               AND role = 'mate' AND kind = 'status' AND state = 'progress' AND ask_mate = ?3
+               ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            params![turn.workspace, turn.run, mate],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if previous.as_deref() == Some(text) {
+        return Ok(false);
+    }
+    store_as(
+        db,
+        turn.workspace,
+        "mate",
+        text,
+        &[],
+        at,
+        Extra {
+            kind: Some(RouterMessageKind::Status),
+            run: Some(&turn.run),
+            state: Some("progress"),
+            from_label: Some(&live.label()),
+            ask_mate: Some(mate),
+            ..Default::default()
+        },
+    )?;
+    Ok(true)
 }
 
 pub(super) fn post_coding(
@@ -580,7 +697,7 @@ pub(super) fn post_coding(
 }
 
 /// A crew event about a run the router started refreshes its `task`
-/// message in place: the router never posts about progress. A hand-off moves
+/// message in place. A hand-off moves
 /// the run to another mate, so the message goes out again (same `id`) with
 /// the new mate; its state follows the run at the next
 /// [`Core::flush_router_chat`], which also posts the one finish note when the
@@ -1295,11 +1412,11 @@ fn post_status(
 /// its own box. Returns whether the line was posted.
 pub(super) fn post_ask(
     db: &Connection,
-    mate_id: &str,
+    msg: &MessageView,
     label: &str,
-    question: &str,
     options: &[String],
 ) -> bool {
+    let mate_id = &msg.mate_id;
     let Some((_, run, _)) = super::crew_claims::held(db, mate_id) else {
         return false;
     };
@@ -1334,10 +1451,11 @@ pub(super) fn post_ask(
         db,
         n,
         "router",
-        &truncate(question, SAY_CHARS),
+        &msg.text,
         &[],
-        now_ms(),
+        msg.created_at,
         Extra {
+            id: Some(&format!("rc_{}", msg.id)),
             kind: Some(RouterMessageKind::Ask),
             run: Some(&run),
             state: Some("open"),

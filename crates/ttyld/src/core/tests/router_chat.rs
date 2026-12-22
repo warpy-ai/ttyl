@@ -164,6 +164,241 @@ async fn a_free_pm_gets_the_router_task_as_a_new_run() {
     assert_eq!(from, "Router");
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn delegated_conversation_streams_and_survives_daemon_restart() {
+    use super::crew_queue::said;
+    use super::router::routed_fixture_with_db;
+    use axum::{body, http::Request};
+    use tower::ServiceExt;
+    use ttyl_api::api::{RouterChatMessage, RouterMessageKind, RouterRef};
+
+    async fn history(core: &Arc<Core>, project: u32) -> Vec<RouterChatMessage> {
+        let response = crate::api::router(core.clone())
+            .oneshot(
+                Request::get(format!("/v1/workspaces/{project}/router/chat"))
+                    .body(body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(response.status().is_success());
+        serde_json::from_slice::<ttyl_api::api::RouterChat>(
+            &body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .unwrap()
+        .messages
+    }
+
+    let f = routed_fixture_with_db(|dir| crate::db::open(&dir.join("history.sqlite")).unwrap());
+    team_on(&f);
+    f.core.save_crew_map_raw(
+        1,
+        "stages:\n  triage:\n    role: lead\n    to:\n      - stage: build\n  build:\n    role: eng\n    to:\n      - stage: end\n",
+    ).unwrap();
+    let lead = named(&f.core, "lead", None);
+    let worker = named(&f.core, "eng", None);
+    f.core
+        .wait_started(&lead.id, std::time::Duration::from_secs(2));
+    f.core
+        .wait_started(&worker.id, std::time::Duration::from_secs(2));
+    let (lead_conn, mut incoming) = connect(&f.core, &lead.id);
+    answering(&f, &say("Inspect delegated work"));
+    let chat = f.core.router_say(1, "Inspect it").await.unwrap();
+    let run = chat.messages[2].run.as_deref().unwrap();
+    let lead_turn = events(&mut incoming)
+        .into_iter()
+        .find(|(_, meta)| meta.run.as_deref() == Some(run))
+        .unwrap()
+        .1;
+
+    let mut stream = f.core.event_sender().subscribe();
+    let submit = |mate: &str, conn, frame| {
+        let ack = f.core.channel_frame(mate, conn, frame);
+        assert!(
+            matches!(ack, Some(DaemonFrame::Ack { ok: true, .. })),
+            "{ack:?}"
+        );
+    };
+    let progress = ChannelFrame::SetStatus {
+        req: 1,
+        state: ChannelState::Working,
+        note: Some("checking the spec".into()),
+        emoji: None,
+    };
+    submit(&lead.id, lead_conn, progress.clone());
+    f.core.channel_closed(&lead.id, lead_conn);
+    let (lead_conn, _) = connect(&f.core, &lead.id);
+    submit(&lead.id, lead_conn, progress);
+
+    // The lead replies on both sides of the real handoff. Its tool reply
+    // afterward omits the message ID, as MCP replies commonly do.
+    reply_to(
+        &f.core,
+        &lead.id,
+        lead_conn,
+        &lead_turn.msg_id,
+        "I reviewed the spec.\nHere are the criteria.",
+    );
+    said(&f, &lead.id, lead_conn, "build", "Check the criteria");
+    reply(
+        &f.core,
+        &lead.id,
+        lead_conn,
+        "Engineering has the checklist.",
+    );
+
+    let (worker_conn, mut incoming) = connect(&f.core, &worker.id);
+    let worker_turn = events(&mut incoming)
+        .into_iter()
+        .find(|(_, meta)| meta.run.as_deref() == Some(run))
+        .unwrap()
+        .1;
+    let activity = |req, done| ChannelFrame::Activity {
+        req,
+        turn: worker_turn.msg_id.clone(),
+        entries: vec![],
+        updates: vec![],
+        draft: None,
+        plan: None,
+        done,
+        queued_at: None,
+    };
+    submit(&worker.id, worker_conn, activity(2, false));
+    let path = f
+        .core
+        .artifact_folder(&worker.id, 1)
+        .unwrap()
+        .join("evidence.md");
+    let old_folder = f.core.artifact_folder(&worker.id, 2).unwrap();
+    std::fs::write(old_folder.join("other-workspace.md"), "other workspace").unwrap();
+    std::fs::write(&path, "first version").unwrap();
+    let publish = ChannelFrame::Artifact {
+        req: 3,
+        path: path.to_str().unwrap().into(),
+        title: Some("Criteria evidence".into()),
+        data_b64: base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            "first version",
+        ),
+    };
+    submit(&worker.id, worker_conn, publish.clone());
+    submit(&worker.id, worker_conn, publish);
+    std::fs::write(&path, "revised version").unwrap();
+    submit(&worker.id, worker_conn, activity(4, true));
+    reply_to(
+        &f.core,
+        &worker.id,
+        worker_conn,
+        &worker_turn.msg_id,
+        "The revised evidence covers both criteria.",
+    );
+    submit(
+        &worker.id,
+        worker_conn,
+        ChannelFrame::Complete {
+            req: 5,
+            epoch: worker_turn
+                .epoch
+                .as_deref()
+                .map(str::parse)
+                .transpose()
+                .unwrap(),
+            note: Some("criteria accepted".into()),
+            outcome: None,
+        },
+    );
+    f.core.flush_router_chat();
+
+    f.core
+        .send(to(&[&worker.id], "Unrelated box chat"))
+        .unwrap();
+    assert!(events(&mut incoming)
+        .iter()
+        .any(|(text, _)| text == "Unrelated box chat"));
+    reply(&f.core, &worker.id, worker_conn, "Private box reply");
+
+    let visible = history(&f.core, 1).await;
+    let authored: Vec<_> = visible
+        .iter()
+        .filter(|m| m.role == "mate")
+        .cloned()
+        .collect();
+    assert_eq!(
+        authored.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(),
+        [
+            "Working: checking the spec",
+            "I reviewed the spec.\nHere are the criteria.",
+            "Engineering has the checklist.",
+            "Criteria evidence",
+            "Criteria evidence",
+            "The revised evidence covers both criteria.",
+        ],
+    );
+    assert_eq!(authored[0].kind, RouterMessageKind::Status);
+    assert_eq!(authored[0].state.as_deref(), Some("progress"));
+    for (i, m) in authored.iter().enumerate() {
+        let mate = if i < 3 { &lead } else { &worker };
+        assert_eq!(m.mate_id.as_deref(), Some(mate.id.as_str()));
+        assert_eq!(
+            m.from_label.as_deref(),
+            Some(f.core.lock().live[&mate.id].label().as_str())
+        );
+        assert_eq!(m.run.as_deref(), Some(run));
+    }
+    let [RouterRef::Artifact {
+        id,
+        title,
+        version: Some(1),
+        source: Some(source),
+    }] = authored[3].refs.as_slice()
+    else {
+        panic!("missing published ref: {:?}", authored[3].refs);
+    };
+    assert_eq!(source, "evidence.md");
+    assert_eq!(
+        &authored[4].refs,
+        &[RouterRef::Artifact {
+            id: id.clone(),
+            title: title.clone(),
+            version: Some(2),
+            source: Some(source.clone()),
+        }]
+    );
+    assert!(visible.iter().any(|m| m.kind == RouterMessageKind::Status
+        && m.state.as_deref() == Some("done")
+        && m.text.ends_with("criteria accepted")));
+    assert!(history(&f.core, 2).await.is_empty());
+
+    let streamed: Vec<_> = std::iter::from_fn(|| stream.try_recv().ok())
+        .filter_map(|ev| match ev {
+            StreamEvent::RouterChat {
+                workspace: 1,
+                message,
+            } if message.role == "mate" => Some(message),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(streamed, authored);
+
+    let config = f.core.config().clone();
+    let db = f._dir.path().join("history.sqlite");
+    let Fixture { core, _dir } = f;
+    drop(core);
+    let restarted = Core::new(
+        config,
+        Arc::new(ManualEngine),
+        crate::db::open(&db).unwrap(),
+    )
+    .unwrap();
+    let mut reconnected = restarted.event_sender().subscribe();
+    restarted.flush_router_chat();
+    assert!(reconnected.try_recv().is_err());
+    assert_eq!(history(&restarted, 1).await, visible);
+}
+
 #[tokio::test]
 async fn a_failed_call_says_so_and_queues_nothing() {
     let f = routed_fixture();
@@ -270,9 +505,8 @@ async fn messages_are_typed_and_the_stream_follows_a_tasks_state_and_its_run() {
     );
     assert!(rx.try_recv().is_err());
 
-    // Progress never posts: a hand-off, an ended task of the run and a failed
-    // guard only refresh the delegation row (same id, new mate), and events
-    // of another run do nothing.
+    // Crew bookkeeping only refreshes the delegation row (same id, new
+    // mate). Events of another run do nothing.
     {
         let inner = f.core.lock();
         let rec = |kind: &str, mate: Option<&str>, run: &str, detail: &str| {

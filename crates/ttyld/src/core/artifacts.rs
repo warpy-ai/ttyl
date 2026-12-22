@@ -8,7 +8,7 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::time::SystemTime;
-use ttyl_api::api::{ArtifactAuthor, ArtifactVersion, ArtifactView};
+use ttyl_api::api::{ArtifactAuthor, ArtifactVersion, ArtifactView, RouterRef};
 use ttyl_api::channel::ArtifactAck;
 
 /// Largest version a mate may publish.
@@ -82,14 +82,25 @@ fn title_from(path: &Path) -> String {
 
 /// How a new version came to be, which says who wrote it and how its
 /// message reads.
-pub(super) enum Made {
+pub(super) enum Made<'a> {
     /// The mate published it.
     Published,
+    /// ttyld found the file in the fallback folder after a turn.
+    Folder {
+        turn: Option<&'a EndedTurn>,
+        modified: SystemTime,
+    },
     /// The owner restored version n.
     Restored(u32),
     /// The owner edited version n (core/artifact_edits.rs). Refused when n
     /// isn't the latest.
     Edited(u32),
+}
+
+pub(super) struct EndedTurn {
+    pub id: String,
+    /// The original delivery still applies if a disconnect queued it again.
+    pub delivered_at: Option<i64>,
 }
 
 /// The latest version of the artifact for this mate and path.
@@ -100,6 +111,7 @@ struct Latest {
     sha256: Option<String>,
     /// The session of its message: where the artifact is.
     session: Option<String>,
+    workspace: u32,
 }
 
 impl Core {
@@ -155,10 +167,10 @@ impl Core {
             .lock()
             .live
             .get_mut(mate_id)
-            .is_some_and(|l| std::mem::take(&mut l.turn_ended));
-        if ended {
+            .and_then(|l| l.turn_ended.take());
+        if let Some(turn) = ended {
             self.drop_drafts(mate_id);
-            self.publish_folders(mate_id);
+            self.publish_folders(mate_id, Some(&turn));
         }
     }
 
@@ -168,7 +180,7 @@ impl Core {
     /// publishing refuses (binary, too big) is logged once, and the mate's
     /// box hears nothing of it.
     /// Never call with the core locked.
-    pub(super) fn publish_folders(&self, mate_id: &str) {
+    pub(super) fn publish_folders(&self, mate_id: &str, turn: Option<&EndedTurn>) {
         let mut files: Vec<(SystemTime, PathBuf, u64)> = self
             .artifact_folders(mate_id)
             .into_iter()
@@ -196,9 +208,17 @@ impl Core {
                         .read_to_end(&mut bytes)
                 })
                 .map_err(CoreError::from)
-                .and_then(|_| self.publish_artifact(mate_id, &path, &bytes, None));
+                .and_then(|_| {
+                    self.publish_version(
+                        mate_id,
+                        &path,
+                        &bytes,
+                        None,
+                        Made::Folder { turn, modified },
+                    )
+                });
             match published {
-                Ok(_) => {}
+                Ok((id, version)) => self.resolve_comments(&id, version),
                 Err(CoreError::BadRequest(why)) => {
                     tracing::warn!("not publishing {}: {why}", path.display())
                 }
@@ -236,7 +256,7 @@ impl Core {
         source_path: &Path,
         bytes: &[u8],
         title: Option<&str>,
-        made: Made,
+        made: Made<'_>,
     ) -> Result<(String, u32)> {
         if bytes.len() > MAX_ARTIFACT_BYTES {
             return Err(CoreError::BadRequest(
@@ -257,7 +277,7 @@ impl Core {
         let latest: Option<Latest> = inner
             .db
             .query_row(
-                "SELECT a.id, a.title, a.latest, v.sha256, m.session_id FROM artifacts a
+                "SELECT a.id, a.title, a.latest, v.sha256, m.session_id, a.workspace_id FROM artifacts a
                  LEFT JOIN artifact_versions v ON v.artifact_id = a.id AND v.n = a.latest
                  LEFT JOIN messages m ON m.id = v.msg_id
                  WHERE a.mate_id = ?1 AND a.source_path = ?2",
@@ -269,10 +289,41 @@ impl Core {
                         n: r.get(2)?,
                         sha256: r.get(3)?,
                         session: r.get(4)?,
+                        workspace: r.get(5)?,
                     })
                 },
             )
             .optional()?;
+        let live = inner.live.get(mate_id);
+        let active = live
+            .and_then(|l| l.turns.last())
+            .filter(|t| t.ended_at.is_none());
+        let authored = matches!(made, Made::Published | Made::Folder { .. });
+        let turn = match made {
+            Made::Published => {
+                router_chat::mate_turn(&inner.db, mate_id, active.map(|t| t.turn.as_str()), None)?
+            }
+            Made::Folder {
+                turn: Some(turn),
+                modified,
+            } => {
+                let folder_workspace = source_path
+                    .parent()
+                    .and_then(Path::file_name)
+                    .and_then(|n| n.to_str())
+                    .and_then(|n| n.parse::<u32>().ok());
+                router_chat::mate_turn(&inner.db, mate_id, Some(&turn.id), turn.delivered_at)?
+                    .filter(|t| {
+                        folder_workspace == Some(t.workspace)
+                            && modified
+                                .duration_since(SystemTime::UNIX_EPOCH)
+                                .is_ok_and(|at| at.as_millis() >= t.delivered_at as u128)
+                    })
+            }
+            _ => None,
+        }
+        .filter(|t| latest.as_ref().is_none_or(|a| a.workspace == t.workspace));
+        let label = live.filter(|l| !l.closing).map(Live::label);
         if let Made::Edited(base) = made {
             match &latest {
                 None => return Err(CoreError::NotFound("no such artifact".into())),
@@ -341,7 +392,7 @@ impl Core {
                 Role::Mate,
                 EventKind::Chat,
                 &match made {
-                    Made::Published => title.clone(),
+                    Made::Published | Made::Folder { .. } => title.clone(),
                     Made::Restored(v) => format!("Restored v{v} as v{n}"),
                     Made::Edited(v) => format!("Edited v{v} as v{n}"),
                 },
@@ -353,7 +404,7 @@ impl Core {
             if let Some(s) = latest
                 .as_ref()
                 .and_then(|l| l.session.clone())
-                .filter(|_| !matches!(made, Made::Published))
+                .filter(|_| !authored)
             {
                 msg.session = Some(s);
             }
@@ -381,6 +432,22 @@ impl Core {
                     .as_str()
                 ],
             )?;
+            if let (Some(turn), Some(label)) = (&turn, &label) {
+                router_chat::post_mate_message(
+                    &inner.db,
+                    turn,
+                    &msg,
+                    label,
+                    &[RouterRef::Artifact {
+                        id: id.clone(),
+                        title: title.clone(),
+                        version: Some(n),
+                        source: source_path
+                            .file_name()
+                            .map(|name| name.to_string_lossy().into_owned()),
+                    }],
+                )?;
+            }
             let pruned = prune(&inner.db, &id)?;
             inner.db.execute_batch("COMMIT")?;
             Ok::<_, rusqlite::Error>((msg, pruned))
@@ -408,6 +475,10 @@ impl Core {
             },
         });
         self.emit_artifact(&inner, &id)?;
+        drop(inner);
+        if turn.is_some() && label.is_some() {
+            self.flush_router_chat();
+        }
         Ok((id, n))
     }
 
