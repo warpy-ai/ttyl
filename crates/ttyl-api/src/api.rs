@@ -5194,6 +5194,8 @@ pub enum RouterMessageKind {
     /// `state` `done` or `undone`, the raw values in `steer`, and `run` when
     /// the mate holds one.
     Steer,
+    /// A turn the owner gave the Captain to execute directly.
+    Coding,
 }
 
 /// One line of a workspace's router chat: what the owner said (`owner`) or
@@ -5202,6 +5204,9 @@ pub enum RouterMessageKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RouterChatMessage {
     pub id: String,
+    /// The owner message the coding worker received, also its Changes id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coding_turn: Option<String>,
     pub role: String,
     pub text: String,
     #[serde(default)]

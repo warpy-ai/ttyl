@@ -9306,6 +9306,7 @@ mod bounds;
 mod budget;
 mod builds;
 mod call;
+mod captain_coding;
 mod compact;
 mod consolidate;
 mod crew_claims;

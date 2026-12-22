@@ -1,7 +1,7 @@
 //! The router chat (#574, Crew 4.1): one quiet chat per workspace between
 //! the owner and the router, the crew's foreman.
 //!
-//! The router has no mate, no worktree and no tools: each owner message is
+//! Ordinary chat has no mate, worktree or tools: each owner message is
 //! one quick call (core/quick.rs) on the router's agent and model
 //! (`meta.router`, Auto picks the fastest), so it can't edit code and never
 //! wakes a sleeping mate. The prompt carries the crew map, the latest tasks
@@ -250,6 +250,7 @@ fn kind_str(k: RouterMessageKind) -> &'static str {
         RouterMessageKind::Recall => "recall",
         RouterMessageKind::Bounds => "bounds",
         RouterMessageKind::Steer => "steer",
+        RouterMessageKind::Coding => "coding",
     }
 }
 
@@ -264,6 +265,7 @@ fn kind_of(s: &str) -> RouterMessageKind {
         "recall" => RouterMessageKind::Recall,
         "bounds" => RouterMessageKind::Bounds,
         "steer" => RouterMessageKind::Steer,
+        "coding" => RouterMessageKind::Coding,
         _ => RouterMessageKind::Text,
     }
 }
@@ -273,6 +275,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<RouterChatMessage> {
     let options: Option<String> = r.get(13)?;
     Ok(RouterChatMessage {
         id: r.get(0)?,
+        coding_turn: None,
         role: r.get(1)?,
         text: r.get(2)?,
         tasks: serde_json::from_str(&tasks).unwrap_or_default(),
@@ -341,6 +344,10 @@ fn mate_refs(db: &Connection, tasks: &[RouterChatTask]) -> Vec<RouterRef> {
 /// Fills what a `task` message reads from the crew: its mate (the latest
 /// claim) and the runs it waits on.
 fn decorate(db: &Connection, m: &mut RouterChatMessage) {
+    if m.kind == RouterMessageKind::Coding && m.role == "router" {
+        m.coding_turn = super::captain_coding::turn_of_card(db, &m.id);
+        return;
+    }
     m.run_tag = m.run.as_deref().map(|r| super::live_talks::run_tag(db, r));
     if m.kind == RouterMessageKind::Text && m.role == "router" && !m.tasks.is_empty() {
         let mut refs = mate_refs(db, &m.tasks);
@@ -424,6 +431,21 @@ pub(super) fn messages(
         ))?
         .query_map(params![n, limit as i64, texts], row)?
         .collect::<rusqlite::Result<_>>()?;
+    if !texts {
+        let active = db
+            .query_row(
+                &format!(
+                    "SELECT {COLUMNS} FROM router_chat WHERE workspace = ?1
+                      AND kind = 'coding' AND state = 'running'"
+                ),
+                [n],
+                row,
+            )
+            .optional()?;
+        if let Some(active) = active.filter(|active| !out.iter().any(|m| m.id == active.id)) {
+            out.push(active);
+        }
+    }
     out.reverse();
     for m in &mut out {
         decorate(db, m);
@@ -503,6 +525,43 @@ fn store_as(
         ],
     )?;
     Ok(id)
+}
+
+pub(super) fn post_coding(
+    db: &Connection,
+    n: u32,
+    mate: &str,
+    text: &str,
+    attachments: &[Attachment],
+    at: i64,
+) -> rusqlite::Result<String> {
+    store_as(
+        db,
+        n,
+        "owner",
+        text,
+        &[],
+        at,
+        Extra {
+            kind: Some(RouterMessageKind::Coding),
+            attachments,
+            ..Default::default()
+        },
+    )?;
+    store_as(
+        db,
+        n,
+        "router",
+        "",
+        &[],
+        at,
+        Extra {
+            kind: Some(RouterMessageKind::Coding),
+            ask_mate: Some(mate),
+            state: Some("running"),
+            ..Default::default()
+        },
+    )
 }
 
 /// A crew event about a run the router started refreshes its `task`

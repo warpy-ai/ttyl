@@ -50,10 +50,9 @@ impl Record {
 
 /// Workspace `n`'s roster: its open mates, own and invited.
 pub(super) fn roster(inner: &Inner, n: u32) -> impl Iterator<Item = &Live> {
-    inner
-        .live
-        .values()
-        .filter(move |l| !l.closing && l.rec.in_roster(n))
+    inner.live.values().filter(move |l| {
+        !l.closing && l.rec.in_roster(n) && !super::captain_coding::is_coder(&inner.db, &l.rec.id)
+    })
 }
 
 /// The mate the owner picked to lead workspace `n`, while it is open and
@@ -128,6 +127,11 @@ impl Core {
     pub fn invite(&self, n: u32, mate_id: &str) -> Result<MateView> {
         workspaces::check_n(n)?;
         let mut inner = self.lock();
+        if super::captain_coding::is_coder(&inner.db, mate_id) {
+            return Err(CoreError::Conflict(
+                "Captain coding belongs to its original workspace".into(),
+            ));
+        }
         let rec = &open_live(&inner, mate_id)?.rec;
         if !rec.global {
             return Err(CoreError::Conflict(format!(

@@ -134,6 +134,15 @@ pub fn router(core: Arc<Core>) -> Router {
             "/v1/workspaces/{n}/router/chat",
             get(router_chat).post(router_say),
         )
+        .route("/v1/workspaces/{n}/router/coding", post(captain_code))
+        .route(
+            "/v1/workspaces/{n}/router/coding/{turn}/cancel",
+            post(cancel_captain_code),
+        )
+        .route(
+            "/v1/workspaces/{n}/router/coding/{turn}/changes",
+            get(captain_changes),
+        )
         .route(
             "/v1/workspaces/{n}/call",
             get(get_call).post(start_call).delete(end_call),
@@ -998,6 +1007,31 @@ async fn router_say(
         )
         .await?,
     ))
+}
+
+async fn captain_code(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+    Json(req): Json<ttyl_api::api::RouterChatSay>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.captain_code(n, req).await?))
+}
+
+async fn cancel_captain_code(
+    State(core): State<Arc<Core>>,
+    Path((n, turn)): Path<(u32, String)>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.cancel_captain_turn(n, &turn)?))
+}
+
+async fn captain_changes(
+    State(core): State<Arc<Core>>,
+    Path((n, turn)): Path<(u32, String)>,
+) -> ApiResult<impl IntoResponse> {
+    let changes = tokio::task::spawn_blocking(move || core.captain_changes(n, &turn))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(changes))
 }
 
 /// What a draft of the map parses to, without saving it.
