@@ -23,6 +23,38 @@ export type RouterChatAttachment = { path: string } & Partial<Omit<Attachment, '
 }
 export type CaptainArtifact = Pick<ArtifactView, 'id' | 'title' | 'name'> & { version: number; publisher?: string }
 
+/**
+ * What ttyld put on a line (#1041): the mate a reply handed work to, a file
+ * of the say it answers, or the exact artifact version a mate published.
+ * An artifact ref names its version and its filename (`source`); older rows
+ * leave both out.
+ */
+export type RouterChatRef =
+  | { kind: 'mate'; id: string; name: string }
+  | { kind: 'file'; name: string; path: string; message: string; index: number; line?: number }
+  | { kind: 'artifact'; id: string; title: string; version?: number; source?: string }
+
+/**
+ * The artifact versions a line points at, by the ID and version ttyld named:
+ * two publications of one title stay two chips, each opening its own version.
+ */
+export function refArtifacts(line: Pick<RouterChatLine, 'refs' | 'from_label'>): CaptainArtifact[] {
+  return (line.refs ?? []).flatMap((ref) =>
+    ref.kind === 'artifact' && ref.version != null
+      ? [{
+          id: ref.id,
+          title: ref.title || ref.source || ref.id,
+          name: ref.source ?? ref.title ?? ref.id,
+          version: ref.version,
+          ...(line.from_label ? { publisher: line.from_label } : {}),
+        }]
+      : [],
+  )
+}
+
+/** A line a mate authored (#1041): its own words, not the owner's and not the Captain's. */
+export const authored = (line: Pick<RouterChatLine, 'role'>): boolean => line.role !== 'owner' && line.role !== 'router'
+
 export function sentArtifacts(files: RouterChatAttachment[] = []): CaptainArtifact[] {
   return files.flatMap((f) =>
     f.artifact && f.artifact_version != null
@@ -82,6 +114,8 @@ export type RouterChatLine = {
   bounds?: Bounds
   /** A `steer` line's change, and an `ask` for a setting outside the bounds (Auto for one run). */
   steer?: RouterSteer
+  /** What the line points at: mates, files, and the artifact version a mate published (#1041). */
+  refs?: RouterChatRef[]
 }
 /**
  * One change the Captain made to a mate, inside the bounds: `field` is
@@ -147,6 +181,8 @@ export const ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'canceled']
  * - `words`: the owner's lines and the router's replies;
  * - `delegation`: the task lines of one answer, one row per run, each
  *   following its run in place;
+ * - `progress`: what a mate said it was doing on its run (#1041), under its
+ *   own name;
  * - `note`: one line about a run (its finish, a handoff);
  * - `answer`: the router quoting a mate ("Per review");
  * - `ask`: a question a mate relayed through the router, for the owner (#717);
@@ -156,11 +192,14 @@ export const ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'canceled']
  *
  * A run's row leaves the delegation once its finish note is in the chat:
  * the note is the row, turned into one line (brief #644, "Progress in the
- * router chat").
+ * router chat"). What the mates themselves said on that run — their words,
+ * their progress and what they published — keeps its place, so the whole
+ * delegation still reads after the run ends and after ttyld is read again.
  */
 export type RouterRow =
   | { kind: 'words'; line: RouterChatLine }
   | { kind: 'delegation'; id: string; lines: RouterChatLine[] }
+  | { kind: 'progress'; line: RouterChatLine }
   | { kind: 'note'; line: RouterChatLine }
   | { kind: 'answer'; line: RouterChatLine }
   | { kind: 'ask'; line: RouterChatLine }
@@ -187,7 +226,8 @@ export function routerRows(lines: RouterChatLine[]): RouterRow[] {
       // The tasks one answer queued share its time: they make one card.
       if (last?.kind === 'delegation' && last.lines[0]!.created_at === l.created_at) last.lines.push(l)
       else out.push({ kind: 'delegation', id: l.id, lines: [l] })
-    } else if (kind === 'status' && l.state && FANOUT_STATES.has(l.state)) out.push({ kind: 'fanout', line: l })
+    } else if (kind === 'status' && l.state === 'progress') out.push({ kind: 'progress', line: l })
+    else if (kind === 'status' && l.state && FANOUT_STATES.has(l.state)) out.push({ kind: 'fanout', line: l })
     else if (kind === 'status' || kind === 'handoff') out.push({ kind: 'note', line: l })
     else if (kind === 'answer') out.push({ kind: 'answer', line: l })
     else if (kind === 'ask') out.push({ kind: 'ask', line: l })

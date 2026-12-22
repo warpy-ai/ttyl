@@ -3832,6 +3832,14 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-line { display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .router-line.owner .router-text { color: var(--text); font-size: 17px; font-weight: 600; line-height: 1.4; }
 .router-line.pending { opacity: 0.7; }
+/* A mate's own words on a run the Captain handed it (#1041): its name, its run
+   and the time sit above the words, so the Captain's own replies stay the
+   panel's unnamed voice and a delegated reply never reads as the Captain's. */
+.router-line.mate .router-from { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; font-size: 12px; line-height: 18px; color: var(--text-dim); }
+.router-line.mate .router-from .mate-tile { --size: 16px; flex: none; }
+.router-line.mate .router-from .router-time { margin-left: auto; }
+/* Not `.progress`: that is the app's 3px bar, which would swallow the line. */
+.router-note.router-progress .talk-icon { color: var(--working); }
 .router-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .router-card { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 12px; background: var(--p-raised); }
 .router-card > .router-text { color: var(--text); }

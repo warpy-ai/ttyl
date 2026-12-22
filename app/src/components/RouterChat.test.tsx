@@ -186,7 +186,7 @@ test('typed lines: a delegation row follows its run in place, then its finish no
 
   await act(async () => emit({ type: 'router_chat', workspace: 2, message: { id: 's', role: 'router', text: 'Rate limit the share endpoint: #640 merged', tasks: [], created_at: 9, kind: 'status', run: 'r_abc123', state: 'done' } }))
   expect(row()).toBeNull()
-  expect(el.querySelector('.router-note')!.textContent).toContain('abc123 Rate limit the share endpoint: #640 merged')
+  expect(el.querySelector('.router-note')!.textContent).toContain('abc123 eng Rate limit the share endpoint: #640 merged')
   expect(el.querySelector('.router-watch')!.textContent).toBe('')
   await done()
 })
@@ -944,5 +944,83 @@ test('an owner line ttyld holds on its model keeps its place and says it sends i
   expect(line.querySelector('.router-held')!.textContent).toContain('sends itself')
   // Its file is still attached to the same line: nothing to send again.
   expect(line.textContent).toContain('notes.md')
+  await done()
+})
+
+test('the delegated conversation reads as its mates’, with each published version on its own chip', async () => {
+  // The rows ttyld streams and stores for one delegated run (#1041): the
+  // lead's progress and reply, the handoff, what the engineer published and
+  // the run's outcome. Two artifacts share the filename `evidence.md`, so a
+  // chip or a name in the words must open the version the update named.
+  const run = 'r_1'
+  const on = { run, run_tag: '#1041', tasks: [] }
+  const lead = { ...on, role: 'mate', mate_id: 'c_lead', from_label: '#3 lead' }
+  const eng = { ...on, role: 'mate', mate_id: 'c_eng', from_label: '#4 eng' }
+  const ref = (version: number) => [{ kind: 'artifact', id: 'a_ev', title: 'Criteria evidence', version, source: 'evidence.md' }]
+  const messages = [
+    { id: 'o', role: 'owner', text: 'Inspect it', tasks: [], created_at: 1 },
+    { id: 'r', role: 'router', text: 'Sent it to triage.', tasks: [], created_at: 2 },
+    { ...on, id: 't', role: 'router', kind: 'task', state: 'running', mate_id: 'c_eng', text: 'Inspect delegated work', created_at: 2 },
+    { ...lead, id: 'p1', kind: 'status', state: 'progress', text: 'Working: checking the spec', created_at: 3 },
+    { ...lead, id: 'm1', text: 'I reviewed the spec.\nHere are the criteria.', created_at: 4 },
+    { ...on, id: 'h', role: 'router', kind: 'handoff', from_label: '#3 lead', to_label: 'build', text: '', created_at: 5 },
+    { ...eng, id: 'm2', text: 'Criteria evidence', refs: ref(1), created_at: 6 },
+    { ...eng, id: 'm3', text: 'Criteria evidence', refs: ref(2), created_at: 7 },
+    { ...eng, id: 'm4', text: 'The revised evidence covers both criteria: see evidence.md.', refs: ref(2), created_at: 8 },
+    { ...on, id: 's', role: 'router', kind: 'status', state: 'done', text: 'Inspect delegated work: criteria accepted', created_at: 9 },
+  ] as unknown as RouterChatLine[]
+  const published = { id: 'a_ev', mate_id: 'c_eng', workspace_id: 2, title: 'Criteria evidence', kind: 'doc', name: 'evidence.md', latest: 2, updated_at: 7 }
+  // Another mate published a newer artifact under the same filename.
+  const newest = { ...published, id: 'a_other', mate_id: 'c_lead', title: 'Spec notes', latest: 9, updated_at: 99 }
+  const opened: unknown[] = []
+  const bridge = {
+    api: async (_m: string, path: string) => (path === '/v1/artifacts?workspace=2' ? [published, newest] : { workspace: 2, messages }),
+    artifactFile: async (id: string, version: number, name: string, action: string) => { opened.push([id, version, name, action]); return true },
+    openArtifact: async (mate: string, a: { id: string; version: number }) => void opened.push([mate, a.id, a.version]),
+  } as unknown as Shell
+  const { el, done } = await mount(bridge, [
+    { id: 'c_lead', number: 3, name: 'lead', workspace: 2, status: 'idle' },
+    { id: 'c_eng', number: 4, name: 'eng', workspace: 2, status: 'idle' },
+  ])
+
+  // Each mate's words are its own, not the Captain's, and say which run they are on.
+  expect([...el.querySelectorAll('.router-line.mate')].map((li) => li.querySelector('.router-from')!.textContent)).toEqual([
+    'lead#104100:00',
+    'eng#104100:00',
+    'eng#104100:00',
+    'eng#104100:00',
+  ])
+  expect([...el.querySelectorAll('.router-line.mate .router-text')].map((p) => p.textContent)).toEqual([
+    'I reviewed the spec.\nHere are the criteria.',
+    'Criteria evidence',
+    'Criteria evidence',
+    'The revised evidence covers both criteria: see evidence.md.',
+  ])
+  // The Captain's own reply keeps the panel's unnamed voice.
+  expect(el.querySelector('.router-line.router .router-text')!.textContent).toBe('Sent it to triage.')
+  // Progress is one line under the mate's name; the outcome says who closed the run.
+  expect(el.querySelector('.router-note.router-progress')!.textContent).toBe('#1041 lead Working: checking the spec00:00')
+  expect(el.querySelector('.router-note.done')!.textContent).toBe('#1041 eng Inspect delegated work: criteria accepted00:00')
+  // The run is over, so its delegation row is gone, and the conversation stays.
+  expect(el.querySelector('.router-delegation')).toBeNull()
+
+  // Both published versions are their own chip, by ID and version.
+  const chips = [...el.querySelectorAll<HTMLElement>('.captain-artifact .inline-chip-open')]
+  expect(chips.map((chip) => chip.textContent)).toEqual([
+    'Criteria evidence#4 eng · evidence.md · v1',
+    'Criteria evidence#4 eng · evidence.md · v2',
+    'Criteria evidence#4 eng · evidence.md · v2',
+  ])
+  for (const chip of chips) await act(async () => chip.click())
+  // The name in the words opens the version that update published, not the newest artifact of that name.
+  const named = [...el.querySelectorAll<HTMLElement>('.router-line.mate .router-text button')].at(-1)!
+  expect(named.textContent).toBe('evidence.md')
+  await act(async () => named.click())
+  expect(opened).toEqual([
+    ['a_ev', 1, 'evidence.md', 'open'],
+    ['a_ev', 2, 'evidence.md', 'open'],
+    ['a_ev', 2, 'evidence.md', 'open'],
+    ['c_eng', 'a_ev', 2],
+  ])
   await done()
 })
