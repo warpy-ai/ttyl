@@ -45,16 +45,25 @@ fi
 echo "ports: baseline :$base_port, your tree :$port"
 
 mkdir -p "$out"
+# The worktree is left in place between runs: checking out 1366 files costs
+# more than the verification does. KEEP=0 removes it at the end.
 cleanup() {
   [ -n "${pid_head:-}" ] && kill "$pid_head" 2>/dev/null || true
   [ -n "${pid_base:-}" ] && kill "$pid_base" 2>/dev/null || true
-  git -C "$root" worktree remove --force "$tree" 2>/dev/null || true
+  [ "${KEEP:-1}" = "0" ] && git -C "$root" worktree remove --force "$tree" 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
 
-echo "baseline: $base -> $tree"
-git -C "$root" worktree remove --force "$tree" 2>/dev/null || true
-git -C "$root" worktree add --detach "$tree" "$base" >/dev/null
+want=$(git -C "$root" rev-parse "$base")
+have=$(git -C "$tree" rev-parse HEAD 2>/dev/null || echo none)
+if [ "$want" = "$have" ]; then
+  echo "baseline: $base ($want) reused at $tree"
+else
+  echo "baseline: $base ($want) -> $tree"
+  git -C "$root" worktree remove --force "$tree" 2>/dev/null || true
+  rm -rf "$tree"
+  git -C "$root" worktree add --detach "$tree" "$base" 2>&1 | grep -v 'Updating files' || true
+fi
 # One install, two trees: a real node_modules of symlinks, one per package, so
 # the baseline gets its own `node_modules/.vite`. Symlinking the whole directory
 # instead makes both servers share one dep cache and re-optimize over each other.

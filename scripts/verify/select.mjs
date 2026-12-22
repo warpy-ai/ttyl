@@ -10,19 +10,27 @@
 import { open, captain, probe, reveal, charRect, dragCopy, sleep } from './drive.mjs'
 
 const SURFACE = process.env.SURFACE ?? 'captain'
-const TEXT = SURFACE === 'home' ? '.home-captain .home-captain-text' : '.router-lines .router-text'
+// On Project Home the two paragraphs are the owner's ask and the Captain's
+// answer, which is the cross-element drag that block has.
+const TEXT = SURFACE === 'home' ? '.home-captain-owner, .home-captain-text' : '.router-lines .router-text'
 const COMPOSER = SURFACE === 'home' ? '.home-ask textarea' : '.inline-composer textarea'
 
 const { browser, page } = await open()
 const out = { tag: process.env.TAG ?? '', surface: SURFACE, checks: {} }
 
 if (SURFACE === 'home') {
-  // Mod+P opens Project Home; the seed's prose is already its answer.
+  // Mod+P opens Project Home. Its answer block only mounts for a say made in
+  // this session (it filters on `worked`), so the seed cannot put it there:
+  // ask once through the real composer, which is also the fixture.
   await page.evaluate(() =>
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', code: 'KeyP', metaKey: true, bubbles: true })),
   )
+  await page.waitForSelector(COMPOSER, { timeout: 20_000 })
+  await page.click(COMPOSER)
+  await page.keyboard.type('Is the queued writes fix in the Friday build, and does it change what the share endpoint returns on a slow disk?')
+  await page.keyboard.press('Enter')
   await page.waitForSelector('.home-captain', { timeout: 20_000 })
-  await sleep(800)
+  await sleep(1500)
 } else {
   await captain(page)
 }
@@ -30,7 +38,10 @@ if (SURFACE === 'home') {
 out.probe = await probe(page, [TEXT, COMPOSER])
 const n = out.probe[TEXT].count
 if (n < 2) {
-  console.error(`probe found ${n} prose paragraphs at ${TEXT}; the fixture is wrong, not the code. Use ?seed=prose.`)
+  console.error(
+    `probe found ${n} prose paragraphs at ${TEXT}; the fixture is wrong, not the code. ` +
+      (SURFACE === 'home' ? 'Project Home needs its ask to have gone through.' : 'Use ?seed=prose.'),
+  )
   console.log(JSON.stringify(out, null, 1))
   await browser.close()
   process.exit(2)
