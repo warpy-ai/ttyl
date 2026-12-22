@@ -484,6 +484,10 @@ struct State {
     /// Push-to-talk audio for the current hold.
     held: Option<Arc<Mutex<Vec<f32>>>>,
     generation: u64,
+    /// The owner's latest intent. Every mode change and every press or
+    /// release bumps it, so a start that was waiting on the model knows the
+    /// owner has moved on and must not take the microphone (#1047 review).
+    epoch: u64,
 }
 
 #[derive(Default)]
@@ -552,11 +556,63 @@ impl Voice {
         Ok(t)
     }
 
+    /// Records a new intent and returns it. Anything a slower start was about
+    /// to do for an older epoch is stale: it must not install the microphone
+    /// and must not save a mode the owner has since changed.
+    fn claim(&self) -> u64 {
+        let mut st = self.state.lock().unwrap();
+        st.epoch += 1;
+        st.epoch
+    }
+
+    /// True while `epoch` is still the owner's latest intent.
+    fn current(&self, epoch: u64) -> bool {
+        self.state.lock().unwrap().epoch == epoch
+    }
+
+    /// Installs a freshly started microphone, unless the owner has moved on
+    /// since `epoch` was claimed. Returns the generation the reader thread
+    /// runs under, or `None` when the start is stale — then `capture` is
+    /// dropped here, which stops the stream.
+    fn install(
+        &self,
+        epoch: u64,
+        capture: Capture,
+        held: Option<Arc<Mutex<Vec<f32>>>>,
+    ) -> Option<u64> {
+        let mut st = self.state.lock().unwrap();
+        if st.epoch != epoch {
+            return None;
+        }
+        st.capture = Some(capture);
+        if held.is_some() {
+            st.held = held;
+        }
+        Some(st.generation)
+    }
+
+    /// Writes the mode the owner chose, unless they have chosen again since.
+    /// The write happens under the state lock, so two choices racing cannot
+    /// leave the older one on disk.
+    fn save_if_current(&self, epoch: u64, mode: Mode) -> bool {
+        let st = self.state.lock().unwrap();
+        if st.epoch != epoch {
+            return false;
+        }
+        save_mode(mode);
+        true
+    }
+
+    /// Stops the microphone and drops whatever a hold had recorded. Turning
+    /// voice off mid-hold used to leave `held` behind: the release refused to
+    /// clear it, so the next hold was ignored for the rest of the session and
+    /// its release could emit the old audio (#1047 review).
     fn stop_capture(&self) {
         let mut st = self.state.lock().unwrap();
         if let Some(c) = st.capture.take() {
             let _ = c.stop.send(Cmd::Stop);
         }
+        st.held = None;
         st.generation += 1;
     }
 }
@@ -565,33 +621,43 @@ impl Voice {
 /// waits for a hold.
 pub async fn set_mode(app: AppHandle, mode: Mode) -> Result<(), String> {
     let voice = app.state::<Voice>();
+    let epoch = voice.claim();
     voice.stop_capture();
     voice.state.lock().unwrap().mode = Some(mode);
     if mode != Mode::Off {
         // Load (or download) the model up front so the first words count.
         if let Err(e) = voice.transcriber(&app).await {
-            voice.state.lock().unwrap().mode = Some(Mode::Off);
-            Voice::publish(&app);
+            // Only the owner's current choice falls back to off: a download
+            // that finishes late must not undo what they picked meanwhile.
+            if voice.current(epoch) {
+                voice.state.lock().unwrap().mode = Some(Mode::Off);
+                Voice::publish(&app);
+            }
             return Err(e.to_string());
+        }
+        // The model can take a while. If the owner changed the mode while it
+        // loaded, that newer choice owns the microphone and the saved mode.
+        if !voice.current(epoch) {
+            return Ok(());
         }
     }
     if mode == Mode::OpenMic {
-        start_open_mic(&app).map_err(|e| e.to_string())?;
+        start_open_mic(&app, epoch).map_err(|e| e.to_string())?;
     }
-    save_mode(mode);
+    if !voice.save_if_current(epoch, mode) {
+        return Ok(());
+    }
     Voice::publish(&app);
     crate::refresh_voice_menu(&app);
     Ok(())
 }
 
-fn start_open_mic(app: &AppHandle) -> anyhow::Result<()> {
+fn start_open_mic(app: &AppHandle, epoch: u64) -> anyhow::Result<()> {
     let voice = app.state::<Voice>();
     let (tx, rx) = mpsc::channel::<Vec<f32>>();
     let capture = start_capture(tx)?;
-    let gen = {
-        let mut st = voice.state.lock().unwrap();
-        st.capture = Some(capture);
-        st.generation
+    let Some(gen) = voice.install(epoch, capture, None) else {
+        return Ok(());
     };
     let app = app.clone();
     std::thread::spawn(move || {
@@ -682,12 +748,20 @@ fn transcribe_and_emit(app: &AppHandle, audio: Vec<f32>, mode: Mode) {
 /// Starts or ends a push-to-talk hold (the hotkey or the mic button).
 pub async fn push_to_talk(app: AppHandle, down: bool) -> Result<(), String> {
     let voice = app.state::<Voice>();
-    // Off means off on both paths. The panel mics already refuse while the mode
-    // is off (InlineComposer's PanelMic) and say so; the hotkey recorded anyway,
-    // so the two disagreed about what the owner had turned off (#1047).
-    if matches!(voice.mode(), Mode::OpenMic | Mode::Off) {
+    let mode = voice.mode();
+    if mode == Mode::OpenMic {
         return Ok(());
     }
+    // Off means off on both paths. The panel mics already refuse while the mode
+    // is off (InlineComposer's PanelMic) and say so; the hotkey recorded anyway,
+    // so the two disagreed about what the owner had turned off (#1047). A
+    // release still runs: it has nothing left to emit (turning voice off drops
+    // the hold) and it leaves the microphone stopped either way.
+    if down && mode == Mode::Off {
+        return Ok(());
+    }
+    // The press or release is the owner's latest word on the microphone.
+    let epoch = voice.claim();
     if down {
         if voice.state.lock().unwrap().held.is_some() {
             return Ok(());
@@ -698,11 +772,10 @@ pub async fn push_to_talk(app: AppHandle, down: bool) -> Result<(), String> {
         let (tx, rx) = mpsc::channel::<Vec<f32>>();
         let capture = start_capture(tx).map_err(|e| e.to_string())?;
         let held = Arc::new(Mutex::new(Vec::<f32>::new()));
-        let gen = {
-            let mut st = voice.state.lock().unwrap();
-            st.capture = Some(capture);
-            st.held = Some(Arc::clone(&held));
-            st.generation
+        // Let go, or voice turned off, while the model loaded: the hold is
+        // over before it began, so the microphone never opens.
+        let Some(gen) = voice.install(epoch, capture, Some(Arc::clone(&held))) else {
+            return Ok(());
         };
         Voice::publish(&app);
         let busy = Arc::clone(&voice.busy);
@@ -916,6 +989,76 @@ mod tests {
         audio.extend(tone(1.5, 0.0));
         let found: usize = audio.chunks(800).map(|c| vad.push(c).len()).sum();
         assert_eq!(found, 0);
+    }
+
+    /// A microphone that is already stopped: the reader side is gone, so the
+    /// stop it is sent goes nowhere, which is what a dropped capture does.
+    fn capture() -> Capture {
+        Capture {
+            stop: mpsc::channel().0,
+        }
+    }
+
+    /// #1047 review: the owner changed their mind while the model loaded. The
+    /// slow start must not open the microphone behind the newer choice, and
+    /// must not save a mode the owner has already replaced.
+    #[test]
+    fn a_start_the_owner_moved_on_from_never_takes_the_microphone() {
+        let v = Voice::default();
+        let opening = v.claim(); // set_mode(OpenMic): waiting on the model.
+        let off = v.claim(); // the owner picks Off meanwhile.
+        assert!(!v.current(opening), "the older start knows it is stale");
+        assert!(v.current(off));
+
+        // The model finishes and the older start tries to take the microphone.
+        let stale = Arc::new(Mutex::new(Vec::<f32>::new()));
+        assert_eq!(
+            v.install(opening, capture(), Some(Arc::clone(&stale))),
+            None
+        );
+        let st = v.state.lock().unwrap();
+        assert!(
+            st.capture.is_none(),
+            "no microphone opened behind the owner"
+        );
+        assert!(st.held.is_none(), "and no hold resurrected");
+        drop(st);
+        // Nor does it write the mode the owner has already replaced. (Only the
+        // refusal is checked: saving writes to the real data dir.)
+        assert!(!v.save_if_current(opening, Mode::OpenMic));
+
+        // The owner's own choice still installs.
+        assert!(v.install(off, capture(), None).is_some());
+        assert!(v.state.lock().unwrap().capture.is_some());
+    }
+
+    /// #1047 review: voice turned off during a hold. The hold has to go with
+    /// it, or the next press is ignored for the rest of the session (`held` is
+    /// still set) and its release emits the old audio.
+    #[test]
+    fn turning_voice_off_during_a_hold_drops_the_hold() {
+        let v = Voice::default();
+        let hold = v.claim();
+        let held = Arc::new(Mutex::new(vec![0.2_f32; 64]));
+        assert!(v
+            .install(hold, capture(), Some(Arc::clone(&held)))
+            .is_some());
+        assert!(v.holding());
+        let before = v.state.lock().unwrap().generation;
+
+        v.stop_capture(); // set_mode(Off) mid-hold.
+        let st = v.state.lock().unwrap();
+        assert!(st.held.is_none(), "the next hold is heard, not ignored");
+        assert!(st.capture.is_none());
+        assert!(st.generation > before, "the reader thread stops with it");
+        drop(st);
+
+        // And the press that follows is a fresh hold, not the stale one.
+        let next = v.claim();
+        assert!(v
+            .install(next, capture(), Some(Arc::new(Mutex::new(Vec::new()))))
+            .is_some());
+        assert!(v.holding());
     }
 
     /// #1047: the mode outlives the session, an open mic does not reopen itself
