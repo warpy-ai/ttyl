@@ -52,6 +52,13 @@ export function refArtifacts(line: Pick<RouterChatLine, 'refs' | 'from_label'>):
   )
 }
 
+/**
+ * The Captain's own words: a plain text line it wrote itself. Project Home
+ * shows these as its answer, and a POST's reply is picked from them, so a
+ * mate's delegated line (#1041) never reads as the Captain answering.
+ */
+export const captainWords = (line: Pick<RouterChatLine, 'role' | 'kind'>): boolean => line.role === 'router' && (line.kind ?? 'text') === 'text'
+
 /** A line a mate authored (#1041): its own words, not the owner's and not the Captain's. */
 export const authored = (line: Pick<RouterChatLine, 'role'>): boolean => line.role !== 'owner' && line.role !== 'router'
 
@@ -343,7 +350,7 @@ function createChatFeed(bridge: Shell, workspace: number) {
       // Older daemons have no reply id. Only use an unambiguous direct reply
       // after the matching owner line in that POST's snapshot.
       const owner = !coding && chat.reply_id === undefined ? matchingOwner(messages, line, pending.before) : undefined
-      const candidates = owner ? messages.slice(messages.indexOf(owner) + 1).filter((l) => l.role === 'router' && (l.kind ?? 'text') === 'text') : []
+      const candidates = owner ? messages.slice(messages.indexOf(owner) + 1).filter(captainWords) : []
       const reply = chat.reply_id ?? (candidates.length === 1 ? candidates[0]!.id : undefined)
       const worked = new Map(state.worked)
       if (reply) worked.set(reply, (Date.now() - line.created_at) / 1000)

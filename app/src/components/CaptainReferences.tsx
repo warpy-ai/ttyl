@@ -155,9 +155,11 @@ export function CaptainReply({ bridge, text, mates, artifacts, refs, onOpen }: {
     }
     if (seg.t === 'code') {
       const pin = seg.published ? pinned.get(seg.s.toLowerCase()) : undefined
-      const artifact = seg.published ? (pin ? artifacts.byId.get(pin.id) : undefined) ?? artifacts.byName.get(seg.s.toLowerCase()) : undefined
+      // A pin names one artifact. If this workspace's list hasn't got it, the name
+      // stays plain text: another artifact of that name is not what the line meant.
+      const artifact = !seg.published ? undefined : pin ? artifacts.byId.get(pin.id) : artifacts.byName.get(seg.s.toLowerCase())
       if (!artifact) return <code key={i}>{seg.s}</code>
-      const version = pin && pin.id === artifact.id ? pin.version : artifact.latest
+      const version = pin ? pin.version : artifact.latest
       return <button key={i} type="button" className="ref-link" title={t('Open {name}', { name: artifact.title || artifact.name })} onClick={() => {
         void bridge.openArtifact(artifact.mate_id, { id: artifact.id, title: artifact.title, kind: artifact.kind, version }).catch(() => {})
       }}><code>{seg.s}</code></button>

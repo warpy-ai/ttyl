@@ -1024,3 +1024,28 @@ test('the delegated conversation reads as its mates’, with each published vers
   ])
   await done()
 })
+
+test('a pinned artifact the workspace list hasn’t got stays plain text, not another artifact of that name', async () => {
+  // The update named `a_ev`, which this workspace's list doesn't carry (yet).
+  // Another mate's `evidence.md` is newer, and is not what the line meant.
+  const opened: unknown[] = []
+  const other = { id: 'a_other', mate_id: 'c_lead', workspace_id: 2, title: 'Spec notes', kind: 'doc', name: 'evidence.md', latest: 9, updated_at: 99 }
+  const messages = [
+    { id: 'o', role: 'owner', text: 'Where is it?', tasks: [], created_at: 1 },
+    {
+      id: 'm1', role: 'mate', mate_id: 'c_eng', from_label: '#4 eng', run: 'r_1', run_tag: '#1041', tasks: [], created_at: 2,
+      text: 'The revised evidence covers both criteria: see evidence.md.',
+      refs: [{ kind: 'artifact', id: 'a_ev', title: 'Criteria evidence', version: 2, source: 'evidence.md' }],
+    },
+  ] as unknown as RouterChatLine[]
+  const bridge = {
+    api: async (_m: string, path: string) => (path === '/v1/artifacts?workspace=2' ? [other] : { workspace: 2, messages }),
+    openArtifact: async (mate: string, a: { id: string }) => void opened.push([mate, a.id]),
+  } as unknown as Shell
+  const { el, done } = await mount(bridge, [{ id: 'c_eng', number: 4, name: 'eng', workspace: 2, status: 'idle' }])
+  const words = el.querySelector('.router-line.mate .router-text')!
+  expect(words.querySelector('button')).toBeNull()
+  expect(words.querySelector('code')!.textContent).toBe('evidence.md')
+  expect(opened).toEqual([])
+  await done()
+})
