@@ -12,7 +12,7 @@ import { AiStatus } from './rare/ai-status.tsx'
 
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { ENDED, askPath, codingTurnPath, consultCancelPath, fanoutPath, giveTo, holdPath, reassignPath, routerRows, routerHistory, runTagOf, sentArtifacts, turnConsult, useRouterChat, watching, withMerges, type BounceStage, type RouterChatAttachment, type RouterChatLine } from '../lib/routerChat.ts'
+import { ENDED, askPath, authored, codingTurnPath, consultCancelPath, fanoutPath, giveTo, holdPath, reassignPath, refArtifacts, routerRows, routerHistory, runTagOf, sentArtifacts, turnConsult, useRouterChat, watching, withMerges, type BounceStage, type RouterChatAttachment, type RouterChatLine } from '../lib/routerChat.ts'
 import { shortLabel, talkingNow, useLiveTalks } from '../lib/talks.ts'
 import type { ApprovalView, Attachment, LiveTalk, MateView, MergeView } from '../lib/types.ts'
 import { fromPath, preview, sizeLabel } from '../lib/attach.ts'
@@ -204,8 +204,38 @@ function Alert({ bridge, line, holder, onPeek }: { bridge: Bridge; line: RouterC
   )
 }
 
-/** A run's finish or a handoff in one line. */
-function Note({ line }: { line: RouterChatLine }) {
+/**
+ * Who a line is from: the mate ttyld named, by the name the rest of the panel
+ * uses for it, else the label ttyld sent with the line.
+ */
+export function whoName(line: Pick<RouterChatLine, 'from_label'>, who?: MateView): string {
+  return who ? who.name || label(who) : (line.from_label ?? '')
+}
+
+/**
+ * What a mate said it was doing on its run (#1041), in one line under its own
+ * name: ttyld keeps one line per change of status, so the run reads as work
+ * in progress rather than silence between its delegation and its finish.
+ */
+function Progress({ line, who }: { line: RouterChatLine; who?: MateView }) {
+  return (
+    <li id={lineId(line.id)} className="router-note router-progress">
+      <TalkIcon kind="delegate" state="live" size={14} />
+      <span className="router-note-text">
+        {line.run && <span className="router-run mono">{tagOf(line)} </span>}
+        <span className="router-who-name">{whoName(line, who)}</span>
+        {' '}
+        {line.text}
+      </span>
+      <span className="router-time mono dim" title={new Date(line.created_at).toLocaleString()}>
+        {hm(line.created_at)}
+      </span>
+    </li>
+  )
+}
+
+/** A run's finish or a handoff in one line; `who` is the mate that closed it. */
+function Note({ line, who }: { line: RouterChatLine; who?: MateView }) {
   // A graded run's line (#592) sits under its finish note with the done icon.
   const ended = line.kind === 'status' && (ENDED.has(line.state ?? '') || line.state === 'scored')
   const handoff = line.kind === 'handoff'
@@ -222,6 +252,8 @@ function Note({ line }: { line: RouterChatLine }) {
       <TalkIcon kind={stopped ? 'consult' : handoff || !ended ? 'handoff' : 'done'} state={failed ? 'failed' : 'done'} size={14} />
       <span className="router-note-text">
         {!handoff && line.run && <span className="router-run mono">{tagOf(line)} </span>}
+        {/* The delegation row goes once the run ends, so its outcome says who closed it. */}
+        {ended && !handoff && !stopped && who && <span className="router-who-name">{whoName(line, who)} </span>}
         {text}
       </span>
       <span className="router-time mono dim" title={new Date(line.created_at).toLocaleString()}>
@@ -607,23 +639,36 @@ function Attached({ bridge, files }: { bridge: Bridge; files: RouterChatAttachme
   )
 }
 
-function Words({ line, bridge, worked, mates, replyArtifacts, onOpen }: {
+function Words({ line, bridge, worked, mates, who, replyArtifacts, onOpen }: {
   worked?: number
   line: RouterChatLine
   bridge: Bridge
   mates: ReadonlyMap<number, MateView>
+  /** The mate a delegated line is from, when ttyld named one this workspace knows. */
+  who?: MateView
   replyArtifacts: ReplyArtifacts
   onOpen?: (id: string) => void
 }) {
   const owner = line.role === 'owner'
+  // A mate's own words on a run it was handed (#1041): not the owner's, not the Captain's.
+  const mate = authored(line)
   const pending = line.id.startsWith('pending:')
-  const artifacts = owner ? sentArtifacts(line.attachments) : []
+  const artifacts = owner ? sentArtifacts(line.attachments) : refArtifacts(line)
   const files = line.attachments?.filter((a) => !a.artifact || a.artifact_version == null) ?? []
+  const from = mate ? whoName(line, who) : owner ? t('You') : t('Captain')
   return (
-    <li id={lineId(line.id)} className={`router-line ${owner ? 'owner' : 'router'}${pending ? ' pending' : ''}`} title={`${owner ? t('You') : t('Captain')} ${new Date(line.created_at).toLocaleString()}`}>
+    <li id={lineId(line.id)} className={`router-line ${owner ? 'owner' : mate ? 'mate' : 'router'}${pending ? ' pending' : ''}`} title={`${from} ${new Date(line.created_at).toLocaleString()}`}>
+      {mate && (
+        <p className="router-from">
+          {who && <Tile mate={who} emoji={false} />}
+          <span className="router-who-name">{from}</span>
+          {line.run && <span className="router-run mono dim">{tagOf(line)}</span>}
+          <span className="router-time mono dim" title={new Date(line.created_at).toLocaleString()}>{hm(line.created_at)}</span>
+        </p>
+      )}
       {line.text && (
         <p className="router-text">
-          {owner ? <CaptainText bridge={bridge} text={line.text} /> : <CaptainReply bridge={bridge} text={line.text} mates={mates} artifacts={replyArtifacts} onOpen={onOpen} />}
+          {owner ? <CaptainText bridge={bridge} text={line.text} /> : <CaptainReply bridge={bridge} text={line.text} mates={mates} artifacts={replyArtifacts} refs={line.refs} onOpen={onOpen} />}
         </p>
       )}
       {owner && line.state === 'model_held' && (
@@ -1117,7 +1162,9 @@ export function RouterPanel({
             ) : r.kind === 'note' && r.line.kind === 'status' && r.line.state === 'stuck' ? (
               <Alert key={r.line.id} bridge={bridge} line={r.line} holder={holderOf(lines, r.line.run, byId)} onPeek={onPeek} />
             ) : r.kind === 'note' ? (
-              <Note key={r.line.id} line={r.line} />
+              <Note key={r.line.id} line={r.line} who={holderOf(lines, r.line.run, byId)} />
+            ) : r.kind === 'progress' ? (
+              <Progress key={r.line.id} line={r.line} who={r.line.mate_id ? byId.get(r.line.mate_id) : holderOf(lines, r.line.run, byId)} />
             ) : r.kind === 'bounce' ? (
               <Bounce key={r.line.id} line={r.line} live={r.live} give={r.line.id === liveId ? give : null} busy={bounceBusy} error={bounceError?.id === r.line.id ? bounceError.text : null} onAct={(a) => void actBounce(r.line, a)} />
             ) : r.kind === 'answer' ? (
@@ -1145,7 +1192,7 @@ export function RouterPanel({
                 reply={<CaptainReply bridge={bridge} text={r.line.text} mates={matesByNumber} artifacts={replyArtifacts} onOpen={onPeek} />}
               />
             ) : (
-              <Words worked={worked.get(r.line.id)} key={r.line.id} line={r.line} bridge={bridge} mates={matesByNumber} replyArtifacts={replyArtifacts} onOpen={onPeek} />
+              <Words worked={worked.get(r.line.id)} key={r.line.id} line={r.line} bridge={bridge} mates={matesByNumber} who={r.line.mate_id ? byId.get(r.line.mate_id) : undefined} replyArtifacts={replyArtifacts} onOpen={onPeek} />
             ),
           )}
           {asking.filter((x) => x !== consult).map((x) => (

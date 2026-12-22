@@ -5,7 +5,7 @@ import { t } from '../lib/i18n/index.ts'
 import { keyIndex, matches } from '../lib/keys.ts'
 import { hashQuery, insertLink, matchLinkables, mateLinkables } from '../lib/linkables.ts'
 import { artifactRefSegments, trimUrl, type Segment } from '../lib/refs.ts'
-import type { CaptainArtifact } from '../lib/routerChat.ts'
+import type { CaptainArtifact, RouterChatRef } from '../lib/routerChat.ts'
 import { label } from '../lib/store.ts'
 import type { ArtifactView, MateView } from '../lib/types.ts'
 
@@ -100,26 +100,48 @@ export function useCaptainArtifacts(bridge: Bridge, workspace: number) {
 
 export type ReplyArtifacts = {
   byName: ReadonlyMap<string, ArtifactView>
+  /** By stable ID, for a line that names the exact artifact it is about. */
+  byId: ReadonlyMap<string, ArtifactView>
   segments(text: string): Segment[]
 }
 
 export function captainReplyArtifacts(artifacts: Iterable<ArtifactView>): ReplyArtifacts {
   const byName = new Map<string, ArtifactView>()
+  const byId = new Map<string, ArtifactView>()
   for (const artifact of artifacts) {
+    byId.set(artifact.id, artifact)
     const name = artifact.name.toLowerCase()
     const previous = byName.get(name)
     if (!previous || artifact.updated_at > previous.updated_at) byName.set(name, artifact)
   }
-  return { byName, segments: artifactRefSegments(byName.keys()) }
+  return { byName, byId, segments: artifactRefSegments(byName.keys()) }
 }
 
-export function CaptainReply({ bridge, text, mates, artifacts, onOpen }: {
+/**
+ * The exact version a filename in this line's words means, when ttyld said
+ * which artifact the line is about (#1041): the update that published
+ * `evidence.md` opens its own version of it, not the newest artifact that
+ * happens to carry the same filename.
+ */
+function pinnedByName(refs: RouterChatRef[] = []): Map<string, { id: string; title: string; version: number }> {
+  const pinned = new Map<string, { id: string; title: string; version: number }>()
+  for (const ref of refs) {
+    if (ref.kind !== 'artifact' || ref.version == null) continue
+    for (const name of [ref.source, ref.title]) if (name) pinned.set(name.toLowerCase(), { id: ref.id, title: ref.title, version: ref.version })
+  }
+  return pinned
+}
+
+export function CaptainReply({ bridge, text, mates, artifacts, refs, onOpen }: {
   bridge: Bridge
   text: string
   mates: ReadonlyMap<number, MateView>
   artifacts: ReplyArtifacts
+  /** What ttyld says this line points at; its artifact versions win over a name match. */
+  refs?: RouterChatRef[]
   onOpen?: (id: string) => void
 }) {
+  const pinned = pinnedByName(refs)
   return artifacts.segments(text).map((seg, i) => {
     if (seg.t === 'url') {
       return <a key={i} href={seg.url} title={seg.url} onClick={(e) => {
@@ -132,10 +154,14 @@ export function CaptainReply({ bridge, text, mates, artifacts, onOpen }: {
       if (mate && onOpen) return <button key={i} type="button" className="ref-link" title={t('Open {name}', { name: label(mate) })} onClick={() => onOpen(mate.id)}>{seg.s}</button>
     }
     if (seg.t === 'code') {
-      const artifact = seg.published ? artifacts.byName.get(seg.s.toLowerCase()) : undefined
+      const pin = seg.published ? pinned.get(seg.s.toLowerCase()) : undefined
+      // A pin names one artifact. If this workspace's list hasn't got it, the name
+      // stays plain text: another artifact of that name is not what the line meant.
+      const artifact = !seg.published ? undefined : pin ? artifacts.byId.get(pin.id) : artifacts.byName.get(seg.s.toLowerCase())
       if (!artifact) return <code key={i}>{seg.s}</code>
+      const version = pin ? pin.version : artifact.latest
       return <button key={i} type="button" className="ref-link" title={t('Open {name}', { name: artifact.title || artifact.name })} onClick={() => {
-        void bridge.openArtifact(artifact.mate_id, { id: artifact.id, title: artifact.title, kind: artifact.kind, version: artifact.latest }).catch(() => {})
+        void bridge.openArtifact(artifact.mate_id, { id: artifact.id, title: artifact.title, kind: artifact.kind, version }).catch(() => {})
       }}><code>{seg.s}</code></button>
     }
     return <Fragment key={i}>{seg.s}</Fragment>

@@ -22,7 +22,7 @@ import { ModelPick } from '../components/ModelPick.tsx'
 import { CAPTAIN, InlineComposer, PanelMic, modelPick, pickModel, useCaptainModel, type LineFoot } from './InlineComposer.tsx'
 import { modelLabel } from '../lib/agents.ts'
 import { EFFORTS, MODES } from '../lib/commands-builtin.ts'
-import { consultCancelPath, routerHistory, turnConsult, useRouterChat } from '../lib/routerChat.ts'
+import { captainWords, consultCancelPath, routerHistory, turnConsult, useRouterChat } from '../lib/routerChat.ts'
 import { HOME_TABS, homeTabName, stepTab, type HomeTab } from '../lib/home.ts'
 import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { runTag, useCrewBoard, useGraphMode, type CrewBoard } from '../lib/crew.ts'
@@ -367,7 +367,10 @@ function HomeCaptain({ chat, consult, stopConsult, open }: {
   const { lines, pending, error, worked } = chat
   const all = lines ?? []
   const asked = all.map((l) => l.role).lastIndexOf('owner')
-  const reply = asked < 0 ? [] : all.slice(asked + 1).filter((l) => l.text)
+  // Only the Captain's own words (#1043): since #1041 the chat also carries each
+  // mate's reply, progress and publication on a delegated run, and those read as
+  // the Captain's answer here. They stay one Mod+0 away, in the panel.
+  const reply = asked < 0 ? [] : all.slice(asked + 1).filter((l) => l.text && captainWords(l))
   const owner = pending?.line ?? (!error && reply.some((l) => worked.has(l.id)) ? all[asked] : undefined)
   const files = owner?.attachments?.map((file) => file.name || file.path.split(/[\\/]/).at(-1)).filter(Boolean) ?? []
   return (

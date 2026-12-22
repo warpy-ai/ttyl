@@ -47,11 +47,11 @@ const ws = { n: 1, name: 'ttyl', dir: '~/ttyl', dirs: ['~/ttyl'], branch: 'main'
 
 const line = (id: string, role: string, text: string) => ({ id, role, text, tasks: [], created_at: 1 })
 
-async function mount(tab: HomeTab, opts: { resting?: boolean; crew?: boolean; run?: string; panel?: boolean; wait?: Promise<void> } = {}) {
+async function mount(tab: HomeTab, opts: { resting?: boolean; crew?: boolean; run?: string; panel?: boolean; wait?: Promise<void>; extra?: Record<string, unknown>[] } = {}) {
   const calls: string[] = []
   const subs = new Set<(ev: unknown) => void>()
   let turn: string | undefined
-  const chat = [line('l1', 'owner', 'earlier'), line('l2', 'router', 'An earlier answer.')]
+  const chat = [line('l1', 'owner', 'earlier'), line('l2', 'router', 'An earlier answer.'), ...(opts.extra ?? [])] as Record<string, unknown>[]
   const bridge = {
     api: async (m: string, path: string, body?: { text?: string; client_turn?: string }) => {
       if (m === 'POST') calls.push(`POST ${path} ${body?.text}`)
@@ -410,3 +410,21 @@ test('J and K walk the Threads rows, the arrows too, and Enter opens the row', a
   done()
 })
 
+test('the home shows only the Captain’s own words, not the mates it delegated to', async () => {
+  // Since #1041 the chat also carries each mate's reply, progress and
+  // publication on a delegated run. Under the "Captain · answering here"
+  // header those would read as the Captain's answer, so they stay in the panel.
+  const onRun = { run: 'r_1', run_tag: '#1041', mate_id: 'eng', from_label: '#2 eng' }
+  const { el, done } = await mount('graph', {
+    resting: true,
+    extra: [
+      { ...line('m1', 'mate', 'I reviewed the spec. Here are the criteria.'), ...onRun },
+      { ...line('p1', 'mate', 'Working: checking the spec'), ...onRun, kind: 'status', state: 'progress' },
+      { ...line('a1', 'mate', 'Criteria evidence'), ...onRun, refs: [{ kind: 'artifact', id: 'a_ev', title: 'Criteria evidence', version: 2, source: 'evidence.md' }] },
+      { ...line('s1', 'router', 'Inspect delegated work: criteria accepted'), run: 'r_1', kind: 'status', state: 'done' },
+    ],
+  })
+  await key(document.body, mod)
+  expect([...el.querySelectorAll('.home-captain-text')].map((p) => p.textContent)).toEqual(['An earlier answer.'])
+  done()
+})
