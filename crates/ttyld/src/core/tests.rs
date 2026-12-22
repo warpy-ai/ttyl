@@ -10140,3 +10140,50 @@ async fn model_access_holds_mate_queue_across_worker_dispatch_and_recovers() {
     f.core.resume_model_dispatch();
     assert!(events(&mut rx).is_empty());
 }
+
+#[tokio::test]
+async fn a_denial_belongs_to_the_model_that_dispatched() {
+    let f = fixture();
+    let mate = f
+        .core
+        .create(CreateMate {
+            model: Some("codex/earlier".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let (conn, mut rx) = connect(&f.core, &mate.id);
+    f.core.send(to(&[&mate.id], "first")).unwrap();
+    let sent = events(&mut rx);
+    let msg_id = sent[0].1.msg_id.clone();
+    let started = f.core.channel_frame(
+        &mate.id,
+        conn,
+        ChannelFrame::ModelDispatch {
+            req: 1,
+            msg_id: msg_id.clone(),
+            waiting: vec![],
+        },
+    );
+    assert!(
+        matches!(started, Some(DaemonFrame::Answer { text, .. }) if text.parse::<u64>().is_ok())
+    );
+
+    // Settings can stage the new selection while the old turn is active.
+    f.core.lock().live.get_mut(&mate.id).unwrap().rec.model = Some("codex/later".into());
+    let ack = f.core.channel_frame(
+        &mate.id,
+        conn,
+        ChannelFrame::ModelAccessDenied {
+            req: 2,
+            msg_id,
+            waiting: vec![],
+        },
+    );
+    assert!(matches!(ack, Some(DaemonFrame::Ack { ok: true, .. })));
+    assert!(f
+        .core
+        .agents()
+        .model_access(Some("codex/earlier"))
+        .is_some());
+    assert!(f.core.agents().model_access(Some("codex/later")).is_none());
+}

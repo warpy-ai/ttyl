@@ -208,7 +208,7 @@ struct Live {
     /// session still runs on. What waits for it is held until the tick
     /// restarts it there, once it isn't mid-turn.
     model_access_held: bool,
-    dispatch_generation: u64,
+    dispatched_model: Option<(String, u64)>,
     model_due: Option<&'static crate::agents::Agent>,
 }
 
@@ -257,7 +257,7 @@ impl Live {
             timing: stats::Timing::default(),
             cache: compact::Cache::default(),
             model_access_held: false,
-            dispatch_generation: 0,
+            dispatched_model: None,
             model_due: None,
             closing: false,
             notified: Vec::new(),
@@ -4754,7 +4754,8 @@ impl Core {
         let generation = self
             .agents
             .generation(crate::agents::agent_of(l.rec.model.as_deref()).id);
-        inner.live.get_mut(id).unwrap().dispatch_generation = generation;
+        let model = l.rec.model.clone().map(|model| (model, generation));
+        inner.live.get_mut(id).unwrap().dispatched_model = model;
         Ok(Some(generation))
     }
 
@@ -4766,9 +4767,12 @@ impl Core {
         waiting: &[String],
     ) -> Result<()> {
         let l = open_live(inner, id)?;
-        let Some(model) = l.rec.model.as_deref() else {
-            return Ok(());
+        let Some((model, generation)) = l.dispatched_model.as_ref() else {
+            return Err(CoreError::Conflict(
+                "there is no explicit model on that turn".into(),
+            ));
         };
+        let model = model.as_str();
         let dispatched: bool = inner.db.query_row(
             "SELECT EXISTS(SELECT 1 FROM messages WHERE id = ?1 AND mate_id = ?2
                 AND delivered_at IS NOT NULL AND answered_at IS NULL
@@ -4779,13 +4783,13 @@ impl Core {
             || self
                 .agents
                 .generation(crate::agents::agent_of(Some(model)).id)
-                != l.dispatch_generation
+                != *generation
         {
             return Err(CoreError::Conflict(
                 "that connection no longer owns the turn".into(),
             ));
         }
-        self.agents.deny_model(l.dispatch_generation, model);
+        self.agents.deny_model(*generation, model);
         if self.model_access(&l.rec.profile, Some(model)).is_none() {
             return Err(CoreError::Conflict(
                 "the worker did not report a specific model".into(),
@@ -4924,9 +4928,12 @@ impl Core {
         }
         if starts {
             let l = inner.live.get_mut(mate_id).unwrap();
-            l.dispatch_generation = self
-                .agents
-                .generation(crate::agents::agent_of(l.rec.model.as_deref()).id);
+            l.dispatched_model = l.rec.model.clone().map(|model| {
+                let generation = self
+                    .agents
+                    .generation(crate::agents::agent_of(Some(&model)).id);
+                (model, generation)
+            });
         }
         let l = &inner.live[mate_id];
         let now = now_ms();
