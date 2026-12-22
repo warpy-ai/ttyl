@@ -57,6 +57,9 @@ pub struct MateView {
     /// full model id); `None` uses its profile's default.
     #[serde(default)]
     pub model: Option<String>,
+    /// Queued messages are waiting for the selected model or login.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub model_access_held: bool,
     /// How hard it thinks: `low`, `medium`, `high`, `xhigh` or `max`;
     /// `None` uses the model's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2433,6 +2436,10 @@ pub enum AppAction {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum StreamEvent {
+    /// Reload the shared catalog. Revisions are scoped to this daemon epoch.
+    AgentCatalog {
+        revision: u64,
+    },
     /// Sent once on connect.
     Snapshot {
         mates: Vec<MateView>,
@@ -4193,6 +4200,51 @@ pub struct AgentView {
     /// quick calls.
     #[serde(default = "default_true")]
     pub router: bool,
+    #[serde(default)]
+    pub catalog: AgentCatalogView,
+}
+
+/// Local connection lifecycle signal. The daemon owns the generation.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct AgentConnectionChange {
+    #[serde(default)]
+    pub disconnected: bool,
+}
+
+/// Discovery and access evidence for the daemon's current CLI connection.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentCatalogView {
+    pub revision: u64,
+    pub status: AgentCatalogStatus,
+    pub source: AgentCatalogSource,
+    /// Whether this adapter reported an identity for its current login.
+    pub account_known: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_success_at: Option<i64>,
+    /// Explicit model denials, using fully qualified mate model IDs.
+    pub unavailable_models: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentCatalogStatus {
+    #[default]
+    Unknown,
+    Fresh,
+    Stale,
+    Disconnected,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentCatalogSource {
+    #[default]
+    BuiltIn,
+    ClaudeInitialize,
+    CodexModelList,
+    Cli,
+    AcpSession,
+    AcpOptions,
 }
 
 /// One model an agent offers.
@@ -5203,6 +5255,8 @@ pub enum RouterMessageKind {
     /// `state` `done` or `undone`, the raw values in `steer`, and `run` when
     /// the mate holds one.
     Steer,
+    /// A turn the owner gave the Captain to execute directly.
+    Coding,
 }
 
 /// One line of a workspace's router chat: what the owner said (`owner`) or
@@ -5211,6 +5265,9 @@ pub enum RouterMessageKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RouterChatMessage {
     pub id: String,
+    /// The owner message the coding worker received, also its Changes id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coding_turn: Option<String>,
     pub role: String,
     pub text: String,
     #[serde(default)]

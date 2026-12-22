@@ -641,7 +641,7 @@ export function createWorker(o: WorkerOptions): Worker {
 
   /** When the latest message went to Claude Code, to time its init. */
   let fedAt = 0
-  async function* prompts(mine: number): AsyncGenerator<SDKUserMessage> {
+  async function* prompts(mine: number, modelGeneration: number | undefined): AsyncGenerator<SDKUserMessage> {
     while (!closed && mine === generation) {
       // A turn Claude Code started itself runs to its end first, and so
       // does the one it is about to start for an ending no turn took up.
@@ -655,6 +655,20 @@ export function createWorker(o: WorkerOptions): Worker {
         // Plugins changed: end this query; `run` starts a fresh one that
         // resumes the conversation, with this turn still first in line.
         log('plugins changed; restarting the session')
+        inbox.unshift(next)
+        return
+      }
+      if (!next.compaction && hub.modelDispatch) {
+        const waiting = inbox.filter((queued) => !queued.compaction).map((queued) => queued.msgId)
+        if (!(await hub.modelDispatch(next.msgId, waiting))) {
+          for (let i = inbox.length - 1; i >= 0; i--) {
+            if (waiting.includes(inbox[i]!.msgId)) inbox.splice(i, 1)
+          }
+          reportQueue()
+          continue
+        }
+      }
+      if (modelGeneration !== hub.modelGeneration) {
         inbox.unshift(next)
         return
       }
@@ -1214,7 +1228,7 @@ export function createWorker(o: WorkerOptions): Worker {
   }
 
   async function run(auth: Auth) {
-    const q = o.sdk.query({ prompt: prompts(++generation), options: options(auth) })
+    const q = o.sdk.query({ prompt: prompts(++generation, hub.modelGeneration), options: options(auth) })
     activeQuery = 'setMcpServers' in q ? (q as Query) : null
     interruptible = typeof (q as Query).interrupt === 'function' ? (q as Query) : null
     stoppable = typeof (q as Query).stopTask === 'function' ? (q as Query) : null

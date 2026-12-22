@@ -126,7 +126,11 @@ pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
         "sign-in" => {
             let claude = env.find("claude").ok_or("Install Claude Code first")?;
             let quoted = format!("'{}'", claude.display().to_string().replace('\'', "'\\''"));
-            run_in_terminal(&ttyl_setup::SIGN_IN_COMMAND.replacen("claude", &quoted, 1))
+            run_login(
+                &env,
+                "claude",
+                &ttyl_setup::SIGN_IN_COMMAND.replacen("claude", &quoted, 1),
+            )
         }
         // Linux: the distro's package, or Tailscale's own script.
         "tailscale:install" if env.packages != Packages::Homebrew => {
@@ -180,7 +184,7 @@ pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
                     .find(a.command)
                     .ok_or_else(|| format!("Install {} first", a.label))?;
                 let quoted = format!("'{}'", bin.display().to_string().replace('\'', "'\\''"));
-                run_in_terminal(&a.login.replacen(a.command, &quoted, 1))
+                run_login(&env, a.id, &a.login.replacen(a.command, &quoted, 1))
             } else if let Some(tool) = other.strip_prefix("install:") {
                 let brew = env.find("brew").is_some();
                 let cmd = ttyl_setup::install_command(tool, env.packages, brew)
@@ -193,6 +197,28 @@ pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
             }
         }
     }
+}
+
+/// Run the provider's own login. The bundled CLI signals completion from
+/// the terminal even if the onboarding window closed in the meantime.
+fn run_login(env: &Env, agent: &str, command: &str) -> Result<(), String> {
+    let ttyl = std::env::current_exe()
+        .ok()
+        .and_then(|exe| {
+            exe.parent()
+                .and_then(|dir| ttyl_setup::program_in(dir, "ttyl"))
+        })
+        .or_else(|| env.find("ttyl"));
+    let Some(ttyl) = ttyl else {
+        return run_in_terminal(command);
+    };
+    let quote =
+        |path: &std::path::Path| format!("'{}'", path.display().to_string().replace('\'', "'\\''"));
+    run_in_terminal(&format!(
+        "{command} && {} --socket {} agent-connection {agent}",
+        quote(&ttyl),
+        quote(&crate::daemon::socket_path()),
+    ))
 }
 
 /// API-key mode: creates the profile's owner-only `.env` with a placeholder

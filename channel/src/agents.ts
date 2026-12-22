@@ -69,3 +69,14 @@ export function searchDirs(home: string, platform: string = process.platform): s
     ...(platform === 'linux' ? [`${home}/.local/share/mise/shims`] : []),
   ]
 }
+
+
+/** A provider reported an explicit model-specific rejection. */
+export class ModelAccessDenied extends Error {}
+
+/** Generic permission, auth, quota and invalid-parameter errors are inconclusive. */
+export function modelAccessDenied(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false
+  const code = (value as Record<string, unknown>).code
+  return code === 'model_not_found' || code === 'model_access_denied' || code === 'model_not_supported'
+}

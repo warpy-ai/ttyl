@@ -147,6 +147,7 @@ pub(super) fn role_mates<'a>(inner: &'a Inner, n: u32, role: &str) -> Vec<&'a Li
         .filter(|l| {
             !l.closing
                 && l.rec.workspace == n
+                && !super::captain_coding::is_coder(&inner.db, &l.rec.id)
                 && serves(l.rec.name.as_deref(), &l.rec.profile, role)
         })
         .collect();

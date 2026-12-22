@@ -14,7 +14,7 @@ import { t, tn } from '../lib/i18n/index.ts'
 
 const WORD = { added: 'A', modified: 'M', deleted: 'D' } as const
 
-function File({ f, running, onRevert }: { f: FileChange; running?: boolean; onRevert: (f: FileChange) => Promise<string | null> }) {
+function File({ f, running, onRevert }: { f: FileChange; running?: boolean; onRevert?: (f: FileChange) => Promise<string | null> }) {
   const [open, setOpen] = useState(f.additions + f.deletions <= 120)
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -23,7 +23,7 @@ function File({ f, running, onRevert }: { f: FileChange; running?: boolean; onRe
   const slash = f.path.lastIndexOf('/')
   const go = async () => {
     setBusy(true)
-    setError(await onRevert(f))
+    setError(await onRevert?.(f) ?? null)
     setBusy(false)
     setConfirming(false)
   }
@@ -74,7 +74,7 @@ function File({ f, running, onRevert }: { f: FileChange; running?: boolean; onRe
                   {f.status === 'added' ? t('Delete') : t('Put back')}
                 </button>
               </>
-            ) : running ? null : (
+            ) : running || !onRevert ? null : (
               <button className="btn" onClick={() => (setError(null), setConfirming(true))}>
                 {t('Revert')}
               </button>
@@ -87,13 +87,16 @@ function File({ f, running, onRevert }: { f: FileChange; running?: boolean; onRe
   )
 }
 
-export function ChangesTab({ bridge, mateId, turn }: { bridge: Bridge; mateId: string; turn: string }) {
+type ChangesSource = { mateId: string; turn: string; readPath?: never; live?: never } | { readPath: string; live: boolean; mateId?: never; turn?: never }
+
+export function ChangesTab({ bridge, mateId, turn, readPath, live }: { bridge: Bridge } & ChangesSource) {
+  const path = readPath ?? changesPath(mateId!, turn!)
   const [data, setData] = useState<TurnChanges | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [gone, setGone] = useState<Set<string>>(new Set())
   const load = async () => {
     try {
-      setData(await bridge.api<TurnChanges>('GET', changesPath(mateId, turn)))
+      setData(await bridge.api<TurnChanges>('GET', path))
       setError(null)
     } catch (e) {
       setError(String((e as Error).message ?? e))
@@ -103,17 +106,17 @@ export function ChangesTab({ bridge, mateId, turn }: { bridge: Bridge; mateId: s
     setData(null)
     setGone(new Set())
     void load()
-  }, [mateId, turn])
+  }, [path, live])
   // While the turn runs the list follows it.
   const running = data?.running
   useEffect(() => {
-    if (!running) return
+    if (!running && !live) return
     const id = setInterval(() => void load(), 4000)
     return () => clearInterval(id)
-  }, [running, mateId, turn])
+  }, [running, live, path])
   const revert = async (f: FileChange): Promise<string | null> => {
     try {
-      await bridge.api('POST', revertPath(mateId, turn), { root: f.root, path: f.path })
+      await bridge.api('POST', revertPath(mateId!, turn!), { root: f.root, path: f.path })
       setGone((g) => new Set(g).add(fileKey(f)))
       return null
     } catch (e) {
@@ -133,7 +136,7 @@ export function ChangesTab({ bridge, mateId, turn }: { bridge: Bridge; mateId: s
             : t('This turn changed no files.')}
       </div>
       {files.map((f) => (
-        <File key={fileKey(f)} f={f} running={data.running} onRevert={revert} />
+        <File key={fileKey(f)} f={f} running={data.running} onRevert={readPath ? undefined : revert} />
       ))}
       {data.more > 0 && <div className="art-changes-head">{tn(data.more, '1 more file not shown', '{n} more files not shown')}</div>}
     </div>

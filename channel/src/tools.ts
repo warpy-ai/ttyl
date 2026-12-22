@@ -135,6 +135,9 @@ export const MAX_FILE_BYTES = 25 * 1024 * 1024
 
 /** The part of the hub client the server needs; a fake in tests. */
 export interface Hub {
+  /** Whether the catalog allows an already queued message to start. */
+  modelDispatch?(msgId: string, waiting: string[]): Promise<boolean>
+  readonly modelGeneration?: number
   /** Resolves with the text of an answer (read_box, recall), otherwise nothing. */
   request(req: Request): Promise<string | void>
   /** Sends an artifact; resolves with the version ttyld published. */

@@ -76,6 +76,9 @@ enum DecisionArg {
 
 #[derive(Debug, Subcommand)]
 enum Cmd {
+    /// Signal the local daemon after a provider's login flow exits.
+    #[command(hide = true)]
+    AgentConnection { agent: String },
     /// List open mates.
     Ls {
         /// Print them as JSON, for scripts and editor plugins.
@@ -1451,6 +1454,20 @@ async fn main() -> anyhow::Result<()> {
         .is_some_and(|s| *s != paths::socket_path());
     let client = Client::new(cli.socket.unwrap_or_else(paths::socket_path));
     match cli.cmd {
+        Cmd::AgentConnection { agent } => {
+            if ttyld::agents::by_id(&agent).is_none() {
+                anyhow::bail!("unknown coding agent");
+            }
+            client
+                .raw(
+                    ttyl_client::Method::POST,
+                    &format!("/v1/agents/{agent}/connection"),
+                    Some(&ttyl_api::api::AgentConnectionChange {
+                        disconnected: false,
+                    }),
+                )
+                .await?;
+        }
         Cmd::Handoff { to, task, context } => {
             let context = match context.as_deref() {
                 Some("-") => Some(std::io::read_to_string(std::io::stdin())?),
@@ -2376,6 +2393,9 @@ async fn main() -> anyhow::Result<()> {
                             .map(|l| format!("signed in as {l}"))
                             .unwrap_or_else(|| "signed out".into())
                     ),
+                    StreamEvent::AgentCatalog { revision } => {
+                        println!("agent catalog revision {revision}");
+                    }
                     StreamEvent::Usage { usage } => println!("usage: {}", usage_line(&usage)),
                     StreamEvent::Turn {
                         mate_id, entries, ..

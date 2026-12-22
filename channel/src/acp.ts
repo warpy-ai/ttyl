@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { acpTerminals } from './acp-terminal.ts'
-import type { AgentSpec } from './agents.ts'
+import { ModelAccessDenied, modelAccessDenied, type AgentSpec } from './agents.ts'
 import type { QuickAsk } from './ask.ts'
 import type { BackgroundSink } from './background.ts'
 import { chunkedDraft, planItems, type LiveSink, type ToolEnd } from './activity.ts'
@@ -13,7 +13,7 @@ import { acpToolLine, record } from './journal.ts'
 import type { McpServer } from './mcp-config.ts'
 import { memoryAccess, NO_MEMORY, realPath, type FileCall, type MemoryRoots } from './memory-access.ts'
 import type { Behavior, PermissionMode, ToolKind } from './protocol.ts'
-import type { Rpc } from './rpc.ts'
+import { RpcError, type Rpc } from './rpc.ts'
 import { acpSearchTracker } from './search.ts'
 import { reachesOf } from './sdk.ts'
 import { TOOLS } from './tools.ts'
@@ -297,16 +297,27 @@ async function newSession(rpc: Rpc, agent: AgentSpec, params: Record<string, unk
  * Switches a session to `model`, among those it offers. Some agents keep
  * the pick as their own default too (Cursor does, measured 2026-12-01).
  */
-async function setModel(rpc: Rpc, agent: AgentSpec, sessionId: string, model: string | undefined, models: any, log: (m: string) => void) {
+async function setModel(rpc: Rpc, sessionId: string, model: string | undefined, session: any) {
   if (!model) return
-  const available = Array.isArray(models?.availableModels) ? models.availableModels : []
-  const want = available.length ? pickModel(model, available) : model
-  if (!want) return log(`${agent.label} offers no model ${model}; staying on its default`)
-  if (want === models?.currentModelId) return
+  const config = Array.isArray(session?.configOptions)
+    ? session.configOptions.find((o: any) => o?.category === 'model' && o.type === 'select')
+    : undefined
   try {
-    await rpc.request('session/set_model', { sessionId, modelId: want })
+    if (config && typeof config.id === 'string') {
+      if (config.currentValue !== model) {
+        await rpc.request('session/set_config_option', { sessionId, configId: config.id, value: model })
+      }
+      return
+    }
+    const models = session?.models
+    const available = Array.isArray(models?.availableModels) ? models.availableModels : []
+    const want = model.includes('[')
+      ? model
+      : pickModel(model, available) ?? model
+    if (want !== models?.currentModelId) await rpc.request('session/set_model', { sessionId, modelId: want })
   } catch (e) {
-    log(`couldn't switch to ${want}: ${(e as Error).message}`)
+    if (e instanceof RpcError && modelAccessDenied(e.data)) throw new ModelAccessDenied(e.message)
+    throw e
   }
 }
 
@@ -372,7 +383,7 @@ export async function startAcp(
         )
       : Promise.resolve())
   try {
-    await setModel(rpc, o.agent, sessionId, o.model, r?.models, log)
+    await setModel(rpc, sessionId, o.model, r)
   } catch (e) {
     await close()
     throw e
@@ -536,11 +547,12 @@ export function createAcp(o: AcpOptions): Backend {
         modes = r?.modes?.availableModes ?? []
         currentMode = r?.modes?.currentModeId ?? null
         startedMode = currentMode
-        await setModel(o.rpc, o.agent, saved, o.model, r?.models, log)
+        await setModel(o.rpc, saved, o.model, r)
         o.nativeId?.(saved)
         log(`loaded ${saved}`)
         return saved
       } catch (e) {
+        if (e instanceof ModelAccessDenied) throw e
         log(`couldn't load ${saved}, starting fresh: ${(e as Error).message}`)
       }
     }
@@ -556,7 +568,7 @@ export function createAcp(o: AcpOptions): Backend {
     introduce = !!o.instructions && !append
     writeFileSync(sessionFile, r.sessionId, { mode: 0o600 })
     o.nativeId?.(r.sessionId)
-    await setModel(o.rpc, o.agent, r.sessionId, o.model, r?.models, log)
+    await setModel(o.rpc, r.sessionId, o.model, r)
     return r.sessionId
   }
 

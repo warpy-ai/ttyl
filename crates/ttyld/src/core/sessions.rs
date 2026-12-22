@@ -309,7 +309,15 @@ impl Core {
     }
 
     fn switch(&self, mate_id: &str, to: To) -> Result<SessionView> {
-        open_live(&self.lock(), mate_id)?;
+        {
+            let inner = self.lock();
+            open_live(&inner, mate_id)?;
+            if super::captain_coding::is_coder(&inner.db, mate_id) {
+                return Err(CoreError::Conflict(
+                    "the Captain keeps its coding session in this workspace".into(),
+                ));
+            }
+        }
         if let To::Session(to) = &to {
             let inner = self.lock();
             let row: Option<(Option<String>, bool)> = inner
@@ -1140,6 +1148,13 @@ impl Core {
 /// not the session's own mate, in its project's roster, and without a
 /// session of its own in the session's run.
 pub(super) fn check_target(inner: &Inner, s: &Reassigned, to: &str) -> Result<()> {
+    if super::captain_coding::is_coder(&inner.db, &s.mate)
+        || super::captain_coding::is_coder(&inner.db, to)
+    {
+        return Err(CoreError::Conflict(
+            "Captain coding sessions cannot be reassigned".into(),
+        ));
+    }
     let b = open_live(inner, to)?;
     let name = b.label();
     if b.rec.parent.is_some() {

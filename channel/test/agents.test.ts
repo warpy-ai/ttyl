@@ -972,10 +972,10 @@ describe('acp', () => {
       return set
     }
     expect(await run('deep')).toEqual([{ sessionId: 's1', modelId: 'deep[effort=high]' }])
-    // Its own default, the model it's on, or one it doesn't offer: no switch.
+    // Default or the current model need no switch. Try an unlisted custom ID as typed.
     expect(await run()).toEqual([])
     expect(await run('fast')).toEqual([])
-    expect(await run('nope')).toEqual([])
+    expect(await run('nope')).toEqual([{ sessionId: 's1', modelId: 'nope' }])
   })
 
   test('a turn that ends with nothing at all says how to sign in', async () => {

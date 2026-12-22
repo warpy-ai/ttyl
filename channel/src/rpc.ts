@@ -76,6 +76,7 @@ export class RpcError extends Error {
   constructor(
     message: string,
     readonly code: number,
+    readonly data?: unknown,
   ) {
     super(message)
   }
@@ -166,7 +167,7 @@ export class Rpc {
     const p = this.pending.get(m.id)
     if (!p) return
     this.pending.delete(m.id)
-    if (m.error) p.reject(new RpcError(m.error.message ?? 'request failed', m.error.code ?? -32000))
+    if (m.error) p.reject(new RpcError(m.error.message ?? 'request failed', m.error.code ?? -32000, m.error.data))
     else p.resolve(m.result)
   }
 

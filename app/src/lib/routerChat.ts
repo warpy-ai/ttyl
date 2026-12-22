@@ -12,7 +12,7 @@ import { HISTORY_MAX } from './history.ts'
 import type { Attachment, ArtifactView, LiveTalk, MergeView } from './types.ts'
 
 export type RouterChatTask = { id: string; run: string; stage: string; task: string }
-export type RouterMessageKind = 'text' | 'task' | 'handoff' | 'status' | 'answer' | 'ask' | 'bounce' | 'recall' | 'bounds' | 'steer'
+export type RouterMessageKind = 'text' | 'task' | 'handoff' | 'status' | 'answer' | 'ask' | 'bounce' | 'recall' | 'bounds' | 'steer' | 'coding'
 /** A task's state: the run's, as ttyld reads it from the crew tasks. */
 export type RouterTaskState = 'ready' | 'running' | 'blocked' | 'done' | 'failed' | 'canceled'
 /** An attachment on an owner line: `path` is the contract; ttyld adds the rest when it knows it. */
@@ -48,6 +48,7 @@ export type RouterChatLine = {
   tasks: RouterChatTask[]
   created_at: number
   kind?: RouterMessageKind
+  coding_turn?: string
   /** The run a `task`, `handoff` or `status` line is about. */
   run?: string
   /** `run` as a person reads it (`#613`, `LIN-73`, a slug); ttyld sets it, older builds leave it out. */
@@ -100,6 +101,8 @@ export type RouterWait = { run: string; run_tag?: string; task_id: string; stage
 export type RouterChat = { workspace: number; messages: RouterChatLine[]; reply_id?: string }
 
 const path = (workspace: number) => `/v1/workspaces/${workspace}/router/chat`
+const codingPath = (workspace: number) => `/v1/workspaces/${workspace}/router/coding`
+export const codingTurnPath = (workspace: number, turn: string) => `${codingPath(workspace)}/${encodeURIComponent(turn)}`
 
 /** The line the owner just sent, shown until the router's answer replaces the chat. */
 export const pendingLine = (text: string, at = Date.now(), attachments: RouterChatAttachment[] = []): RouterChatLine => ({ id: `pending:${at}`, role: 'owner', text, tasks: [], created_at: at, ...(attachments.length ? { attachments } : {}) })
@@ -263,7 +266,7 @@ function createChatFeed(bridge: Shell, workspace: number) {
     }
   }
 
-  const say = async (text: string, attachments: { path: string }[] = [], artifacts: CaptainArtifact[] = []): Promise<boolean> => {
+  const say = async (text: string, attachments: { path: string }[] = [], artifacts: CaptainArtifact[] = [], coding = false): Promise<boolean> => {
     const said = text.trim()
     if (state.pending || (!said && !attachments.length && !artifacts.length)) return false
     const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), (word) => word.toString(16).padStart(8, '0')).join('')
@@ -277,9 +280,9 @@ function createChatFeed(bridge: Shell, workspace: number) {
     duringPost = streamed
     update({ pending, error: null })
     try {
-      const chat = await bridge.api<RouterChat>('POST', path(workspace), {
+      const chat = await bridge.api<RouterChat>('POST', coding ? codingPath(workspace) : path(workspace), {
         text: said,
-        client_turn: id,
+        ...(coding ? {} : { client_turn: id }),
         ...(attachments.length ? { attachments: attachments.map((a) => ({ path: a.path })) } : {}),
         ...(artifacts.length ? { artifacts: artifacts.map(({ id, version }) => ({ id, version })) } : {}),
       })
@@ -291,11 +294,15 @@ function createChatFeed(bridge: Shell, workspace: number) {
       const prior = (before ?? []).filter((line) => line.created_at >= oldest && !byId.has(line.id) && !streamed.has(line.id))
       const lines = [...prior, ...streamed.values()].reduce((lines, line) => {
         const saved = byId.get(line.id)
+        // The worker can complete while its submission response is still in flight.
+        if (saved?.coding_turn && (saved.state === 'running') !== (line.state === 'running')) {
+          return line.state === 'running' ? lines : mergeLine(lines, line)
+        }
         return !saved || (line.since ?? 0) > (saved.since ?? 0) ? mergeLine(lines, line) : lines
       }, messages)
       // Older daemons have no reply id. Only use an unambiguous direct reply
       // after the matching owner line in that POST's snapshot.
-      const owner = chat.reply_id === undefined ? matchingOwner(messages, line, pending.before) : undefined
+      const owner = !coding && chat.reply_id === undefined ? matchingOwner(messages, line, pending.before) : undefined
       const candidates = owner ? messages.slice(messages.indexOf(owner) + 1).filter((l) => l.role === 'router' && (l.kind ?? 'text') === 'text') : []
       const reply = chat.reply_id ?? (candidates.length === 1 ? candidates[0]!.id : undefined)
       const worked = new Map(state.worked)

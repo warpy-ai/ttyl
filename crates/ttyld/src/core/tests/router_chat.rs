@@ -1546,3 +1546,49 @@ async fn the_captain_runs_on_the_picked_model_on_its_first_turn_and_its_follow_u
     f.core.router_say(1, "one more").await.unwrap();
     assert_eq!(asked(&f).2, "codex/gpt-6.2-astra");
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn router_holds_the_owner_message_and_replays_it_once_after_access_changes() {
+    use ttyl_api::api::{PatchRouter, RouterPick};
+
+    let f = routed_fixture();
+    team_on(&f);
+    answering(&f, &say("finish the blocked task"));
+    f.core
+        .set_router(PatchRouter {
+            pick: Some(Some(RouterPick {
+                agent: "codex".into(),
+                model: Some("test-model".into()),
+            })),
+            ..Default::default()
+        })
+        .unwrap();
+    let generation = f.core.agents().generation("codex");
+    f.core.agents().deny_model(generation, "codex/test-model");
+    let held = f.core.router_say(1, "keep my task").await.unwrap();
+    assert_eq!(held.messages.len(), 1);
+    assert_eq!(held.messages[0].state.as_deref(), Some("model_held"));
+    assert_eq!(
+        f.core.router().pick.unwrap().model.as_deref(),
+        Some("codex/test-model")
+    );
+    assert!(queued(&f).is_empty());
+
+    f.core.agents().connection_changed("codex", false);
+    for _ in 0..100 {
+        f.core.resume_router_says();
+        if !queued(&f).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(queued(&f), ["finish the blocked task"]);
+    let chat = f.core.router_chat(1).unwrap();
+    assert_eq!(chat.messages[0].id, held.messages[0].id);
+    assert!(chat.messages[0].state.is_none());
+    assert_eq!(
+        chat.messages.iter().filter(|m| m.role == "owner").count(),
+        1
+    );
+}

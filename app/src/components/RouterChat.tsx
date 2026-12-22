@@ -12,9 +12,9 @@ import { AiStatus } from './rare/ai-status.tsx'
 
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { ENDED, askPath, consultCancelPath, fanoutPath, giveTo, holdPath, reassignPath, routerRows, routerHistory, runTagOf, sentArtifacts, turnConsult, useRouterChat, watching, withMerges, type BounceStage, type RouterChatAttachment, type RouterChatLine } from '../lib/routerChat.ts'
+import { ENDED, askPath, codingTurnPath, consultCancelPath, fanoutPath, giveTo, holdPath, reassignPath, routerRows, routerHistory, runTagOf, sentArtifacts, turnConsult, useRouterChat, watching, withMerges, type BounceStage, type RouterChatAttachment, type RouterChatLine } from '../lib/routerChat.ts'
 import { shortLabel, talkingNow, useLiveTalks } from '../lib/talks.ts'
-import type { Attachment, LiveTalk, MateView, MergeView } from '../lib/types.ts'
+import type { ApprovalView, Attachment, LiveTalk, MateView, MergeView } from '../lib/types.ts'
 import { fromPath, preview, sizeLabel } from '../lib/attach.ts'
 import { Thumb } from './Thumb.tsx'
 import { ImageViewer, type ViewerImage } from './ImageViewer.tsx'
@@ -35,6 +35,8 @@ import { RouterSide, type SideTab } from './RouterSide.tsx'
 import { InlinePeek, ProposalCard, Roster } from './RouterCards.tsx'
 import { TurnRail, type RailTurn } from '../views/TurnRail.tsx'
 import { HeaderMenu } from '../views/HeaderMenu.tsx'
+import { ApprovalCard } from '../views/Box.tsx'
+import { ChangesTab } from './ChangesTab.tsx'
 import { followBottom, newBelow, type Follow } from '../lib/follow.ts'
 
 const two = (n: number) => String(n).padStart(2, '0')
@@ -637,6 +639,48 @@ function Words({ line, bridge, worked, mates, replyArtifacts, onOpen }: {
   )
 }
 
+function CodingTurn({ bridge, workspace, line, approvals, onOpen, reply }: {
+  bridge: Bridge
+  workspace: number
+  line: RouterChatLine
+  approvals: ApprovalView[]
+  onOpen?: (id: string) => void
+  reply: ReactNode
+}) {
+  const [changes, setChanges] = useState(false)
+  const [stopping, setStopping] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const active = line.state === 'running'
+  const path = codingTurnPath(workspace, line.coding_turn!)
+  const stop = async () => {
+    setStopping(true)
+    setError(null)
+    try {
+      await bridge.api('POST', `${path}/cancel`)
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    } finally {
+      setStopping(false)
+    }
+  }
+  return (
+    <li id={lineId(line.id)} className="router-line router">
+      {line.text && <p className="router-text">{reply}</p>}
+      <div className="router-tools-row">
+        {active && <span className="dim">{t('The Captain is coding…')}</span>}
+        {active && <button className="btn" disabled={stopping} onClick={() => void stop()}>{t('Stop')}</button>}
+        <button className="btn" aria-expanded={changes} onClick={() => setChanges(!changes)}>{t('Changes')}</button>
+        {line.mate_id && <button className="btn" onClick={() => onOpen ? onOpen(line.mate_id!) : void bridge.openBox(line.mate_id!)}>{t('Open coding session')}</button>}
+      </div>
+      {active && approvals.filter((approval) => approval.mate_id === line.mate_id).map((approval) => (
+        <ApprovalCard key={approval.id} bridge={bridge} approval={approval} name={t('Captain')} keys={false} onDeny={() => {}} brief />
+      ))}
+      {changes && <ChangesTab bridge={bridge} readPath={`${path}/changes`} live={active} />}
+      {error && <p className="router-error">{error}</p>}
+    </li>
+  )
+}
+
 /** The clock "Working · 4m" reads: read again when the lines change, ticking while a run works. */
 function useNow(on: boolean, changed: string, every = 30_000) {
   const [now, setNow] = useState(Date.now())
@@ -790,6 +834,9 @@ export function RouterPanel({
   onChatWith?(): void
 }) {
   const { lines, error, busy, pending, worked, say } = useRouterChat(bridge, workspace)
+  const [codingWorkspace, setCodingWorkspace] = useState<number | null>(null)
+  const coding = codingWorkspace === workspace
+  const codingActive = !!lines?.some((line) => line.coding_turn && line.state === 'running')
   const workspaceArtifacts = useCaptainArtifacts(bridge, workspace)
   const replyArtifacts = useMemo(() => captainReplyArtifacts(workspaceArtifacts?.values() ?? []), [workspaceArtifacts])
   const crewBounds = useCrewBounds(bridge, workspace)
@@ -1031,6 +1078,16 @@ export function RouterPanel({
         ) : (
           <span className="router-watch dim">{runs > 0 ? tn(runs, 'Watching {n} run', 'Watching {n} runs') : ''}</span>
         )}
+        <button
+          className="btn router-code"
+          aria-pressed={coding}
+          disabled={codingActive && !coding}
+          title={t('Ask the Captain to code in this workspace')}
+          onClick={() => {
+            setCodingWorkspace(coding ? null : workspace)
+            field()?.focus()
+          }}
+        >{t('Code directly')}</button>
         <kbd className="router-key">{keyLabel('Mod+0')}</kbd>
         {/* R1 and R2 draw a bare header: its buttons show on hover, on focus, or while a menu is open. */}
         <span className="router-tools">
@@ -1047,7 +1104,7 @@ export function RouterPanel({
         <div className="router-scroll" ref={list}>
         {!routerOnly && <Roster bridge={bridge} workspace={workspace} mates={mates} lines={lines ?? []} onOpen={(id) => onPeek?.(id)} />}
         <ol className="router-lines" aria-live="polite" ref={inner}>
-          {lines.length === 0 && <li className="dim router-empty">{t('Ask the Captain for work, or where something is. It queues work for the crew and never touches the code itself.')}</li>}
+          {lines.length === 0 && <li className="dim router-empty">{t('Ask the Captain for work or an update. Select Code directly to give it a coding turn.')}</li>}
           {withMerges(rows, merges).map((r) =>
             r.kind === 'merge' ? (
               <li key={r.id} className="router-merge">
@@ -1077,6 +1134,16 @@ export function RouterPanel({
               <SteerCard key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} mate={r.line.mate_id ? byId.get(r.line.mate_id) : undefined} card={r.line.id === newestSteer.get(r.line.mate_id ?? '') && now - r.line.created_at < STEER_CARD_MS} time={hm(r.line.created_at)} />
             ) : r.kind === 'fanout' ? (
               <Fanout key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} mates={byId} />
+            ) : r.line.coding_turn ? (
+              <CodingTurn
+                key={`${workspace}:${r.line.id}`}
+                bridge={bridge}
+                workspace={workspace}
+                line={r.line}
+                approvals={state?.approvals ?? []}
+                onOpen={onPeek}
+                reply={<CaptainReply bridge={bridge} text={r.line.text} mates={matesByNumber} artifacts={replyArtifacts} onOpen={onPeek} />}
+              />
             ) : (
               <Words worked={worked.get(r.line.id)} key={r.line.id} line={r.line} bridge={bridge} mates={matesByNumber} replyArtifacts={replyArtifacts} onOpen={onPeek} />
             ),
@@ -1101,7 +1168,19 @@ export function RouterPanel({
         </div>
       )}
       {error && lines !== null && <p className="router-error">{error}</p>}
-      <InlineComposer bridge={bridge} captain={{ workspace, busy, say, mates: contextMates, history: said }} focused={keys} />
+      <InlineComposer
+        bridge={bridge}
+        captain={{
+          workspace, busy, mates: contextMates, history: said,
+          say: async (text, attachments, artifacts) => {
+            const sent = await say(text, attachments, artifacts, coding)
+            if (sent && coding) setCodingWorkspace((current) => current === workspace ? null : current)
+            return sent
+          },
+        }}
+        placeholder={coding ? t('Describe what the Captain should code') : undefined}
+        focused={keys}
+      />
       {/* The bottom-right corner, as a box's: the Captain's model. */}
       <div className="box-meta">
         <PanelCorner bridge={bridge} mate={null} returnFocus={() => field()?.focus()} crew={{ bounds: crewBounds.view?.bounds ?? null, set: crewBounds.set }} />

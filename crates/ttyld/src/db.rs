@@ -910,6 +910,19 @@ const MIGRATIONS: &[&str] = &[
         created_at  INTEGER NOT NULL
     )",
     "CREATE INDEX IF NOT EXISTS router_chat_ws ON router_chat(workspace, created_at)",
+    "CREATE TABLE IF NOT EXISTS captain_coders (
+        workspace INTEGER NOT NULL,
+        mate_id   TEXT NOT NULL PRIMARY KEY,
+        session   TEXT NOT NULL,
+        repos     TEXT NOT NULL
+    )",
+    "CREATE TABLE IF NOT EXISTS captain_turns (
+        turn      TEXT PRIMARY KEY,
+        workspace INTEGER NOT NULL,
+        mate_id   TEXT NOT NULL,
+        card      TEXT NOT NULL UNIQUE
+    )",
+    "CREATE INDEX IF NOT EXISTS captain_turns_workspace ON captain_turns(workspace)",
     "ALTER TABLE router_chat ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'",
     "ALTER TABLE router_chat ADD COLUMN run TEXT",
     "ALTER TABLE router_chat ADD COLUMN task_id TEXT",
@@ -1051,8 +1064,41 @@ fn init(conn: &Connection) -> rusqlite::Result<()> {
     migrate_routines_workspace(conn)?;
     migrate_crew_cursors_session(conn)?;
     migrate_crew_default_on(conn)?;
+    migrate_captain_coders(conn)?;
     conn.execute_batch(RECALL_STALE)?;
     crate::core::sessions::backfill(conn)
+}
+
+/// Keep the session and worktree binding of archived coders for historical
+/// turns. A workspace can now provision a new coder after archiving one.
+fn migrate_captain_coders(conn: &Connection) -> rusqlite::Result<()> {
+    let legacy: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('captain_coders')
+                       WHERE name = 'workspace' AND pk = 1)",
+        [],
+        |row| row.get(0),
+    )?;
+    if legacy {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE captain_coders RENAME TO captain_coders_legacy;
+             CREATE TABLE captain_coders (
+                workspace INTEGER NOT NULL,
+                mate_id TEXT NOT NULL PRIMARY KEY,
+                session TEXT NOT NULL,
+                repos TEXT NOT NULL
+             );
+             INSERT INTO captain_coders (workspace, mate_id, session, repos)
+                SELECT workspace, mate_id, session, repos FROM captain_coders_legacy;
+             DROP TABLE captain_coders_legacy;",
+        )?;
+        tx.commit()?;
+    }
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS captain_coders_workspace ON captain_coders(workspace)",
+        [],
+    )?;
+    Ok(())
 }
 
 /// Crew is on by default (#868). Once, every workspace whose flag was never
@@ -1205,5 +1251,41 @@ mod claims_index_tests {
         }
         // A second boot re-runs every migration over those rows.
         init(&conn).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod captain_coder_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_workspace_binding_survives_migration_and_can_be_replaced() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE captain_coders (
+                workspace INTEGER PRIMARY KEY,
+                mate_id TEXT NOT NULL UNIQUE,
+                session TEXT NOT NULL,
+                repos TEXT NOT NULL
+             );
+             INSERT INTO captain_coders VALUES (1, 'old', 'old_session', '[]');",
+        )
+        .unwrap();
+
+        init(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO captain_coders VALUES (1, 'new', 'new_session', '[]')",
+            [],
+        )
+        .unwrap();
+        init(&conn).unwrap();
+        let sessions: Vec<String> = conn
+            .prepare("SELECT session FROM captain_coders WHERE workspace = 1 ORDER BY mate_id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(sessions, ["new_session", "old_session"]);
     }
 }
