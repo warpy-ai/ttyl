@@ -194,11 +194,17 @@ async fn delegated_conversation_streams_and_survives_daemon_restart() {
 
     let f = routed_fixture_with_db(|dir| crate::db::open(&dir.join("history.sqlite")).unwrap());
     team_on(&f);
+    f.core
+        .create_profile(ttyl_api::api::CreateProfile {
+            name: "lead".into(),
+            from: None,
+        })
+        .unwrap();
     f.core.save_crew_map_raw(
         1,
         "stages:\n  triage:\n    role: lead\n    to:\n      - stage: build\n  build:\n    role: eng\n    to:\n      - stage: end\n",
     ).unwrap();
-    let lead = named(&f.core, "lead", None);
+    let lead = named(&f.core, "lead", Some("lead"));
     let worker = named(&f.core, "eng", None);
     f.core
         .wait_started(&lead.id, std::time::Duration::from_secs(2));
