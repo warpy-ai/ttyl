@@ -328,9 +328,16 @@ export function SteerWheel(p: WheelProps) {
   const commit = () => {
     if (crewMode && p.crew) return (steerSound('pin', at.x), close(() => p.crew!.onSet(crew.bounds)))
     const next = settings()
+    // The catalog can turn a model down while the wheel is open, under a
+    // candidate already parked on it. A model this login now holds is a
+    // sector the wheel never landed on: the mate keeps the model it runs,
+    // and the rest of the change still takes. The model it already runs is
+    // not a change, so a held one never blocks a mode or an effort.
+    const denied = (next.model ?? null) !== (current.model ?? null) && !!model?.held
+    if (denied) next.model = current.model
     // Opening and pressing ↵ changes nothing.
     const same = next.mode === current.mode && (next.effort ?? null) === (current.effort ?? null) && (next.model ?? null) === (current.model ?? null)
-    steerSound(same ? 'remove' : 'take', at.x)
+    steerSound(denied ? 'disabled' : same ? 'remove' : 'take', at.x)
     close(same ? undefined : () => p.onCommit(next))
   }
 
