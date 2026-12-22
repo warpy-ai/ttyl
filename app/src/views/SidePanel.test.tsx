@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, jest, test } from 'bun:test'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { Shell } from '../lib/bridge.ts'
@@ -14,7 +14,7 @@ const eventFor = (k: string) => new KeyboardEvent('keydown', { ...pressOf(k), bu
 describe('the side panel', () => {
   let root: Root
   let shell: Shell
-  const settle = (ms = 40) => act(async () => void (await new Promise((r) => setTimeout(r, ms))))
+  const settle = (ms = 40) => act(async () => void jest.advanceTimersByTime(ms))
   const press = async (k: string) => (await act(async () => void document.body.dispatchEvent(eventFor(k))), await settle())
   const click = async (el: Element) => (await act(async () => void (el as HTMLElement).click()), await settle())
   /** Opens the boxes of the project's first mates, then focuses the one with subagents, or one without. */
@@ -40,6 +40,7 @@ describe('the side panel', () => {
     }
     const { createDemoBridge } = await import('../lib/demo.ts')
     const { Window } = await import('./Window.tsx')
+    jest.useFakeTimers()
     shell = createDemoBridge()
     const sim = shell.simulatorState
     shell.simulatorState = () => (booted ? sim() : Promise.resolve(null))
@@ -52,6 +53,7 @@ describe('the side panel', () => {
 
   afterAll(async () => {
     await act(async () => root.unmount())
+    jest.useRealTimers()
     GlobalRegistrator.unregister()
   })
 

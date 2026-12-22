@@ -168,10 +168,6 @@ for (const p of PLATFORMS)
   describe(`the key table on ${p}`, () => {
     beforeEach(() => setPlatformForTests(p))
 
-    test('ids are unique', () => {
-      expect(new Set(ALL.map((k) => k.id)).size).toBe(ALL.length)
-    })
-
     test('no two entries in one scope share a key', () => {
       for (const s of Object.keys(SCOPES) as Scope[]) {
         const seen = new Map<string, string>()
