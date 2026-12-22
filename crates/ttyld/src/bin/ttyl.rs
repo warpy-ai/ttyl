@@ -2393,6 +2393,9 @@ async fn main() -> anyhow::Result<()> {
                             .map(|l| format!("signed in as {l}"))
                             .unwrap_or_else(|| "signed out".into())
                     ),
+                    StreamEvent::AgentCatalog { revision } => {
+                        println!("agent catalog revision {revision}");
+                    }
                     StreamEvent::Usage { usage } => println!("usage: {}", usage_line(&usage)),
                     StreamEvent::Turn {
                         mate_id, entries, ..
