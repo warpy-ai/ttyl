@@ -49,12 +49,15 @@ describe('the side panel', () => {
     root = createRoot(el)
     await act(async () => root.render(createElement(Window, { shell, sheet: null })))
     await settle(300)
-  })
+  }, 30_000)
 
   afterAll(async () => {
-    await act(async () => root.unmount())
-    jest.useRealTimers()
-    GlobalRegistrator.unregister()
+    try {
+      await act(async () => root?.unmount())
+    } finally {
+      jest.useRealTimers()
+      GlobalRegistrator.unregister()
+    }
   })
 
   test('Mod+] opens it on one view, the Simulator the mate drives, and Mod+[ closes it', async () => {

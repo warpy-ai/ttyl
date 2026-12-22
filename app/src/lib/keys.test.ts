@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, spyOn, test } from 'bun:test'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { Bridge, Shell } from './bridge.ts'
@@ -309,13 +309,17 @@ for (const platform of ['mac', 'linux'] as const)
     let n = 0
     const natives = { alert: globalThis.alert, confirm: globalThis.confirm, prompt: globalThis.prompt }
 
-    const settle = (ms = 30) => act(async () => void (await new Promise((r) => setTimeout(r, ms))))
+    let virtualTime = false
+    const settle = (ms = 30) => act(async () => {
+      if (virtualTime) jest.advanceTimersByTime(ms)
+      else await new Promise((r) => setTimeout(r, ms))
+    })
     const $ = <E extends Element = HTMLElement>(sel: string) => document.querySelector<E>(sel)
     const field = () => $<HTMLTextAreaElement>('.bar-wrap textarea')!
 
     /** Waits up to 3 seconds for `ok`, as a person would: a send flashes over the field for a moment. Whether it came. */
     async function waited(ok: () => unknown, ms = 3000): Promise<boolean> {
-      for (const end = Date.now() + ms; !ok(); await settle()) if (Date.now() > end) return false
+      for (const end = jest.now() + ms; !ok(); await settle()) if (jest.now() > end) return false
       return true
     }
 
@@ -729,7 +733,7 @@ for (const platform of ['mac', 'linux'] as const)
     for (const scope of order) {
       const defs = ALL.filter((k) => k.scope === scope && !SHELL_ONLY.has(k.id) && !CREW_ONLY.has(k.scope))
       if (!defs.length) continue
-      test(scope, async () => {
+      const checkScope = async () => {
         await calm()
         const missed: string[] = []
         for (const k of defs)
@@ -739,6 +743,22 @@ for (const platform of ['mac', 'linux'] as const)
             if (!hits.has(k.id)) missed.push(`${k.id} ${key} (matched ${[...hits].join(', ') || 'nothing'})`)
           }
         expect(missed).toEqual([])
+      }
+      test(scope, async () => {
+        if (scope !== 'bar') {
+          await checkScope()
+          return
+        }
+        // Each successful send holds the input behind its acknowledgement.
+        // Advance the same UI timers while exercising the rest of the bar keys.
+        jest.useFakeTimers()
+        virtualTime = true
+        try {
+          await checkScope()
+        } finally {
+          virtualTime = false
+          jest.useRealTimers()
+        }
       }, 60_000)
     }
   })
