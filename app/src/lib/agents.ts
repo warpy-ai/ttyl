@@ -20,7 +20,35 @@ export interface AgentView {
   keeps_history?: boolean
   /** Whether ttyl may use this agent for internal router and classifier quick calls. */
   router?: boolean
+  /** What the daemon's current connection to this agent could read; older builds leave it out. */
+  catalog?: AgentCatalogView
 }
+
+/** How fresh an agent's model list is, as the daemon read it. */
+export type CatalogStatus = 'unknown' | 'fresh' | 'stale' | 'disconnected'
+/** Where the list came from; everything but `built_in` is an advisory listing from the agent itself. */
+export type CatalogSource = 'built_in' | 'claude_initialize' | 'codex_model_list' | 'cli' | 'acp_session' | 'acp_options'
+
+/**
+ * `AgentView.catalog`: what the daemon's live connection says about this
+ * agent's models (crates/ttyl-api/src/api.rs). `revision` is shared by every
+ * row and scoped to the daemon's epoch; the `agent_catalog` stream event
+ * carries it so both pickers reload the one shared list once.
+ */
+export interface AgentCatalogView {
+  revision: number
+  status: CatalogStatus
+  source: CatalogSource
+  /** Whether the adapter named an identity for its current login. No account or credential ever reaches here. */
+  account_known: boolean
+  /** When this connection last read a whole list, in ms. */
+  last_success_at?: number | null
+  /** Fully qualified mate model ids this connection turned down. */
+  unavailable_models: string[]
+}
+
+/** What a build that predates the catalog says, and what a row without one means: nothing known yet. */
+export const NO_CATALOG: AgentCatalogView = { revision: 0, status: 'unknown', source: 'built_in', account_known: false, unavailable_models: [] }
 
 export interface ModelView {
   /** A mate's whole model; `null` is Claude on the profile's model. */
@@ -34,18 +62,90 @@ export interface ModelView {
 
 let agents: AgentView[] = []
 const listeners = new Set<() => void>()
+/**
+ * Which login the list in hand belongs to. A new daemon epoch, a dropped
+ * connection or a provider sign-in or sign-out starts another one, and an
+ * answer from an older one is thrown away rather than shown to this one.
+ */
+let generation = 0
+/** The catalog revision this list was read at; revisions belong to one epoch, so a new epoch starts over. */
+let revision = -1
+/** Reads in order, so two that overlap can't land older-last. */
+let reads = 0
+let applied = 0
 
 /** Keeps ttyld's list; every picker and label reads it. */
 export function setAgents(list: AgentView[]) {
-  agents = list.map((a) => ({ ...a, effort: !!a.effort, models: a.models ?? [] }))
+  agents = list.map((a) => ({ ...a, effort: !!a.effort, models: a.models ?? [], catalog: a.catalog ? { ...NO_CATALOG, ...a.catalog, unavailable_models: a.catalog.unavailable_models ?? [] } : undefined }))
+  revision = Math.max(revision, ...agents.map((a) => a.catalog?.revision ?? 0))
   for (const l of listeners) l()
 }
 
-/** Asks ttyld again; when it can't answer, the last list stays. */
+/**
+ * Asks ttyld again; when it can't answer, the last list stays. A read from a
+ * login that has since gone, or one overtaken by a later read, is dropped
+ * rather than shown: no picker ever draws a previous login's models.
+ */
 export function loadAgents(ttyld: { api<T>(method: string, path: string): Promise<T> }): Promise<void> {
+  const mine = generation
+  const seq = ++reads
   return ttyld.api<AgentView[]>('GET', '/v1/agents').then((l) => {
-    if (Array.isArray(l)) setAgents(l)
+    if (mine !== generation || seq <= applied || !Array.isArray(l)) return
+    applied = seq
+    setAgents(l)
   }, () => {})
+}
+
+/** The daemon epoch the revisions in hand belong to. */
+let epoch = ''
+
+/**
+ * Keeps the one shared list current for every picker: the `agent_catalog`
+ * event when the daemon read the models again, a fresh read whenever ttyld
+ * comes back, and a clean slate on a new daemon epoch. No picker calls a
+ * provider itself.
+ */
+export function catalogSync(ttyld: {
+  api<T>(method: string, path: string): Promise<T>
+  onEvent(cb: (ev: { type: string; revision?: number; epoch?: string }) => void): () => void
+  onConnection(cb: (connected: boolean) => void): () => void
+}): () => void {
+  const off = ttyld.onEvent((ev) => {
+    if (ev.type === 'hello') {
+      if (ev.epoch !== epoch) {
+        epoch = ev.epoch ?? ''
+        newGeneration()
+      }
+      void loadAgents(ttyld)
+    } else if (ev.type === 'agent_catalog' && (ev.revision ?? 0) > revision) {
+      revision = ev.revision ?? 0
+      void loadAgents(ttyld)
+    }
+  })
+  const offConnection = ttyld.onConnection((up) => {
+    // A dropped connection may have cost a login: nothing still out can speak for what comes back.
+    if (!up) newGeneration()
+    else void loadAgents(ttyld)
+  })
+  return () => {
+    off()
+    offConnection()
+  }
+}
+
+/** Forgets which revision the list is at and drops every read still out. */
+function newGeneration() {
+  generation++
+  revision = -1
+}
+
+/** Test seam: the shared store as a fresh window has it. */
+export function resetAgentsForTests() {
+  agents = []
+  generation++
+  revision = -1
+  applied = reads
+  epoch = ''
 }
 
 const subscribe = (l: () => void) => {
@@ -63,6 +163,55 @@ export const offeredAgents = (list: AgentView[] = agents, current?: string): Age
 
 /** The agents ttyl may use for internal router and classifier quick calls. */
 export const routerAgents = (list: AgentView[] = agents): AgentView[] => list.filter((a) => a.router !== false)
+
+/** What the daemon's connection to this agent could read, or nothing known at all. */
+export const catalogOf = (agent: string, list: AgentView[] = agents): AgentCatalogView => list.find((a) => a.id === agent)?.catalog ?? NO_CATALOG
+
+/**
+ * Why this connection won't take this model, in the words ttyld holds the
+ * dispatch with (`Agents::model_access`). A model the agent simply stopped
+ * listing is not one of these: that leaves a saved choice unverified, not
+ * held. `undefined` means nothing stands in its way.
+ */
+export function modelHoldIn(list: AgentView[], model: string | null | undefined): string | undefined {
+  const { id } = agentOf(model)
+  const agent = list.find((a) => a.id === id)
+  if (!agent?.catalog) return undefined
+  if (agent.catalog.status === 'disconnected') return t('Reconnect {agent} or choose another provider to send this request.', { agent: agent.label })
+  if (model && agent.catalog.unavailable_models.includes(model))
+    return t('The current {agent} connection denied {model}. Choose another model or the provider default to send this request.', { agent: agent.label, model: modelLabel(model) })
+  return undefined
+}
+
+/** `modelHoldIn` over the shared list. */
+export const modelHold = (model: string | null | undefined): string | undefined => modelHoldIn(agents, model)
+
+/**
+ * A saved or hand-typed model this connection no longer lists, with no
+ * denial of its own: it still dispatches, ttyl just can't vouch for it.
+ */
+export function modelUnverifiedIn(list: AgentView[], model: string | null | undefined): boolean {
+  if (!model) return false
+  const { id } = agentOf(model)
+  const agent = list.find((a) => a.id === id)
+  if (!agent?.catalog || agent.catalog.source === 'built_in' || agent.catalog.status === 'unknown') return false
+  return !agent.models.some((m) => m.id === model) && !modelHoldIn(list, model)
+}
+
+/**
+ * What to say under a picker about how current its list is: nothing while a
+ * connection is reading fine, the last good read when ttyl couldn't reach the
+ * provider this time, and the reconnect when the login is gone.
+ */
+export function catalogNote(agent: AgentView | undefined): string | undefined {
+  const c = agent?.catalog
+  if (!c || !agent) return undefined
+  if (c.status === 'disconnected') return t('{agent} is signed out here. Its models are the ones ttyl ships with until you sign in again.', { agent: agent.label })
+  if (c.status !== 'stale') return undefined
+  return c.last_success_at
+    ? t("Couldn't read {agent}'s models just now. This is the list from {time}.", { agent: agent.label, time: new Date(c.last_success_at).toLocaleTimeString() })
+    : t("Couldn't read {agent}'s models just now. This is the last list ttyl read.", { agent: agent.label })
+}
 
 /** Why an installed agent can appear in mate pickers but not for the Captain. */
 export function routerAgentNotice(list: AgentView[]): string | undefined {

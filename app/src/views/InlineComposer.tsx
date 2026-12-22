@@ -10,7 +10,7 @@ import { label } from '../lib/store.ts'
 import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { step, type Recall } from '../lib/history.ts'
 import { TYPE_EVENT, type TypeDetail } from '../lib/typing.ts'
-import { agentOf, agentView, loadAgents, routerAgentNotice, routerAgents, useAgents } from '../lib/agents.ts'
+import { agentOf, agentView, loadAgents, modelHoldIn, routerAgentNotice, routerAgents, useAgents } from '../lib/agents.ts'
 import { ModelPick } from '../components/ModelPick.tsx'
 import { focusLine, knobFill, STEER_EVENT, SteerKnob, SteerWheel, useKnobState } from '../components/SteerWheel.tsx'
 import { OPEN_BOUNDS, patchOf, type Bounds, type Settings } from '../lib/steer.ts'
@@ -443,12 +443,30 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
             <span className="key-chip">{hint('send')}</span> {t('send')} <span className="key-chip">{hint('newline')}</span> {t('new line')} <span className="key-chip">{keyLabel('Mod+K')}</span> {t('re-aim')}
           </p>
         )}
+        {mate?.model_access_held && <ModelHold mate={mate} />}
         {(error ?? micError) && <span className="inline-error" role="alert">{error ?? micError}</span>}
         {slash.note && <span className="dim inline-note">{slash.note}</span>}
         {foot?.({ send: () => void send(), attach: () => void attach.pick(), empty: !text.trim() && !attached.length && !artifacts.length && !notes.length })}
       </div>
       {attach.input}
     </div>
+  )
+}
+
+/**
+ * `MateView.model_access_held`: the mate's queued messages are waiting on a
+ * model its agent turned down, or on a provider that is signed out. The turn
+ * in flight finishes; nothing needs resending, and ttyl never swaps the model
+ * itself. Picking an eligible model in the corner's picker, or signing back
+ * in, sends them.
+ */
+function ModelHold({ mate }: { mate: MateView }) {
+  const agents = useAgents()
+  const why = modelHoldIn(agents, mate.model ?? null)
+  return (
+    <span className="inline-held" role="alert">
+      {t('Queued messages are waiting.')} {why ?? t("This model isn't available on the current login.")} {t('They send themselves once you pick one here or the provider is back.')}
+    </span>
   )
 }
 
