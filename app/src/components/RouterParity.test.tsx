@@ -448,9 +448,62 @@ test('the mic with voice off: dimmed, says where to turn it on, and records noth
   const b = mic(el)
   expect(b.className).toBe('panel-mic off')
   expect(b.getAttribute('aria-disabled')).toBe('true')
-  expect(b.title).toBe('Voice is off. Turn it on in Mates › Voice')
+  expect(b.title).toBe('Voice is off. Turn it on in Settings › Voice & alerts')
   await press(b)
   expect([v.ptt, el.querySelector('.listening')]).toEqual([[], null])
+  await done()
+})
+
+/** Two mate boxes mounted at once, as the window has them. */
+async function twoBoxes(bridge: unknown) {
+  const { InlineComposer, PanelCorner } = await import('../views/InlineComposer.tsx')
+  const mate = (n: number, id: string, name: string) => ({ id, number: n, name, status: 'waiting', slot: n, unread: 0 })
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  const box = (m: ReturnType<typeof mate>) =>
+    createElement(
+      'div',
+      { className: 'box', key: m.id },
+      createElement(InlineComposer, { bridge, mate: m, working: false } as never),
+      createElement(PanelCorner, { bridge, mate: m, returnFocus: () => {} } as never),
+    )
+  await act(async () => root.render(createElement('div', null, box(mate(1, 'c_eng', 'eng')), box(mate(2, 'c_pm', 'pm')))))
+  await tick()
+  const boxes = [...host.querySelectorAll('.box')] as HTMLElement[]
+  return { boxes, done: async () => (await act(async () => root.unmount()), host.remove()) }
+}
+
+// #1047: every panel's mic has to work, not just the first one mounted. The
+// mode is one store for the window (one microphone), so a per-panel regression
+// is easy to reintroduce: the transcript must land in the panel that started it.
+test('the mic works in more than one panel, and each transcript lands in the panel that started it', async () => {
+  ;(await import('../lib/panelVoice.ts')).forgetPanelVoice()
+  const v = voiced('push_to_talk', { onQuote: () => () => {}, setWorkspace: () => {} })
+  const { boxes, done } = await twoBoxes(v.bridge)
+  const line = (b: HTMLElement) => b.querySelector('textarea')!
+  expect(boxes.map((b) => mic(b).className)).toEqual(['panel-mic', 'panel-mic'])
+
+  // The second panel's mic: it listens there, not in the first.
+  await press(mic(boxes[1]!))
+  expect(v.ptt).toEqual([true])
+  expect([!!boxes[1]!.querySelector('.listening'), !!boxes[0]!.querySelector('.listening')]).toEqual([true, false])
+  await press(mic(boxes[1]!))
+  await v.emit({ kind: 'final', text: 'research whisper.cpp', mode: 'push_to_talk' })
+  expect([line(boxes[1]!).value, line(boxes[0]!).value]).toEqual(['research whisper.cpp', ''])
+  await act(async () => void (await new Promise((r) => setTimeout(r, 700))))
+
+  // Then the first panel's, which is the one the bug left dead.
+  await press(mic(boxes[0]!))
+  await press(mic(boxes[0]!))
+  await v.emit({ kind: 'final', text: 'run the linter too', mode: 'push_to_talk' })
+  expect([line(boxes[0]!).value, line(boxes[1]!).value]).toEqual(['run the linter too', ''])
+  await act(async () => void (await new Promise((r) => setTimeout(r, 700))))
+
+  // Each went to its own mate.
+  expect(v.calls.filter((c) => c[0] === 'POST')).toEqual([
+    ['POST', '/v1/messages', { targets: { ids: ['c_pm'] }, text: 'research whisper.cpp', via: 'box' }],
+    ['POST', '/v1/messages', { targets: { ids: ['c_eng'] }, text: 'run the linter too', via: 'box' }],
+  ])
   await done()
 })
 

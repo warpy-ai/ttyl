@@ -1843,7 +1843,12 @@ const ptBR: Record<string, string> = {
   'Turn open mic on': 'Ligar o microfone aberto',
   'Turn open mic off': 'Desligar o microfone aberto',
   'Ask {name} a follow-up': 'Pergunte mais a {name}',
-  'Voice is off. Turn it on in Mates › Voice': 'A voz está desligada. Ligue em Parças › Voz',
+  'Dictation': 'Ditado',
+  'Push to talk': 'Segurar para falar',
+  'Open mic': 'Microfone aberto',
+  'What the mic in a panel\u2019s corner and the hold-to-talk shortcut do. Off records nothing, anywhere. Speech stays on this Mac.':
+    'O que o microfone no canto do painel e o atalho de segurar para falar fazem. Desligado não grava nada, em lugar nenhum. A fala fica neste Mac.',
+  'Voice is off. Turn it on in Settings › Voice & alerts': 'A voz está desligada. Ligue em Ajustes › Voz e avisos',
   'Hold to talk, or click to start and stop': 'Segure para falar, ou clique para começar e parar',
   "Add to {name}'s turn": 'Acrescente ao turno de {name}',
   'Attach files': 'Anexar arquivos',

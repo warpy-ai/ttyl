@@ -108,7 +108,7 @@ const TABS: { tab: ManageTab; label: string; icon: ReactNode; words: string[] }[
         <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
       </>,
     ),
-    words: [t('Notifications'), t('Sound'), t('Speak replies')],
+    words: [t('Notifications'), t('Sound'), t('Speak replies'), t('Dictation')],
   },
   {
     tab: 'router',
