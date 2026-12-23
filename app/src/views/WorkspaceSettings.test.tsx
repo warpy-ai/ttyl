@@ -100,3 +100,62 @@ test('the crew’s bounds show read-only, with the way to the Captain chat where
   await settle()
   expect(opened).toEqual(['workspace 2', 'captain', 'closed settings'])
 })
+
+// #1051: ttyld can answer a minute after the window opens, so settings often
+// load against a daemon that isn't there yet. The page has to say so and come
+// back by itself once it answers.
+
+/** A bridge whose calls fail while `down`, with the connection callbacks it handed out. */
+function flaky(down: () => boolean) {
+  const conns: Array<(up: boolean) => void> = []
+  const bridge = {
+    api: (method: string, path: string) => {
+      if (down()) return Promise.reject(new Error('ttyld is not answering'))
+      if (method !== 'GET') return Promise.reject(new Error('read only'))
+      if (path === '/v1/workspaces') return Promise.resolve([ws])
+      if (path === '/v1/mates' || path === '/v1/routines') return Promise.resolve([])
+      if (path === '/v1/cleanup') return Promise.resolve({ removed: [], deleted_branches: [], kept: [] })
+      return Promise.reject(new Error('not here'))
+    },
+    onEvent: () => () => {},
+    onConnection: (cb: (up: boolean) => void) => (conns.push(cb), () => conns.splice(conns.indexOf(cb), 1)),
+  } as unknown as Bridge
+  return { bridge, up: () => conns.forEach((cb) => cb(true)) }
+}
+
+test('a load against a daemon that is not answering says so, with Retry, instead of a blank page', async () => {
+  const { bridge } = flaky(() => true)
+  const host = document.body.appendChild(document.createElement('div'))
+  await act(async () => createRoot(host).render(<WorkspaceSettings bridge={bridge} workspace={2} setWorkspace={() => {}} />))
+  await settle()
+  expect(host.querySelector('.set-error')!.textContent).toBe("Can't reach ttyld.")
+  expect(host.textContent).toContain('ttyld is not answering')
+  expect([...host.querySelectorAll('button')].some((b) => b.textContent === 'Retry')).toBe(true)
+})
+
+test('the page loads again once ttyld answers, so a failed first load does not stick', async () => {
+  let down = true
+  const { bridge, up } = flaky(() => down)
+  const host = document.body.appendChild(document.createElement('div'))
+  await act(async () => createRoot(host).render(<WorkspaceSettings bridge={bridge} workspace={2} setWorkspace={() => {}} />))
+  await settle()
+  expect(host.querySelector('input[aria-label="Name"]')).toBeNull()
+  down = false
+  await act(async () => up())
+  await settle()
+  expect(host.querySelector('.set-error')).toBeNull()
+  expect(host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!.value).toBe('shop')
+  expect(host.querySelector('.set-ws-list')!.textContent).toContain('shop')
+})
+
+test('a workspace the list has not got starts an empty form, not the last one’s name', async () => {
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  await act(async () => root.render(<WorkspaceSettings bridge={bridge} workspace={2} setWorkspace={() => {}} />))
+  await settle()
+  expect(host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!.value).toBe('shop')
+  await act(async () => root.render(<WorkspaceSettings bridge={bridge} workspace={3} setWorkspace={() => {}} />))
+  await settle()
+  expect(host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!.value).toBe('')
+  expect(host.querySelector('.set-error')).toBeNull()
+})

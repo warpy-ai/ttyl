@@ -10,7 +10,7 @@
 // and the cleanup; and Routines. The Crew tab's
 // "Crew map" link opens the second.
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { FolderOpen } from 'lucide-react'
 import type { Bridge, WorkspaceSection } from '../lib/bridge.ts'
 import { cleanupLine, keptIn, shortPath } from '../lib/cleanup.ts'
@@ -48,6 +48,9 @@ interface Draft {
 
 const dirsOf = (w: WorkspaceView) => w.dirs ?? [...(w.dir ? [w.dir] : []), ...w.repos]
 const errorText = (e: unknown) => String((e as Error).message ?? e)
+
+/** A workspace not created yet: the form starts empty, and saving it creates the number. */
+const unsaved = (n: number): WorkspaceView => ({ n, name: null, dir: null, repos: [], context: '', env_keys: [], mates: [] })
 
 const toDraft = (w: WorkspaceView): Draft => ({
   name: w.name ?? '',
@@ -123,6 +126,10 @@ export function WorkspaceSettings({
   section?: { name: WorkspaceSection; at: number } | null
 }) {
   const [list, setList] = useState<WorkspaceView[]>([])
+  /** The list came in at least once, so a number missing from it is a workspace not created yet. */
+  const [loaded, setLoaded] = useState(false)
+  /** Why the list or the one workspace wouldn't load; the save errors stay in `error`. */
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [mates, setMates] = useState<MateView[]>([])
   const [draft, setDraft] = useState<Draft | null>(null)
   const [rows, setRows] = useState<EnvRow[]>([])
@@ -139,22 +146,38 @@ export function WorkspaceSettings({
   const info = useFolderInfo(bridge, draft?.dir ?? '')
 
   const current = list.find((w) => w.n === workspace)
+  const load = useCallback(() => {
+    bridge.api<WorkspaceView[]>('GET', '/v1/workspaces').then(
+      (xs) => {
+        setList(xs)
+        setLoaded(true)
+        setLoadError(null)
+      },
+      (e) => setLoadError(errorText(e)),
+    )
+    bridge.api<MateView[]>('GET', '/v1/mates').then(setMates, () => {})
+  }, [bridge])
   useEffect(() => {
-    const load = () => {
-      bridge.api<WorkspaceView[]>('GET', '/v1/workspaces').then(setList, (e) => setError(errorText(e)))
-      bridge.api<MateView[]>('GET', '/v1/mates').then(setMates, () => {})
-    }
     load()
-    return bridge.onEvent((ev) => {
+    const offEvent = bridge.onEvent((ev) => {
       if (ev.type === 'workspace') setList((xs) => [...xs.filter((w) => w.n !== ev.workspace.n), ev.workspace].sort((a, b) => a.n - b.n))
       if (ev.type === 'workspace_removed') setList((xs) => xs.filter((w) => w.n !== ev.n))
       if (ev.type === 'mate' || ev.type === 'mate_closed') load()
     })
-  }, [bridge])
+    // ttyld can answer a minute after the window opens (launch.log), so the
+    // first load here often fails. Without this the page keeps whatever that
+    // failure left it with, empty, however long ttyld has been up.
+    const offConnection = bridge.onConnection((up) => void (up && load()))
+    return () => {
+      offEvent()
+      offConnection()
+    }
+  }, [bridge, load])
   // A fresh draft whenever another workspace is picked, or once the list has it.
   useEffect(() => {
     setNote(null)
     setError(null)
+    setLoadError(null)
     setRows([])
     setComposing(null)
   }, [workspace])
@@ -162,9 +185,19 @@ export function WorkspaceSettings({
     if (section) setTab(section.name)
   }, [section?.at])
   useEffect(() => {
-    if (current) setDraft(toDraft(current))
-    else bridge.api<WorkspaceView>('GET', `/v1/workspaces/${workspace}`).then((w) => setDraft(toDraft(w)), () => {})
-  }, [workspace, current?.n])
+    if (current) return setDraft(toDraft(current))
+    // The list is in and hasn't this number: a workspace not created yet, so
+    // the form starts empty instead of keeping the last one's name and dirs.
+    if (loaded) return setDraft(toDraft(unsaved(workspace)))
+    let live = true
+    bridge.api<WorkspaceView>('GET', `/v1/workspaces/${workspace}`).then(
+      (w) => live && setDraft(toDraft(w)),
+      (e) => live && setLoadError(errorText(e)),
+    )
+    return () => {
+      live = false
+    }
+  }, [workspace, current?.n, loaded])
   useEffect(() => {
     if (schedule) setComposing({ mate: schedule.mate })
   }, [schedule?.at])
@@ -177,10 +210,43 @@ export function WorkspaceSettings({
       {t('New workspace')}
     </button>
   )
+  const listCard = (
+    <Card className="set-ws-list">
+      {tabs.map((n) => {
+        const w = list.find((x) => x.n === n)
+        return (
+          <button key={n} type="button" className={`set-ws-item${n === workspace ? ' on' : ''}`} aria-current={n === workspace ? 'page' : undefined} onClick={() => setWorkspace(n)}>
+            <span className="set-ws-name">{w ? (w.name ?? t('Workspace {n}', { n })) : t('New workspace')}</span>
+            {w && <span className="dim">{w.mates.length ? tn(w.mates.length, '{n} mate', '{n} mates') : t('No mates')}</span>}
+          </button>
+        )
+      })}
+    </Card>
+  )
+  // No form yet: ttyld hasn't answered, or it said no. The workspaces it did
+  // send stay listed, and the reason is on the page instead of a blank one.
   if (!draft)
     return (
       <Page title={t('Workspaces')} actions={head}>
-        {error && <p className="set-error">{error}</p>}
+        <div className="set-ws">
+          {list.length > 0 && listCard}
+          <div className="set-ws-main set-card">
+            {loadError ? (
+              <>
+                <p className="set-error">{t("Can't reach ttyld.")}</p>
+                <p className="dim">{loadError}</p>
+                <div className="set-actions">
+                  <button type="button" className="btn" onClick={load}>
+                    {t('Retry')}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p className="dim">{t('Loading…')}</p>
+            )}
+            {error && <p className="set-error">{error}</p>}
+          </div>
+        </div>
       </Page>
     )
   const keys = [...new Set([...(current?.env_keys ?? []), ...Object.keys(draft.env)])].filter((k) => draft.env[k] !== null).sort()
@@ -193,7 +259,7 @@ export function WorkspaceSettings({
     // A workspace not created yet saves even with nothing filled in: that
     // creates it, so it shows beside the bar.
     const fresh = !current
-    const base: WorkspaceView = current ?? { n: workspace, name: null, dir: null, repos: [], context: '', env_keys: [], mates: [] }
+    const base: WorkspaceView = current ?? unsaved(workspace)
     const body: PutWorkspace = {}
     if (draft.name !== (base.name ?? '')) body.name = draft.name
     if (draft.worktrees !== !!base.worktrees) body.worktrees = draft.worktrees
@@ -306,17 +372,7 @@ export function WorkspaceSettings({
       actions={head}
     >
       <div className="set-ws">
-        <Card className="set-ws-list">
-          {tabs.map((n) => {
-            const w = list.find((x) => x.n === n)
-            return (
-              <button key={n} type="button" className={`set-ws-item${n === workspace ? ' on' : ''}`} aria-current={n === workspace ? 'page' : undefined} onClick={() => setWorkspace(n)}>
-                <span className="set-ws-name">{w ? (w.name ?? t('Workspace {n}', { n })) : t('New workspace')}</span>
-                {w && <span className="dim">{w.mates.length ? tn(w.mates.length, '{n} mate', '{n} mates') : t('No mates')}</span>}
-              </button>
-            )
-          })}
-        </Card>
+        {listCard}
         <div className={`set-ws-main${current && !composing && shown !== 'general' ? ' set-card' : ''}`}>
           {current && !composing && shown !== 'general' && tabRow}
           {current && !composing && shown === 'routines' ? (
@@ -443,6 +499,7 @@ export function WorkspaceSettings({
                 </Field>
               )}
               {error && <p className="set-error">{error}</p>}
+              {loadError && <p className="set-error">{t("Can't reach ttyld.")}</p>}
               {note && <p className="dim">{note}</p>}
               <div className="set-actions">
                 {workspace > 1 && current && (
