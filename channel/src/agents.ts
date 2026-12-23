@@ -74,6 +74,9 @@ export function searchDirs(home: string, platform: string = process.platform): s
 /** A provider reported an explicit model-specific rejection. */
 export class ModelAccessDenied extends Error {}
 
+/** The agent says nobody is signed in to it. */
+export class SignedOut extends Error {}
+
 /** Generic permission, auth, quota and invalid-parameter errors are inconclusive. */
 export function modelAccessDenied(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false

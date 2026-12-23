@@ -561,6 +561,143 @@ fn a_new_generation_discards_old_answers_and_denials() {
     assert_eq!(c.success.as_ref().map(|(at, _)| *at), Some(400));
 }
 
+#[test]
+fn a_signed_out_agent_is_checked_again_within_a_minute() {
+    let after = |account| {
+        let mut c = Connection {
+            account: Some(account),
+            ..Default::default()
+        };
+        for _ in 0..12 {
+            c.complete(0, 0, Err(anyhow!("no")), 0);
+        }
+        c.next_at
+    };
+    assert_eq!(after(Account::Disconnected), SIGNED_OUT_MS);
+    assert_eq!(after(Account::Unknown), REFRESH_MS);
+}
+
+/// A failed turn's word holds nothing back, and lasts until the next turn.
+#[test]
+fn a_turn_that_failed_signed_out_asks_for_a_sign_in_until_the_next_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let c = Catalog::new(dir.path(), vec![], "/no/claude".into(), false, vec![]);
+    c.turn_signed_out("cursor", 0);
+    assert!(c.needs_sign_in("cursor") && !c.needs_sign_in("codex"));
+    assert_eq!(c.model_access(Some("cursor")), None);
+    c.turn_started("cursor");
+    assert!(!c.needs_sign_in("cursor"));
+
+    c.turn_signed_out("cursor", 0);
+    c.signed_in("cursor");
+    assert!(!c.needs_sign_in("cursor"));
+    // A turn from before the sign-in says nothing about it.
+    c.turn_signed_out("cursor", 0);
+    assert!(!c.needs_sign_in("cursor"));
+}
+
+/// An agent that names no account shows its sign-in by listing its models.
+#[test]
+fn an_agent_that_answers_is_signed_in_again() {
+    let mut c = Connection {
+        account: Some(Account::Disconnected),
+        ..Default::default()
+    };
+    c.complete(0, 0, Err(anyhow!("no")), 0);
+    assert!(c.account == Some(Account::Disconnected));
+    let asked = Asked {
+        models: vec![],
+        source: Source::Cli,
+    };
+    c.complete(0, 0, Ok(asked), 0);
+    assert!(c.account.is_none());
+}
+
+/// A Codex that sends `notice` at `when` ("start" or "listing").
+#[cfg(unix)]
+async fn codex_status(when: &str, reason: &str) -> (Status, usize) {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path();
+    let notice = format!(
+        r#"echo '{{"method":"account/updated","params":{{"authMode":"chatgpt","planType":"pro","reason":{reason}}}}}'"#
+    );
+    let at = |w: &str| if w == when { notice.as_str() } else { ":" };
+    let account = r#"{"account":{"type":"chatgpt","email":"a"},"requiresOpenaiAuth":true}"#;
+    script(
+        bin,
+        "codex",
+        &format!(
+            r#"while IFS= read -r line; do
+  case "$line" in
+    *'"account/read"'*'"id":2'*|*'"id":2'*'"account/read"'*) {}; echo '{{"id":2,"result":{account}}}' ;;
+    *'"account/read"'*) echo '{{"id":4,"result":{account}}}' ;;
+    *'"initialize"'*) echo '{{"id":1,"result":{{}}}}' ;;
+    *'"model/list"'*) {}; echo '{{"id":3,"result":{{"data":[{{"model":"one"}}],"nextCursor":null}}}}' ;;
+  esac
+done"#,
+            at("start"),
+            at("listing"),
+        ),
+    );
+    let catalog = Catalog::new(bin, vec![bin.into()], "/no/claude".into(), true, vec![]);
+    catalog.refresh();
+    settled(&catalog).await;
+    let codex = catalog
+        .list()
+        .into_iter()
+        .find(|a| a.id == "codex")
+        .unwrap();
+    (codex.catalog.status, codex.models.len())
+}
+
+/// Codex announces its own account at every start. Taking that for a
+/// switch threw away each listing, so its models never showed.
+#[tokio::test]
+#[cfg(unix)]
+async fn codex_announcing_its_account_is_not_a_switch() {
+    let ready = r#""workspaceRoutingReady""#;
+    assert_eq!(codex_status("start", ready).await, (Status::Fresh, 2));
+    assert_eq!(codex_status("listing", ready).await, (Status::Fresh, 2));
+    // Any update the first read already answers for.
+    assert_eq!(codex_status("start", "null").await, (Status::Fresh, 2));
+    // A login that changes while the models are read.
+    assert_eq!(codex_status("listing", "null").await, (Status::Unknown, 1));
+}
+
+/// OpenCode 2 dropped `--verbose`.
+#[tokio::test]
+#[cfg(unix)]
+async fn opencode_lists_its_models_with_or_without_verbose() {
+    for (accepts, label) in [
+        ("--verbose", "Big Pickle"),
+        ("--standalone", "opencode/big"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path();
+        let details = if accepts == "--verbose" {
+            r#"printf '{\n  "name": "Big Pickle"\n}\n'"#
+        } else {
+            ":"
+        };
+        script(
+            bin,
+            "opencode",
+            &format!(r#"[ "$2" = {accepts} ] || exit 1; echo opencode/big; {details}"#),
+        );
+        let catalog = Catalog::new(bin, vec![bin.into()], "/no/claude".into(), true, vec![]);
+        catalog.refresh();
+        settled(&catalog).await;
+        let list = catalog.list();
+        let opencode = list.iter().find(|a| a.id == "opencode").unwrap();
+        assert_eq!(opencode.catalog.status, Status::Fresh, "{accepts}");
+        assert_eq!(
+            opencode.models[1].id.as_deref(),
+            Some("opencode/opencode/big")
+        );
+        assert_eq!(opencode.models[1].label, label);
+    }
+}
+
 #[tokio::test]
 #[cfg(unix)]
 async fn codex_commits_a_complete_paginated_listing_and_observes_account_changes() {

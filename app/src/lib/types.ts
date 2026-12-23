@@ -48,6 +48,8 @@ export interface MateView {
    * provider comes back. Older ttyld builds leave it out.
    */
   model_access_held?: boolean
+  /** Its agent is signed out: the command that signs in, run by a terminal of kind `login` (components/SignIn.tsx). */
+  sign_in?: string
   /** `low` to `max`; null or absent uses the model's default. */
   effort?: string | null
   /** What it may do without asking. Older ttyld builds leave it out (ask). */
@@ -1032,7 +1034,7 @@ export interface ImportProgress {
 export interface TermView {
   id: string
   mate_id: string
-  kind: 'shell' | 'run' | 'nvim'
+  kind: 'shell' | 'run' | 'nvim' | 'login'
   /** The tab's label: Terminal, the command, or the file in nvim. */
   title: string
   command: string[]

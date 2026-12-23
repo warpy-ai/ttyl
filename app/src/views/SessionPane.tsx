@@ -9,6 +9,7 @@ import type { DaemonState } from '../lib/store.ts'
 import type { MateView, TermView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
 import { keyIndex, keyLabel, matches, terminalKeeps } from '../lib/keys.ts'
+import { SignIn } from '../components/SignIn.tsx'
 import { Box } from './Box.tsx'
 import { TerminalView } from './TerminalView.tsx'
 import { HeaderMenu } from './HeaderMenu.tsx'
@@ -90,7 +91,9 @@ interface Props {
 
 export function SessionPane({ bridge, state, mate, focused, focusAsks, ringed, mateKey, expanded, focusMode }: Props) {
   const listed = useTerms(bridge, mate.id)
-  const terms = listed ?? NO_TERMS
+  // An agent's sign-in shows in the chat, not as a tab (components/SignIn.tsx).
+  const terms = useMemo(() => listed?.filter((x) => x.kind !== 'login') ?? NO_TERMS, [listed])
+  const login = listed?.filter((x) => x.kind === 'login').at(-1)
   const [tab, setTab] = useState<SessionTab>('stream')
   // Tabs a mate opened that you haven't looked at yet.
   const [fresh, setFresh] = useState<Set<string>>(new Set())
@@ -300,7 +303,7 @@ export function SessionPane({ bridge, state, mate, focused, focusAsks, ringed, m
       mateKey={mateKey}
       expanded={expanded}
       focusMode={focusMode}
-      pane={{ tabs, body, stream: tab === 'stream', showStream: () => pick('stream') }}
+      pane={{ tabs, body, stream: tab === 'stream', showStream: () => pick('stream'), signIn: (mate.sign_in || (login && login.exited == null)) && <SignIn bridge={bridge} mate={mate} term={login} /> }}
     />
   )
 }

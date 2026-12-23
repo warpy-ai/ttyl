@@ -481,6 +481,8 @@ export function createWorker(o: WorkerOptions): Worker {
   /** The last total, kept beside the session: a resumed query's first total may or may not hold the earlier turns. */
   const costFile = join(o.home, 'session-cost')
   let gone = false
+  /** The turn's last message from Claude Code was its error for having no login. */
+  let signedOut = false
   /** Counts queries; a query's prompts stop once a newer one starts. */
   let generation = 0
   const inbox: Turn[] = []
@@ -1254,6 +1256,7 @@ export function createWorker(o: WorkerOptions): Worker {
         }
         watchShells(m)
         watchTokens(m)
+        if (m.type === 'assistant' && m.parent_tool_use_id === null) signedOut = m.error === 'authentication_failed'
         activity.feed(m)
         // What it ran and changed, for a later switch to another agent.
         record(o.home, sdkToolLines(m))
@@ -1298,6 +1301,8 @@ export function createWorker(o: WorkerOptions): Worker {
             continue
           }
           reportUsage(m.usage, m.total_cost_usd)
+          if (signedOut && current) await hub.request({ type: 'signed_out', msg_id: current.msgId }).catch((e) => log(`couldn't report the sign-in: ${e}`))
+          signedOut = false
           const answered = m.user_message_uuids ?? (m.user_message_uuid ? [m.user_message_uuid] : undefined)
           if (m.subtype === 'success') await onResult(m.is_error ? null : m.result, m.is_error ? m.result : null, answered)
           else await onResult(null, m.errors?.join('; ') || m.subtype.replace(/_/g, ' '), answered)

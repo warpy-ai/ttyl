@@ -75,7 +75,16 @@ const RUN = [
   '',
 ].join('\r\n')
 
-export function createDemoTerms(emit: (ev: StreamEvent) => void) {
+const LOGIN = [
+  'Opening browser to sign in…',
+  "If the browser didn't open, visit:",
+  'https://claude.ai/oauth/authorize?demo',
+  '',
+  'Paste code here if prompted > ',
+].join('\r\n')
+
+/** `signedIn` hears of a mate whose `login` terminal got its code. */
+export function createDemoTerms(emit: (ev: StreamEvent) => void, signedIn: (mate: string) => void = () => {}) {
   const terms = new Map<string, DemoTerm>()
   let next = 1
   const now = () => Date.now()
@@ -124,7 +133,9 @@ export function createDemoTerms(emit: (ev: StreamEvent) => void) {
     open(mate: string, body: { kind?: string; command?: string; title?: string } = {}): TermView {
       const kind = (body.kind ?? 'shell') as TermView['kind']
       const view =
-        kind === 'nvim'
+        kind === 'login'
+          ? add(mate, 'login', 'claude auth login', ['claude', 'auth', 'login'], LOGIN)
+          : kind === 'nvim'
           ? add(mate, 'nvim', body.title ?? (body.command?.split('/').pop() || 'nvim'), ['nvim', ...(body.command ? [body.command] : [])], nvimScreen())
           : kind === 'run'
             ? add(mate, 'run', body.title ?? body.command ?? 'run', ['zsh', '-lc', body.command ?? ''], `${dim('$')} ${body.command ?? ''}\r\n`)
@@ -151,6 +162,14 @@ export function createDemoTerms(emit: (ev: StreamEvent) => void) {
     },
     write(id: string, data: string) {
       const t = terms.get(id)
+      if (t?.view.kind === 'login' && data.includes('\r')) {
+        out(t, '\r\nLogin successful.\r\n')
+        t.view.exited = 0
+        emit({ type: 'term', term: { ...t.view } })
+        // ttyld closes it, then hears from the agent.
+        setTimeout(() => (this.close(id), signedIn(t.view.mate_id)), 600)
+        return
+      }
       if (!t || t.view.kind !== 'shell') return
       for (const ch of data) {
         if (ch === '\r') {

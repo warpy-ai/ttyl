@@ -227,7 +227,12 @@ export function createDemoBridge(): Shell {
   /** The sessions the window shows: their replies arrive read. */
   let shown = new Set<string>()
   const mates = new Map<string, MateView>()
-  const demoTerms = createDemoTerms((ev) => events.emit(ev))
+  const demoTerms = createDemoTerms((ev) => events.emit(ev), (id) => {
+    const m = mates.get(id)
+    if (!m) return
+    delete m.sign_in
+    events.emit({ type: 'mate', mate: { ...m } })
+  })
   const demoBrowser = createDemoBrowser(() => [...mates.values()].filter((m) => m.name === 'eng' || m.name === 'review'))
   const messages = new Map<string, MessageView[]>()
   /**
@@ -837,6 +842,8 @@ export function createDemoBridge(): Shell {
   mates.get('c_demo2')!.profile = 'code'
   // `?catalog=held`: a mate on a model its login turned down, with its queue waiting on a replacement.
   if (heldCatalog()) Object.assign(mates.get('c_demo1')!, { model: 'fable', model_access_held: true })
+  // `?catalog=signed-out`: that mate's agent needs its sign-in (components/SignIn.tsx).
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('catalog') === 'signed-out') mates.get('c_demo1')!.sign_in = 'claude auth login'
   const earlier = msg('c_demo1', 'user', 'is the 2.11 tray bug fixed upstream?', 3_400_000)
   const later = msg('c_demo1', 'user', 'did the vibrancy change break anything for us?', 2_600_000)
   const asked = msg('c_demo1', 'user', "what's new in Tauri 2.12?", 900_000)

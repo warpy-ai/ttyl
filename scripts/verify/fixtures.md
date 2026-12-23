@@ -15,6 +15,7 @@ The daemon behind them is `app/src/lib/demo.ts`.
 | `?seed=settings` | Every settings page filled in: signed in, Tailscale up, two paired devices. |
 | `?seed=captain-refs` | Two artifacts of one title, so the Captain's `#` picker has a duplicate. |
 | `?catalog=held` | The model catalog with something wrong on each agent. |
+| `?catalog=signed-out` | A mate whose agent is signed out: the chat's sign-in card (`.sign-in`). Any line ending in Enter in its terminal finishes the login. |
 | `?window=settings&tab=<page>` | A settings window on one page. |
 | `?sheet=setup`, `?sheet=import` | The main window opening on a sheet. |
 | `?story` | The recorded demo story (`docs/DEMO.md`). |

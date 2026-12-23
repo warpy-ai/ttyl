@@ -7,7 +7,7 @@
 import { activitySender, liveTurn, type LiveSink } from './activity.ts'
 import { backgroundSet, type BackgroundSink } from './background.ts'
 import type { Attachment, Behavior, Control, EventMeta, PermissionMode, TurnTokens } from './protocol.ts'
-import { ModelAccessDenied } from './agents.ts'
+import { ModelAccessDenied, SignedOut } from './agents.ts'
 import { TRUSTED_SENDERS } from './protocol.ts'
 import { serveTools } from './relay.ts'
 import { channelTag, describeTool, preview, type Worker } from './sdk.ts'
@@ -37,6 +37,8 @@ export interface TurnResult {
   /** What the turn's requests read and wrote, when the agent said. */
   usage?: TurnUsage
   modelAccessDenied?: boolean
+  /** It failed because the agent isn't signed in. */
+  signedOut?: boolean
 }
 
 /** A turn's tokens, and the conversation's size after it when the agent said. */
@@ -323,7 +325,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
           const abandoned = new Promise<TurnResult>((resolve) => (turn.abandon = () => resolve({ text: null, error: null })))
           result = await Promise.race([asked, abandoned])
         } catch (e) {
-          result = { text: null, error: (e as Error).message, modelAccessDenied: e instanceof ModelAccessDenied }
+          result = { text: null, error: (e as Error).message, modelAccessDenied: e instanceof ModelAccessDenied, signedOut: e instanceof SignedOut }
           // A session that failed starts afresh for the next message.
           drop(b)
         }
@@ -348,6 +350,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
             reportQueue()
           }, (error) => log(`couldn't report model access: ${error}`))
         }
+        if (result.signedOut) await o.hub.request({ type: 'signed_out', msg_id: turn.msgId }).catch((e) => log(`couldn't report the sign-in: ${e}`))
         // An answer the draft shows stays up until the reply is stored in
         // its place; the turn ends after it (#453).
         const answer = turn.stopped || closed || turn.replied || result.error ? undefined : result.text?.trim()

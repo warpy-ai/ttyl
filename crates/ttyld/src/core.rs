@@ -208,6 +208,8 @@ struct Live {
     /// session still runs on. What waits for it is held until the tick
     /// restarts it there, once it isn't mid-turn.
     model_access_held: bool,
+    /// Its agent needs the owner to sign in (`Core::settle_sign_ins`).
+    signed_out: bool,
     dispatched_model: Option<(String, u64)>,
     model_due: Option<&'static crate::agents::Agent>,
 }
@@ -257,6 +259,7 @@ impl Live {
             timing: stats::Timing::default(),
             cache: compact::Cache::default(),
             model_access_held: false,
+            signed_out: false,
             dispatched_model: None,
             model_due: None,
             closing: false,
@@ -739,6 +742,9 @@ impl Core {
             role: l.rec.role(),
             model: l.rec.model.clone(),
             model_access_held: l.model_access_held,
+            sign_in: l.signed_out.then(|| {
+                set::sign_in_command(crate::agents::agent_of(l.rec.model.as_deref())).to_owned()
+            }),
             effort: l.rec.effort.clone(),
             permission_mode: l.rec.permission_mode,
             created_at: l.rec.created_at,
@@ -3404,6 +3410,7 @@ impl Core {
                         | ChannelFrame::ModeApplied { .. }
                         | ChannelFrame::ModelApplied { .. }
                         | ChannelFrame::ModelAccessDenied { .. }
+                        | ChannelFrame::SignedOut { .. }
                         | ChannelFrame::ModelDispatch { .. }
                         | ChannelFrame::Background { .. }
                         | ChannelFrame::BackgroundDone { .. }
@@ -3591,6 +3598,11 @@ impl Core {
                 } => (
                     req,
                     self.on_model_denied(&mut inner, mate_id, &msg_id, &waiting)
+                        .map_err(|e| e.to_string()),
+                ),
+                ChannelFrame::SignedOut { req, msg_id } => (
+                    req,
+                    self.on_signed_out(&mut inner, mate_id, &msg_id)
                         .map_err(|e| e.to_string()),
                 ),
                 ChannelFrame::ModelApplied { req, model } => {
@@ -4454,6 +4466,7 @@ impl Core {
         {
             self.agents.refresh();
         }
+        self.settle_sign_ins();
         self.resume_model_dispatch();
         self.resume_router_says();
         self.route_orphans();
@@ -4887,9 +4900,36 @@ impl Core {
         let generation = self
             .agents
             .generation(crate::agents::agent_of(l.rec.model.as_deref()).id);
+        self.agents
+            .turn_started(crate::agents::agent_of(l.rec.model.as_deref()).id);
         let model = l.rec.model.clone().map(|model| (model, generation));
         inner.live.get_mut(id).unwrap().dispatched_model = model;
         Ok(Some(generation))
+    }
+
+    /// A turn failed because its agent isn't signed in: the chat offers the
+    /// sign-in. A profile's own key is fixed in its settings instead.
+    fn on_signed_out(&self, inner: &mut Inner, id: &str, msg_id: &str) -> Result<()> {
+        let l = open_live(inner, id)?;
+        let (model, generation) = match &l.dispatched_model {
+            Some((model, generation)) => (Some(model.clone()), Some(*generation)),
+            None => (l.rec.model.clone(), None),
+        };
+        if self.on_own_key(&l.rec.profile, model.as_deref()) {
+            return Ok(());
+        }
+        let agent = crate::agents::agent_of(model.as_deref());
+        tracing::info!("mate {id}: {} is signed out (turn {msg_id})", agent.id);
+        let generation = generation.unwrap_or_else(|| self.agents.generation(agent.id));
+        self.agents.turn_signed_out(agent.id, generation);
+        let needs = self
+            .agents
+            .needs_sign_in(crate::agents::agent_of(l.rec.model.as_deref()).id);
+        if needs != l.signed_out {
+            inner.live.get_mut(id).unwrap().signed_out = needs;
+            self.refresh(inner, id, true);
+        }
+        Ok(())
     }
 
     fn on_model_denied(
@@ -4982,11 +5022,15 @@ impl Core {
         }
     }
 
-    fn model_access(&self, profile: &str, model: Option<&str>) -> Option<String> {
-        if crate::agents::agent_of(model).id == "claude"
+    /// Whether `model` runs on the profile's Console key, not the owner's login.
+    fn on_own_key(&self, profile: &str, model: Option<&str>) -> bool {
+        crate::agents::agent_of(model).id == "claude"
             && profiles::profile_mode(&self.cfg.profiles_dir.join(profile))
                 == ttyl_api::api::ProfileMode::ApiKey
-        {
+    }
+
+    fn model_access(&self, profile: &str, model: Option<&str>) -> Option<String> {
+        if self.on_own_key(profile, model) {
             return None;
         }
         self.agents.model_access(model)

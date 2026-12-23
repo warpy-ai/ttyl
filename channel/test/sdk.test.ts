@@ -177,7 +177,7 @@ function fakeSdk(script: Script, fold = true) {
           yield* emitted
           const echo = { user_message_uuid: answered.at(-1), user_message_uuids: answered, ...(used ? { usage: used } : {}) }
           if (r === STOP) yield { type: 'result', subtype: 'error_during_execution', errors: ['interrupted'], ...echo }
-          else yield { type: 'result', subtype: 'success', is_error: false, result: r ?? '', ...echo }
+          else yield { type: 'result', subtype: 'success', is_error: emitted.some((e) => (e as { error?: string }).error), result: r ?? '', ...echo }
         }
       })()
       return Object.assign(gen, {
@@ -1084,6 +1084,26 @@ describe('plugins', () => {
     // Nonsense effort falls back to the default; the mode never becomes bypass.
     worker.control({ type: 'settings', effort: 'turbo', permission_mode: 'ask' })
     expect(live.at(-1)).toEqual(['mode', 'default'])
+    worker.close()
+  })
+
+  test('a turn that fails for want of a sign-in says so before its reply', async () => {
+    const { hub, worker } = setup(
+      async (text, ctx) => {
+        if (!text.includes('first')) return 'back'
+        ctx.emit({ type: 'assistant', parent_tool_use_id: null, error: 'authentication_failed', message: { content: [{ type: 'text', text: 'Failed to authenticate' }] } })
+        return 'Failed to authenticate'
+      },
+      undefined,
+      'subscription',
+    )
+    worker.deliver('first', meta('m_1'))
+    worker.deliver('second', meta('m_2'))
+    await worker.idle()
+    const said = hub.requests.filter((r) => r.type === 'signed_out' || r.type === 'reply')
+    expect(said[0]).toEqual({ type: 'signed_out', msg_id: 'm_1' })
+    expect(said.slice(1).map((r) => r.type)).toEqual(['reply', 'reply'])
+    expect(said[1]).toMatchObject({ text: expect.stringContaining('Failed to authenticate') })
     worker.close()
   })
 

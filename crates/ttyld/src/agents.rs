@@ -87,8 +87,9 @@ pub enum Ask {
     Claude,
     /// The Codex app server's `model/list`.
     Codex,
-    /// A command that prints the models and exits.
-    Command(&'static [&'static str], Format),
+    /// A command that prints the models and exits: each set of arguments in
+    /// turn, until this version of the program accepts one.
+    Command(&'static [&'static [&'static str]], Format),
     /// The Agent Client Protocol server these arguments start:
     /// `session/new` reports the models.
     Acp(&'static [&'static str]),
@@ -97,8 +98,8 @@ pub enum Ask {
 /// What an [`Ask::Command`] prints.
 #[derive(Clone, Copy)]
 pub enum Format {
-    /// `opencode models --verbose`: each `provider/model` line, then its
-    /// details as JSON.
+    /// `opencode models`: each `provider/model` line, then its details as
+    /// JSON where the version prints them.
     OpenCode,
     /// `agy models`: `id<TAB>name` lines.
     Tabbed,
@@ -171,7 +172,7 @@ pub const AGENTS: &[Agent] = &[
         command: "agy",
         effort: false,
         models: &[model("antigravity", "Antigravity", DEFAULT)],
-        ask: Ask::Command(&["models"], Format::Tabbed),
+        ask: Ask::Command(&[&["models"]], Format::Tabbed),
         keeps_history: true,
         router: false,
         sessions: Sessions::Acp,
@@ -183,7 +184,7 @@ pub const AGENTS: &[Agent] = &[
         command: "gemini",
         effort: false,
         models: &[model("gemini", "Gemini", DEFAULT)],
-        ask: Ask::Command(&["models", "-o", "json"], Format::GeminiJson),
+        ask: Ask::Command(&[&["models", "-o", "json"]], Format::GeminiJson),
         keeps_history: true,
         router: true,
         sessions: Sessions::Files,
@@ -195,7 +196,12 @@ pub const AGENTS: &[Agent] = &[
         command: "opencode",
         effort: false,
         models: &[model("opencode", "OpenCode", CONFIGURED)],
-        ask: Ask::Command(&["models", "--verbose"], Format::OpenCode),
+        // OpenCode 2 has no `--verbose` and lists ids alone. Without
+        // `--standalone` it would leave its background service running.
+        ask: Ask::Command(
+            &[&["models", "--verbose"], &["models", "--standalone"]],
+            Format::OpenCode,
+        ),
         keeps_history: true,
         router: true,
         sessions: Sessions::Acp,
@@ -459,6 +465,9 @@ fn find(command: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
 // ---- the catalog ----------------------------------------------------------
 
 const REFRESH_MS: i64 = 30 * 60 * 1000;
+/// The longest a signed-out agent waits for its next check. Work is held
+/// until then, and a sign-in from a terminal tells ttyld nothing.
+const SIGNED_OUT_MS: i64 = 60 * 1000;
 const ASK_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_PROBES: usize = 3;
 
@@ -501,6 +510,9 @@ struct Connection {
     account: Option<Account>,
     success: Option<(i64, Asked)>,
     unavailable: BTreeSet<String>,
+    /// A turn failed for want of a sign-in. Unlike `Account::Disconnected`
+    /// it holds nothing back: the agent's next turn may well work.
+    signed_out: bool,
 }
 
 impl Connection {
@@ -509,6 +521,7 @@ impl Connection {
         self.account = account;
         self.success = None;
         self.unavailable.clear();
+        self.signed_out = false;
         self.failures = 0;
         self.next_at = 0;
         // A superseded probe still owns its slot until it exits.
@@ -521,13 +534,23 @@ impl Connection {
         }
         let delay = match result {
             Ok(asked) => {
+                // An agent that names no account proved its login by opening
+                // the session it refused to before.
+                if self.account == Some(Account::Disconnected) {
+                    self.account = None;
+                }
                 self.success = Some((now, asked));
                 self.failures = 0;
                 REFRESH_MS
             }
             Err(error) => {
                 self.failures = self.failures.saturating_add(1);
-                let backoff = (30_000_i64 << (self.failures - 1).min(6)).min(REFRESH_MS);
+                let longest = if self.account == Some(Account::Disconnected) {
+                    SIGNED_OUT_MS
+                } else {
+                    REFRESH_MS
+                };
+                let backoff = (30_000_i64 << (self.failures - 1).min(6)).min(longest);
                 backoff.max(error.downcast_ref::<RetryAfter>().map_or(0, |e| e.0))
             }
         };
@@ -865,6 +888,18 @@ impl Catalog {
             .zip(lists)
             .filter(|_| c.generation == current);
         let jitter = rand::random_range(0..=30_000);
+        // Once per change, not per retry.
+        if c.generation == current {
+            match &result {
+                Ok(asked) if c.success.is_none() || c.failures > 0 => {
+                    tracing::info!("{} offers {} models", a.id, asked.models.len());
+                }
+                Err(e) if c.failures == 0 => {
+                    tracing::warn!("couldn't ask {} for its models: {e:#}", a.id);
+                }
+                _ => {}
+            }
+        }
         c.complete(current, now_ms(), result, jitter);
         if let Some((stamp, lists)) = capability {
             self.save_lists(&mut state, a.id, &stamp, lists);
@@ -878,6 +913,63 @@ impl Catalog {
             .connections
             .get(agent)
             .map_or(0, |c| c.generation)
+    }
+
+    /// Whether the owner has to sign in to `agent`: it said so when asked,
+    /// or a turn on it failed for that.
+    pub fn needs_sign_in(&self, agent: &str) -> bool {
+        self.lock()
+            .connections
+            .get(agent)
+            .is_some_and(|c| c.signed_out || c.account == Some(Account::Disconnected))
+    }
+
+    /// A turn on connection `generation` failed for want of a sign-in. The
+    /// agent is asked at once, so one that can tell holds the next turns.
+    pub fn turn_signed_out(self: &Arc<Self>, agent: &str, generation: u64) {
+        {
+            let mut state = self.lock();
+            let c = state.connections.entry(agent.into()).or_default();
+            if c.generation != generation {
+                return;
+            }
+            c.signed_out = true;
+            c.next_at = 0;
+            state.checking_installation = 0;
+            self.changed(&mut state);
+        }
+        self.refresh();
+    }
+
+    /// A turn starts on `agent`: it says again if it is still signed out.
+    pub fn turn_started(&self, agent: &str) {
+        if let Some(c) = self.lock().connections.get_mut(agent) {
+            c.signed_out = false;
+        }
+    }
+
+    /// The owner finished `agent`'s own sign-in. A new connection, so
+    /// workers start their agent afresh; one known to be signed out stays
+    /// so until it says otherwise, and holds its mates' messages till then.
+    pub fn signed_in(self: &Arc<Self>, agent: &str) {
+        {
+            let mut state = self.lock();
+            let c = state.connections.entry(agent.into()).or_default();
+            let account = c
+                .account
+                .clone()
+                .filter(|a| self.ask && *a == Account::Disconnected);
+            c.invalidate(account);
+            state.checking_installation = 0;
+            self.changed(&mut state);
+        }
+        self.refresh();
+    }
+
+    /// Where `agent` is installed, and the PATH ttyld starts agents with.
+    pub fn program(&self, agent: &str) -> Option<(PathBuf, Option<std::ffi::OsString>)> {
+        let (_, path) = self.installed().into_iter().find(|(a, _)| a.id == agent)?;
+        Some((path?, std::env::join_paths(&self.dirs).ok()))
     }
 
     pub fn model_access(&self, model: Option<&str>) -> Option<String> {
@@ -1086,18 +1178,20 @@ async fn ask(
     mut observe: impl FnMut(Account) -> bool,
 ) -> anyhow::Result<Asked> {
     let (models, source) = match a.ask {
-        Ask::Command(args, format) => {
-            let out = command(args)
-                .stdin(std::process::Stdio::null())
-                .output()
-                .await?;
-            if !out.status.success() {
-                bail!("model list command failed");
+        Ask::Command(tries, format) => {
+            let mut listing = None;
+            for args in tries {
+                let out = command(args)
+                    .stdin(std::process::Stdio::null())
+                    .output()
+                    .await?;
+                if out.status.success() {
+                    listing = Some(out.stdout);
+                    break;
+                }
             }
-            (
-                parse(format, std::str::from_utf8(&out.stdout)?)?,
-                Source::Cli,
-            )
+            let listing = listing.context("model list command failed")?;
+            (parse(format, std::str::from_utf8(&listing)?)?, Source::Cli)
         }
         Ask::Claude => {
             let mut p = Lines::start(command(&[
@@ -1130,6 +1224,8 @@ async fn ask(
                     .await
                     .unwrap_or_default(),
             );
+            // That read already reflects every update before it.
+            p.account_changed = false;
             if !observe(before.clone()) || before == Account::Disconnected {
                 bail!("Codex connection changed or is signed out");
             }
@@ -1239,7 +1335,11 @@ impl Lines {
     async fn until(&mut self, want: impl Fn(&Value) -> bool) -> anyhow::Result<Value> {
         while let Some(line) = self.out.next_line().await? {
             if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                if v["method"] == "account/updated" {
+                // Codex sends this reason once per start, for the account it
+                // already had: its workspace routing is ready.
+                if v["method"] == "account/updated"
+                    && v["params"]["reason"] != "workspaceRoutingReady"
+                {
                     self.account_changed = true;
                 }
                 if want(&v) {

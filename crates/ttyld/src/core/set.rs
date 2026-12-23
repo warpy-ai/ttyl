@@ -60,6 +60,11 @@ pub fn worktree_path(workspace: &Path, repos: &[PathBuf], repo: &Path) -> PathBu
     workspace.join(name)
 }
 
+/// What signs in to `agent`, as its maker has it (`claude auth login`).
+pub(super) fn sign_in_command(agent: &crate::agents::Agent) -> &'static str {
+    ttyl_setup::coding_agent(agent.id).map_or(agent.command, |a| a.login)
+}
+
 impl super::Core {
     /// A mate's folder and where it works, resolved now. Reads folders,
     /// so it takes the lock only to look the mate up.
@@ -117,6 +122,9 @@ impl super::Core {
         req: &ttyl_api::api::OpenTerm,
         opened_by: &str,
     ) -> super::Result<ttyl_api::api::TermView> {
+        if req.kind.as_deref() == Some(crate::terms::LOGIN) {
+            return self.open_login(id, req, opened_by);
+        }
         // A mate created a moment ago may still be getting its worktree.
         self.wait_started(id, std::time::Duration::from_secs(30));
         let cwd = self.mate_cwd(id)?;
@@ -135,6 +143,98 @@ impl super::Core {
                 self.event_sender(),
             )
             .map_err(term_err)
+    }
+
+    /// Runs the sign-in of the mate's agent in a terminal of the mate's, for
+    /// the owner to finish in the chat. The command is ttyld's own; the
+    /// agent keeps the credential and ttyl never sees it (rule 2).
+    fn open_login(
+        &self,
+        id: &str,
+        req: &ttyl_api::api::OpenTerm,
+        opened_by: &str,
+    ) -> super::Result<ttyl_api::api::TermView> {
+        let bad = |m: String| super::CoreError::BadRequest(m);
+        if opened_by != "owner" {
+            return Err(bad("only the owner signs in".into()));
+        }
+        let (profile, model) = {
+            let inner = self.lock();
+            let l = inner.live.get(id).filter(|l| !l.closing);
+            l.map(|l| (l.rec.profile.clone(), l.rec.model.clone()))
+                .ok_or_else(|| super::CoreError::NotFound(format!("no open mate {id}")))?
+        };
+        if self.on_own_key(&profile, model.as_deref()) {
+            return Err(bad(format!("{profile} uses its own key, not a sign-in")));
+        }
+        let agent = crate::agents::agent_of(model.as_deref());
+        let login = sign_in_command(agent);
+        for t in self.terms.list(id) {
+            if t.kind == crate::terms::LOGIN {
+                if t.exited.is_none() && t.title == login {
+                    return Ok(t);
+                }
+                let _ = self.close_term(&t.id);
+            }
+        }
+        let (program, path) = self
+            .agents
+            .program(agent.id)
+            .ok_or_else(|| bad(format!("Install {} first", agent.label)))?;
+        let argv = std::iter::once(program.display().to_string())
+            .chain(login.split_whitespace().skip(1).map(str::to_owned))
+            .collect();
+        let env: Vec<_> = path
+            .map(|p| ("PATH".to_owned(), p.to_string_lossy().into_owned()))
+            .into_iter()
+            .collect();
+        let req = ttyl_api::api::OpenTerm {
+            title: Some(login.to_owned()),
+            command: None,
+            ..req.clone()
+        };
+        self.terms
+            .start(
+                id,
+                &req,
+                crate::terms::LOGIN,
+                argv,
+                &self.mate_cwd(id)?,
+                &env,
+                opened_by,
+                crate::util::now_ms(),
+                self.event_sender(),
+            )
+            .map_err(term_err)
+    }
+
+    /// Takes up the sign-ins that finished, then which mates still need one.
+    pub(super) fn settle_sign_ins(&self) {
+        for t in self.terms.finished_logins() {
+            if let Some(a) = crate::agents::AGENTS
+                .iter()
+                .find(|a| sign_in_command(a) == t.title)
+            {
+                self.agents.signed_in(a.id);
+            }
+            let _ = self.close_term(&t.id);
+        }
+        let mut inner = self.lock();
+        let changed: Vec<(String, bool)> = inner
+            .live
+            .values()
+            .filter(|l| !l.closing)
+            .filter_map(|l| {
+                let model = l.rec.model.as_deref();
+                let needs = self.agents.needs_sign_in(crate::agents::agent_of(model).id)
+                    && !self.on_own_key(&l.rec.profile, model);
+                (needs != l.signed_out).then(|| (l.rec.id.clone(), needs))
+            })
+            .collect();
+        for (id, needs) in changed {
+            inner.live.get_mut(&id).unwrap().signed_out = needs;
+            self.refresh(&mut inner, &id, true);
+        }
     }
 
     pub fn list_terms(&self, id: &str) -> super::Result<Vec<ttyl_api::api::TermView>> {

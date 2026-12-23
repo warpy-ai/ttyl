@@ -262,6 +262,14 @@ pub enum ChannelFrame {
         msg_id: String,
         waiting: Vec<String>,
     },
+    /// The turn `msg_id` failed because its agent isn't signed in, in the
+    /// agent's own words for it. Its reply still says so; this offers the
+    /// owner the sign-in. Like a search note, it never resolves an open
+    /// approval.
+    SignedOut {
+        req: u64,
+        msg_id: String,
+    },
     /// The model the agent really runs, as its session reported it at init
     /// (`claude-opus-5-5`), once per turn. The app's footer names it when
     /// the owner picked none. Like a search note, it never resolves an open

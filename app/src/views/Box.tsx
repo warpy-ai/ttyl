@@ -93,6 +93,8 @@ export interface PaneProps {
   stream: boolean
   /** Shows the stream tab. */
   showStream(): void
+  /** Its agent's sign-in, over the line, while it needs one. */
+  signIn?: React.ReactNode
 }
 
 /** The first line of the card is written by ttyl from the tool category,
@@ -1939,6 +1941,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
         </button>
       )}
       </div>
+      {pane.signIn}
       {/* The approval card answers instead while there is one. */}
       {!approval && <InlineComposer bridge={bridge} mate={mate} working={working} history={prompts} focused={focused} state={state} />}
       </div>
