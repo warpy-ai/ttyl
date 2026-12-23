@@ -13,6 +13,7 @@ The daemon behind them is `app/src/lib/demo.ts`.
 | `?crew&captain=r3` | The R3 transcript. |
 | `?crew&captain=s3`, `s4`, `s6` | The steer and bounds stories. |
 | `?seed=settings` | Every settings page filled in: signed in, Tailscale up, two paired devices. |
+| `?seed=sent-image` | Mate #1's box with an image you attached, an image the mate generated and sent (`send_file`), and a `.md` it sent. Open the box from Project Home's first thread, then scroll to the end. The fixture for `.image-grid`, `img.thumb` and `.file-chip` in one place. |
 | `?seed=captain-refs` | Two artifacts of one title, so the Captain's `#` picker has a duplicate. |
 | `?catalog=held` | The model catalog with something wrong on each agent. |
 | `?catalog=signed-out` | A mate whose agent is signed out: the chat's sign-in card (`.sign-in`). Any line ending in Enter in its terminal finishes the login. |

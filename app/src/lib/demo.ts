@@ -25,6 +25,8 @@ import type { AgentCheck, CheckState, PermissionState, SetupStatus, TailscaleChe
 /** `?seed=captain-refs`: a second "Meal plan", from another mate, so the Captain's `#` picker has two of one title. */
 const captainRefsSeeded = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('seed') === 'captain-refs'
 const settingsSeeded = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('seed') === 'settings'
+/** `?seed=sent-image`: a mate's generated image and a file beside an attached one, for proving they read alike. */
+const sentImageSeeded = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('seed') === 'sent-image'
 
 /** The pretend Mac's Tailscale, shared by setup and Settings › Phone. */
 const demoTailscale: { check: TailscaleCheck } = {
@@ -1778,10 +1780,10 @@ export function createDemoBridge(): Shell {
 
   /** Files a mate sent (`send_file`), by id: `GET /v1/files/{id}/preview`. */
   const sentFiles = new Map<string, { name: string; data_b64: string }>()
-  // An image you attached and one the mate generated and sent back. Both
-  // preview in the message and open in the viewer; the mate's second file
-  // is not an image, so it stays a chip (components/ImageGrid.tsx).
-  {
+  // `?seed=sent-image`: an image you attached and one the mate generated and
+  // sent back. Both preview in the message and open in the viewer; the mate's
+  // second file is not an image, so it stays a chip (components/ImageGrid.tsx).
+  if (sentImageSeeded()) {
     const SHOT = 'iVBORw0KGgoAAAANSUhEUgAAAEAAAAAoCAIAAADBrGu+AAAAWUlEQVR4nO3PUQkAIBTAwJfLLEYytCH8OITBAtxm7fN1wwUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWPHYBfKNUpsOJjGsAAAAASUVORK5CYII='
     const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAeklEQVR4nO3PUQkAIBTAwFfMtJYzhiH8OITBAtzm7PV1wwUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWPHYBLK2Bpf3lR+MAAAAASUVORK5CYII='
     const shot = '/Users/you/Library/Application Support/ttyl/uploads/u_demo/reference.png'
