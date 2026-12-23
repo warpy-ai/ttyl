@@ -25,6 +25,8 @@ import type { AgentCheck, CheckState, PermissionState, SetupStatus, TailscaleChe
 /** `?seed=captain-refs`: a second "Meal plan", from another mate, so the Captain's `#` picker has two of one title. */
 const captainRefsSeeded = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('seed') === 'captain-refs'
 const settingsSeeded = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('seed') === 'settings'
+/** `?seed=sent-image`: a mate's generated image and a file beside an attached one, for proving they read alike. */
+const sentImageSeeded = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('seed') === 'sent-image'
 
 /** The pretend Mac's Tailscale, shared by setup and Settings › Phone. */
 const demoTailscale: { check: TailscaleCheck } = {
@@ -1776,6 +1778,29 @@ export function createDemoBridge(): Shell {
   const attachmentsOf = (req: SendMessage): Attachment[] =>
     (req.attachments ?? []).map((a) => uploaded.get(a.path) ?? fromPath(a.path))
 
+  /** Files a mate sent (`send_file`), by id: `GET /v1/files/{id}/preview`. */
+  const sentFiles = new Map<string, { name: string; data_b64: string }>()
+  // `?seed=sent-image`: an image you attached and one the mate generated and
+  // sent back. Both preview in the message and open in the viewer; the mate's
+  // second file is not an image, so it stays a chip (components/ImageGrid.tsx).
+  if (sentImageSeeded()) {
+    const SHOT = 'iVBORw0KGgoAAAANSUhEUgAAAEAAAAAoCAIAAADBrGu+AAAAWUlEQVR4nO3PUQkAIBTAwJfLLEYytCH8OITBAtxm7fN1wwUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWPHYBfKNUpsOJjGsAAAAASUVORK5CYII='
+    const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAeklEQVR4nO3PUQkAIBTAwFfMtJYzhiH8OITBAtzm7PV1wwUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWPHYBLK2Bpf3lR+MAAAAASUVORK5CYII='
+    const shot = '/Users/you/Library/Application Support/ttyl/uploads/u_demo/reference.png'
+    previewData.set(shot, SHOT)
+    sentFiles.set('f_demo_logo', { name: 'anvilhex-preview.png', data_b64: LOGO })
+    sentFiles.set('f_demo_notes', { name: 'palette-notes.md', data_b64: '' })
+    const ask = msg('c_demo1', 'user', 'make a logo from this', 80_000, {
+      attachments: [{ name: 'reference.png', path: shot, kind: 'image', size: 146 }],
+    })
+    messages.get('c_demo1')!.push(
+      ask,
+      msg('c_demo1', 'mate', 'anvilhex-preview.png', 70_000, { file: { id: 'f_demo_logo', name: 'anvilhex-preview.png', size: 41_472 } }),
+      msg('c_demo1', 'mate', 'palette-notes.md', 65_000, { file: { id: 'f_demo_notes', name: 'palette-notes.md', size: 2_048 } }),
+      msg('c_demo1', 'mate', 'I sent the new **Anvilhex Studio** logo. Custom lettering, a forged anvil, and a magical spark cut into the flame.', 60_000, { reply_to: ask.id }),
+    )
+  }
+
   /** `routed` is the route the demo router decided; otherwise the client's `via`. */
   function send(req: SendMessage, routed?: RouteView): SendResult {
     if (req.route != null && !req.targets.all && !req.targets.ids?.length) return routeDemo(req, req.route)
@@ -3104,6 +3129,12 @@ export function createDemoBridge(): Shell {
       uploaded.set(a.path, a)
       if (a.kind === 'image') previewData.set(a.path, data_b64)
       return a as T
+    }
+    if (res === 'files' && sub === 'preview' && method === 'GET') {
+      const f = sentFiles.get(rid!) ?? fail('no such file')!
+      const ext = f.name.split('.').pop()!.toLowerCase()
+      if (!['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext)) fail('previews are for images only')
+      return { mime: `image/${ext === 'jpg' ? 'jpeg' : ext}`, data_b64: f.data_b64 } as T
     }
     if (res === 'previews' && method === 'POST') {
       const { path } = body as { path: string }

@@ -2469,6 +2469,54 @@ async fn send_file_is_stored() {
     assert_eq!(std::fs::read(path).unwrap(), b"# hi");
 }
 
+/// A sent image previews by id like an attachment does by path; anything
+/// else is a file to open, not a picture to show.
+#[tokio::test]
+async fn sent_images_preview_by_id() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    let png = b"\x89PNG\r\n\x1a\n fake".to_vec();
+    let send = |name: &str, bytes: &[u8]| {
+        f.core.channel_frame(
+            &a.id,
+            conn,
+            ChannelFrame::SendFile {
+                req: 1,
+                name: name.into(),
+                data_b64: base64::engine::general_purpose::STANDARD.encode(bytes),
+            },
+        )
+    };
+    assert!(matches!(
+        send("logo.PNG", &png),
+        Some(DaemonFrame::Ack { ok: true, .. })
+    ));
+    assert!(matches!(
+        send("notes.md", b"# hi"),
+        Some(DaemonFrame::Ack { ok: true, .. })
+    ));
+    let log = f.core.messages(&a.id, None, 10).unwrap();
+    let image = log
+        .iter()
+        .find_map(|m| m.file.clone().filter(|x| x.name == "logo.PNG"))
+        .unwrap();
+    let doc = log
+        .iter()
+        .find_map(|m| m.file.clone().filter(|x| x.name == "notes.md"))
+        .unwrap();
+    let p = f.core.file_preview(&image.id).unwrap();
+    assert_eq!(p.mime, "image/png");
+    assert_eq!(
+        base64::engine::general_purpose::STANDARD
+            .decode(p.data_b64)
+            .unwrap(),
+        png
+    );
+    assert!(f.core.file_preview(&doc.id).is_err());
+    assert!(f.core.file_preview("f_nope").is_err());
+}
+
 #[tokio::test]
 async fn archiving_wraps_up_the_session_then_ends() {
     let f = fixture();

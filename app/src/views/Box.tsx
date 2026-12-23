@@ -2,8 +2,9 @@
 // window (docs/DESIGN.md, "Chat box" and "Ask moments").
 
 import { isSteerNote, SteerNote } from '../components/CrewBounds.tsx'
-import { glyph } from '../lib/attach.ts'
+import { filePreview, glyph, isImageName } from '../lib/attach.ts'
 import { ImageGrid } from '../components/ImageGrid.tsx'
+import type { ViewerAction } from '../components/ImageViewer.tsx'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { useVirtualizer } from '@tanstack/react-virtual'
@@ -36,7 +37,7 @@ import { TurnSteps } from '../components/TurnSteps.tsx'
 import { ChangesChip } from '../components/ChangesChip.tsx'
 import { ctxFor, TaskList, tasksOf, type TurnContext, type TurnPhase } from '../components/TaskList.tsx'
 import { ARTIFACTS_TAB, SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
-import type { ApprovalView, ArtifactGrant, ArtifactRef, BusyView, MateView, MessageView, Rating, RouteView, SessionView, TurnView } from '../lib/types.ts'
+import type { ApprovalView, ArtifactGrant, ArtifactRef, Attachment, BusyView, MateView, MessageView, Rating, RouteView, SessionView, TurnView } from '../lib/types.ts'
 import { rateMessage } from '../lib/ratings.ts'
 import { chipped, movable, routeLine } from '../lib/routing.ts'
 import { Reply } from '../components/Reply.tsx'
@@ -300,6 +301,22 @@ export const Message = memo(function Message({
   // so the reply's finished pieces render their links again.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const refs = useMemo<Refs>(() => ({ ...stableRefs }), [stableRefs, refsKey])
+  // An image a mate sent (a generated one, say) reads like an attachment:
+  // a preview in the message, the viewer on a click. Its bytes come by id,
+  // since ttyld keeps them under `files/` with no extension.
+  const image = m.file && isImageName(m.file.name) ? m.file : null
+  const imageTile = useMemo<Attachment[]>(() => (image ? [{ name: image.name, path: image.name, kind: 'image', size: image.size }] : []), [image])
+  const loadImage = useMemo(() => (image ? () => filePreview(bridge, image.id) : undefined), [bridge, image])
+  const imageActions = useMemo<ViewerAction[]>(
+    () =>
+      image
+        ? [
+            { label: t('Open in app'), title: t('Open in the default app'), run: () => onFile(image.id, image.name, false) },
+            { label: t('Show in Finder'), run: () => onFile(image.id, image.name, true) },
+          ]
+        : [],
+    [image, onFile],
+  )
   return (
     <>
       {gap && <div className="msg system">{time}</div>}
@@ -372,6 +389,10 @@ export const Message = memo(function Message({
             {grants?.includes('message') && <span className="chip">{t('Can message the mate')}</span>}
             {grants?.includes('state') && <span className="chip">{t('Remembers state')}</span>}
           </button>
+        ) : image ? (
+          <div className="attachments">
+            <ImageGrid bridge={bridge} images={imageTile} load={loadImage} actions={imageActions} />
+          </div>
         ) : m.file ? (
           <button className="file-chip" onClick={(e) => onFile(m.file!.id, m.file!.name, e.altKey)} title={t('Click to open, {alt}-click to show in Finder', { alt: keyLabel('Alt') })}>
             <span>📄</span>

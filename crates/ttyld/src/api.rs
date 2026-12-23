@@ -299,6 +299,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/cleanup", get(cleanup).post(sweep))
         .route("/v1/merges/{id}", post(answer_merge))
         .route("/v1/files/{id}", get(file))
+        .route("/v1/files/{id}/preview", get(file_preview))
         .route("/v1/artifacts", get(artifacts))
         .route("/v1/artifacts/{id}", get(artifact).delete(delete_artifact))
         .route("/v1/artifacts/{id}/v/{n}/raw", get(artifact_raw))
@@ -2202,6 +2203,15 @@ async fn integration_launch(
 async fn file(State(core): State<Arc<Core>>, Path(id): Path<String>) -> ApiResult<Response> {
     let (name, path) = core.file(&id)?;
     download(&name, &path).await
+}
+
+/// A sent image as a data URL's parts, so the box shows it inline like an
+/// attachment (components/ImageGrid.tsx).
+async fn file_preview(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.file_preview(&id)?))
 }
 
 #[derive(Debug, Deserialize)]
