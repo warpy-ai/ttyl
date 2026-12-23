@@ -3046,6 +3046,11 @@ const ptBR: Record<string, string> = {
   'How far the Captain may change the mates on its own. Set them in its chat, in words or on its wheel.': 'Até onde o Capitão pode mudar os parças por conta própria. Defina no chat dele, em palavras ou na roda.',
   // lib/agents.ts, components/ModelPick.tsx, views/InlineComposer.tsx and
   // components/RouterChat.tsx: the account-scoped model catalog and held dispatch.
+  // components/SignIn.tsx
+  '{agent} is signed out': 'O {agent} está desconectado',
+  'Checking the sign-in…': 'Verificando o login…',
+  'Finish in your browser. If it gives you a code, paste it below.': 'Termine no navegador. Se ele mostrar um código, cole abaixo.',
+  'Sign in to go on. This runs {command} here.': 'Entre para continuar. Isto roda {command} aqui.',
   'Reconnect {agent} or choose another provider to send this request.': 'Reconecte o {agent} ou escolha outro provedor para enviar esta mensagem.',
   'The current {agent} connection denied {model}. Choose another model or the provider default to send this request.':
     'A conexão atual com o {agent} recusou {model}. Escolha outro modelo ou o padrão do provedor para enviar esta mensagem.',

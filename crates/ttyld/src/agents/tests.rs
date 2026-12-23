@@ -577,6 +577,42 @@ fn a_signed_out_agent_is_checked_again_within_a_minute() {
     assert_eq!(after(Account::Unknown), REFRESH_MS);
 }
 
+/// A failed turn's word holds nothing back, and lasts until the next turn.
+#[test]
+fn a_turn_that_failed_signed_out_asks_for_a_sign_in_until_the_next_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let c = Catalog::new(dir.path(), vec![], "/no/claude".into(), false, vec![]);
+    c.turn_signed_out("cursor", 0);
+    assert!(c.needs_sign_in("cursor") && !c.needs_sign_in("codex"));
+    assert_eq!(c.model_access(Some("cursor")), None);
+    c.turn_started("cursor");
+    assert!(!c.needs_sign_in("cursor"));
+
+    c.turn_signed_out("cursor", 0);
+    c.signed_in("cursor");
+    assert!(!c.needs_sign_in("cursor"));
+    // A turn from before the sign-in says nothing about it.
+    c.turn_signed_out("cursor", 0);
+    assert!(!c.needs_sign_in("cursor"));
+}
+
+/// An agent that names no account shows its sign-in by listing its models.
+#[test]
+fn an_agent_that_answers_is_signed_in_again() {
+    let mut c = Connection {
+        account: Some(Account::Disconnected),
+        ..Default::default()
+    };
+    c.complete(0, 0, Err(anyhow!("no")), 0);
+    assert!(c.account == Some(Account::Disconnected));
+    let asked = Asked {
+        models: vec![],
+        source: Source::Cli,
+    };
+    c.complete(0, 0, Ok(asked), 0);
+    assert!(c.account.is_none());
+}
+
 /// A Codex that sends `notice` at `when` ("start" or "listing").
 #[cfg(unix)]
 async fn codex_status(when: &str, reason: &str) -> (Status, usize) {

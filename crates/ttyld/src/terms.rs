@@ -33,6 +33,8 @@ pub fn socket() -> Option<&'static Path> {
 pub const SCROLLBACK: usize = 256 * 1024;
 /// Terminals one mate may have open.
 pub const MAX_PER_MATE: usize = 8;
+/// The kind of terminal that runs an agent's own sign-in (`Core::open_login`).
+pub const LOGIN: &str = "login";
 /// PowerShell on a busy Windows runner has taken more than 10 s to show its
 /// prompt.
 #[cfg(test)]
@@ -244,13 +246,32 @@ impl Terms {
         now_ms: i64,
         events: broadcast::Sender<StreamEvent>,
     ) -> Result<TermView, TermError> {
+        let kind = req.kind.as_deref().unwrap_or("shell");
+        let argv = command_for(kind, req.command.as_deref(), &default_shell())?;
+        self.start(
+            mate_id, req, kind, argv, cwd, env, opened_by, now_ms, events,
+        )
+    }
+
+    /// Starts `argv` itself, with no shell around it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn start(
+        &self,
+        mate_id: &str,
+        req: &OpenTerm,
+        kind: &str,
+        argv: Vec<String>,
+        cwd: &Path,
+        env: &[(String, String)],
+        opened_by: &str,
+        now_ms: i64,
+        events: broadcast::Sender<StreamEvent>,
+    ) -> Result<TermView, TermError> {
         if self.list(mate_id).len() >= MAX_PER_MATE {
             return Err(TermError::BadRequest(format!(
                 "a mate can have {MAX_PER_MATE} terminals open; close one first"
             )));
         }
-        let kind = req.kind.as_deref().unwrap_or("shell");
-        let argv = command_for(kind, req.command.as_deref(), &default_shell())?;
         let size = PtySize {
             rows: req.rows.unwrap_or(30).clamp(2, 500),
             cols: req.cols.unwrap_or(100).clamp(10, 1000),
@@ -387,6 +408,15 @@ impl Terms {
             })
             .map_err(|e| TermError::Spawn(e.to_string()))?;
         Ok(view)
+    }
+
+    /// The sign-ins whose command finished well: each terminal, and its title.
+    pub fn finished_logins(&self) -> Vec<TermView> {
+        let all = self.all.lock().unwrap();
+        all.values()
+            .map(|t| t.view())
+            .filter(|v| v.kind == LOGIN && v.exited == Some(0))
+            .collect()
     }
 
     /// Kills the program and forgets the terminal.

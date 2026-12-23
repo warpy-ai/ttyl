@@ -647,6 +647,31 @@ describe("every agent's tool steps reach ttyld with their call id, and commands 
     expect(errors(out)).toEqual(['Exit code 101\nrunning 3 tests\ntest parse ... FAILED'])
   })
 
+  test('Codex: a turn refused as unauthorized reports the sign-in; any other failure does not', async () => {
+    for (const [codexErrorInfo, want] of [
+      ['unauthorized', [{ type: 'signed_out', msg_id: '1' }]],
+      ['serverOverloaded', []],
+    ] as const) {
+      const hub = new FakeHub()
+      const a = fakeAgent((m, out) => {
+        if (m.method === 'initialize') return out.send({ id: m.id, result: { userAgent: 'codex' } })
+        if (m.method === 'thread/start') return out.send({ id: m.id, result: { thread: { id: 'th1' }, model: 'gpt' } })
+        if (m.method === 'turn/start') {
+          out.send({ id: m.id, result: { turn: { id: 't1', items: [], status: 'inProgress', error: null } } })
+          out.send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id: 't1', items: [], status: 'failed', error: { message: 'refused', codexErrorInfo } } } })
+        }
+      })
+      const w = createTurnWorker({
+        hub,
+        backend: (ask, live) => createCodex({ rpc: new Rpc(a.t), ask, live, cwd: '/w', writableRoots: [], instructions: '', home: home(), version: '0' }),
+      })
+      w.deliver('hi', meta('1'))
+      await w.idle()
+      expect(hub.requests.filter((r) => r.type === 'signed_out')).toEqual([...want])
+      expect(hub.replies()[0]).toContain('refused')
+    }
+  })
+
   test('Codex: a command execution carries its command, and item/completed ends it with its exit code and aggregated output', async () => {
     const hub = new FakeHub()
     const command = (status: string, done: object = {}) => ({
@@ -993,6 +1018,7 @@ describe('acp', () => {
     await w.idle()
     expect(hub.replies()[0]).toContain('ended its turn without replying')
     expect(hub.replies()[0]).toContain('opencode auth login')
+    expect(hub.requests.filter((r) => r.type === 'signed_out')).toEqual([{ type: 'signed_out', msg_id: '1' }])
   })
 
   test('a turn that only uses tools is not taken for a silent failure', async () => {
@@ -1248,6 +1274,7 @@ describe('acp', () => {
     await w.idle()
     expect(hub.replies()[0]).toContain('gemini')
     expect(hub.replies()[0]).toContain("isn't signed in")
+    expect(hub.requests.filter((r) => r.type === 'signed_out')).toEqual([{ type: 'signed_out', msg_id: '1' }])
   })
 })
 

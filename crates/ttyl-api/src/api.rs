@@ -60,6 +60,11 @@ pub struct MateView {
     /// Queued messages are waiting for the selected model or login.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub model_access_held: bool,
+    /// Its agent is signed out on this machine: the command that signs in
+    /// (`claude auth login`), which `POST /v1/mates/{id}/terms` runs with
+    /// kind `login`. Never for a mate on its profile's own key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign_in: Option<String>,
     /// How hard it thinks: `low`, `medium`, `high`, `xhigh` or `max`;
     /// `None` uses the model's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2365,7 +2370,7 @@ pub struct RoleView {
 pub struct TermView {
     pub id: String,
     pub mate_id: String,
-    /// `shell`, `run` or `nvim`.
+    /// `shell`, `run`, `nvim` or `login`.
     pub kind: String,
     /// The tab's label: `Terminal`, the command, or the file in nvim.
     pub title: String,
@@ -2384,7 +2389,8 @@ pub struct TermView {
 /// `POST /v1/mates/{id}/terms`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct OpenTerm {
-    /// `shell` (default), `run` or `nvim`.
+    /// `shell` (default), `run`, `nvim`, or `login`: the sign-in of the
+    /// mate's agent, a command ttyld picks. The owner's alone to open.
     #[serde(default)]
     pub kind: Option<String>,
     /// For `run`: the command line, run by the owner's shell. For `nvim`:

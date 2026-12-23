@@ -456,7 +456,7 @@ export function createCodex(o: CodexOptions): Backend {
     const used = usage && cur.compaction ? { ...usage, context: undefined } : usage
     usage = null
     const tokens = used ? { usage: used } : {}
-    if (t.status === 'failed') cur.done({ text: null, error: t.error?.message ?? 'Codex failed', modelAccessDenied: codexModelDenied(t.error), ...tokens })
+    if (t.status === 'failed') cur.done({ text: null, error: t.error?.message ?? 'Codex failed', modelAccessDenied: codexModelDenied(t.error), signedOut: t.error?.codexErrorInfo === 'unauthorized', ...tokens })
     else cur.done({ text, error: null, ...tokens })
   }
 

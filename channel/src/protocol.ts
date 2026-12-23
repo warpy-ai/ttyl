@@ -279,6 +279,8 @@ export type Request =
   | { type: 'model_applied'; model: string | null }
   | { type: 'model_dispatch'; msg_id: string; waiting: string[] }
   | { type: 'model_access_denied'; msg_id: string; waiting: string[] }
+  /** That turn failed because its agent isn't signed in; the app offers the sign-in. */
+  | { type: 'signed_out'; msg_id: string }
   /**
    * An id of the agent's own the worker made or took up: Claude's session,
    * Codex's thread or an ACP session. ttyld keeps it, so an import never

@@ -190,3 +190,18 @@
    (MateView.model_access_held): nothing to resend, so this is a note, not an
    error. The picker beside it is the way out. */
 .inline-held { color: var(--ask); font-size: 12px; line-height: 1.45; }
+
+/* A mate whose agent is signed out (components/SignIn.tsx): what to do, then
+   the agent's own sign-in in a terminal under it. */
+.card.sign-in {
+  flex: none; display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; margin: 0 auto 12px;
+  width: min(calc(100% - 2 * var(--inline-gutter, 56px)), var(--inline-col, 580px));
+}
+@container box (max-width: 480px) { .card.sign-in { --inline-gutter: 28px; } }
+.sign-in-row { display: flex; align-items: center; gap: 12px; }
+.sign-in-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.45; }
+.sign-in-text span { color: var(--text-dim); }
+.sign-in-text code { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
+.sign-in-row .btn { flex: none; }
+.sign-in-term { display: flex; height: 220px; border-radius: 6px; background: var(--fill-soft); overflow: hidden; }
+.sign-in-term .term-view { padding: 8px 4px 4px 10px; }

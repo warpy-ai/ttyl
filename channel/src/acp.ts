@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { acpTerminals } from './acp-terminal.ts'
-import { ModelAccessDenied, modelAccessDenied, type AgentSpec } from './agents.ts'
+import { ModelAccessDenied, modelAccessDenied, SignedOut, type AgentSpec } from './agents.ts'
 import type { QuickAsk } from './ask.ts'
 import type { BackgroundSink } from './background.ts'
 import { chunkedDraft, planItems, type LiveSink, type ToolEnd } from './activity.ts'
@@ -282,13 +282,15 @@ export const initParams = (version: string, terminal = false) => ({
  */
 const takesSystemPrompt = (init: any) => init?.agentCapabilities?._meta?.antigravity?.systemPrompt?.append === true
 
+const signedOut = (agent: AgentSpec) => new SignedOut(`${agent.label} isn't signed in. Run \`${agent.login}\` in Terminal, then send this again.`)
+
 /** session/new, with the sign-in hint when the agent refuses for want of one. */
 async function newSession(rpc: Rpc, agent: AgentSpec, params: Record<string, unknown>): Promise<any> {
   try {
     return await rpc.request('session/new', params)
   } catch (e) {
     const msg = (e as Error).message
-    if (/auth/i.test(msg)) throw new Error(`${agent.label} isn't signed in. Run \`${agent.login}\` in Terminal, then send this again.`)
+    if (/auth/i.test(msg)) throw signedOut(agent)
     throw e
   }
 }
@@ -662,11 +664,15 @@ export function createAcp(o: AcpOptions): Backend {
           return { text: null, error: o.agent.id === 'antigravity' ? 'Antigravity is out of quota for now; it resets on its own' : `${o.agent.label} refused this`, ...tokens }
         // Some agents (opencode with an expired key) end the turn with no output and no error.
         if (!text && !t.acted && !t.stopped && r?.stopReason === 'end_turn') {
-          return { text: null, error: `${o.agent.label} ended its turn without replying. Its sign-in or API key may have expired: run \`${o.agent.login}\` in Terminal, then send this again.`, ...tokens }
+          return { text: null, error: `${o.agent.label} ended its turn without replying. Its sign-in or API key may have expired: run \`${o.agent.login}\` in Terminal, then send this again.`, signedOut: true, ...tokens }
         }
         // What it left running wakes it when it ends; a stopped turn's is no work to go on with.
         if (!t.stopped) terminals.outlived()
         return { text, error: null, ...tokens }
+      } catch (e) {
+        // The protocol's own "authentication required", from a session that was signed in when it opened.
+        if (e instanceof RpcError && e.code === -32000 && /auth/i.test(e.message)) throw signedOut(o.agent)
+        throw e
       } finally {
         // The last text is the reply, which lands as a message of its own,
         // in the draft's place (src/turns.ts). A stopped turn has none.
