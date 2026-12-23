@@ -8,7 +8,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import type { Attachment } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
 import { Thumb } from './Thumb.tsx'
-import { ImageViewer, type ViewerImage } from './ImageViewer.tsx'
+import { ImageViewer, type ViewerAction, type ViewerImage } from './ImageViewer.tsx'
 
 /** The tiles a grid of `n` images shows, and how many it leaves out. */
 export function gridOf(n: number): { shown: number; more: number; cols: 1 | 2 } {
@@ -16,11 +16,15 @@ export function gridOf(n: number): { shown: number; more: number; cols: 1 | 2 } 
   return { shown, more: n - shown, cols: n === 1 ? 1 : 2 }
 }
 
-export function ImageGrid({ bridge, images }: { bridge: Bridge; images: Attachment[] }) {
+/**
+ * `load` reads an image some other way than by path: a file a mate sent is
+ * read by its id, so its tile and the viewer behave like an attachment's.
+ */
+export function ImageGrid({ bridge, images, load, actions }: { bridge: Bridge; images: Attachment[]; load?: (a: Attachment) => Promise<string | null>; actions?: ViewerAction[] }) {
   const [open, setOpen] = useState<number | null>(null)
   const close = useCallback(() => setOpen(null), [])
   const { shown, more, cols } = gridOf(images.length)
-  const items = useMemo<ViewerImage[]>(() => images.map((a) => ({ name: a.name, title: a.path, load: () => preview(bridge, a.path) })), [bridge, images])
+  const items = useMemo<ViewerImage[]>(() => images.map((a) => ({ name: a.name, title: a.path, load: () => (load ? load(a) : preview(bridge, a.path)) })), [bridge, images, load])
   return (
     <>
       <div className={`image-grid cols-${cols} n-${shown}`}>
@@ -35,13 +39,13 @@ export function ImageGrid({ bridge, images }: { bridge: Bridge; images: Attachme
               aria-label={rest ? t('{name} and {n} more', { name: a.name, n: more }) : t('Open {name}', { name: a.name })}
               onClick={() => setOpen(i)}
             >
-              <Thumb bridge={bridge} a={a} />
+              <Thumb bridge={bridge} a={a} {...(load ? { load: () => load(a) } : {})} />
               {rest && <span className="image-more">+{more}</span>}
             </button>
           )
         })}
       </div>
-      {open !== null && <ImageViewer images={items} start={open} onClose={close} />}
+      {open !== null && <ImageViewer images={items} start={open} {...(actions ? { actions } : {})} onClose={close} />}
     </>
   )
 }

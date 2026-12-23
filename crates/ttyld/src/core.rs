@@ -2668,6 +2668,25 @@ impl Core {
             .ok_or_else(|| CoreError::NotFound("no such file".into()))
     }
 
+    /// A sent file as an image preview, like an attachment's. Its bytes sit
+    /// at `files/<id>` with no extension, so its name decides the mime.
+    pub fn file_preview(&self, file_id: &str) -> Result<ttyl_api::api::Preview> {
+        let (name, path) = self.file(file_id)?;
+        let mime = image_mime(Path::new(&name))
+            .ok_or_else(|| CoreError::BadRequest("previews are for images only".into()))?;
+        let meta = std::fs::metadata(&path)
+            .map_err(|_| CoreError::NotFound(format!("can't find {}", path.display())))?;
+        if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES {
+            return Err(CoreError::BadRequest(
+                "that image is too big to preview".into(),
+            ));
+        }
+        Ok(ttyl_api::api::Preview {
+            mime: mime.into(),
+            data_b64: base64::engine::general_purpose::STANDARD.encode(std::fs::read(&path)?),
+        })
+    }
+
     /// Rates a mate's reply, or clears its rating, and tells every client.
     /// The stream gets `MessageRated`, not the message again: a repeated
     /// `Message` would read as a new reply and notify or speak.

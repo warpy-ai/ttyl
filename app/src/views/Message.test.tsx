@@ -317,3 +317,59 @@ test("a helper's one long line stays whole in the body under the sender's label"
   expect(row.querySelector('.prompt')?.textContent).toContain('single menu')
   await box.unmount()
 })
+
+test('an image a mate sent shows inline and opens in the viewer; any other file stays a chip', async () => {
+  const { Message } = await import('./Box.tsx')
+  const asked: string[] = []
+  const bridge = {
+    api: async (method: string, path: string) => {
+      asked.push(`${method} ${path}`)
+      return { mime: 'image/png', data_b64: 'iVBORw0KGgo=' }
+    },
+  } as unknown as Bridge
+  const msg = (id: string, name: string): MessageView =>
+    ({ id, mate_id: 'c1', role: 'mate', text: name, created_at: Date.now(), group: null, recipients: null, reply_to: null, file: { id: `f_${id}`, name, size: 41_000 } }) as MessageView
+  const opened: [string, boolean][] = []
+  const el = (m: MessageView) => (
+    <Message
+      m={m}
+      bridge={bridge}
+      refs={{ hash: () => null, url: () => null } as Refs}
+      nameOf={(id: string) => id}
+      onArtifact={() => {}}
+      onFile={(id: string, _name: string, reveal: boolean) => void opened.push([id, reveal])}
+      speaking={false}
+      onSpeak={() => {}}
+      fresh={false}
+      onOpen={() => {}}
+    />
+  )
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+
+  await act(async () => root.render(el(msg('m1', 'anvilhex-preview.png'))))
+  // The preview came by file id, not by path, and shows as a tile.
+  expect(asked).toEqual(['GET /v1/files/f_m1/preview'])
+  const img = host.querySelector('.image-grid img.thumb') as HTMLImageElement | null
+  expect(img?.getAttribute('src')).toBe('data:image/png;base64,iVBORw0KGgo=')
+  expect(host.querySelector('.file-chip')).toBeNull()
+
+  // The tile opens the full image, with the file's own actions.
+  await act(async () => (host.querySelector('button.image-tile') as HTMLButtonElement).click())
+  expect(document.querySelector('.viewer img')).not.toBeNull()
+  const labels = [...document.querySelectorAll('.viewer button')].map((b) => b.textContent)
+  expect(labels).toContain('Show in Finder')
+  expect(labels).toContain('Open in app')
+  await act(async () => ([...document.querySelectorAll('.viewer button')].find((b) => b.textContent === 'Show in Finder') as HTMLButtonElement).click())
+  expect(opened).toEqual([['f_m1', true]])
+
+  // A file that isn't an image keeps the chip, and asks ttyld for nothing.
+  await act(async () => root.render(el(msg('m2', 'notes.md'))))
+  expect(host.querySelector('.file-chip')?.textContent).toContain('notes.md')
+  expect(host.querySelector('.image-grid')).toBeNull()
+  expect(asked).toEqual(['GET /v1/files/f_m1/preview'])
+
+  await act(async () => root.unmount())
+  host.remove()
+})

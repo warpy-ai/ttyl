@@ -20,6 +20,11 @@ export interface Pending extends Attachment {
 
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i
 
+/** Whether a name is an image ttyld can preview. */
+export function isImageName(name: string): boolean {
+  return IMAGE.test(name)
+}
+
 /** What a dropped path looks like before ttyld checks it. */
 export function fromPath(path: string): Pending {
   const trimmed = path.replace(/\/+$/, '')
@@ -104,6 +109,23 @@ export function preview(bridge: Bridge, path: string): Promise<string | null> {
       .then((r) => `data:${r.mime};base64,${r.data_b64}`)
       .catch(() => null)
     previews.set(path, p)
+  }
+  return p
+}
+
+/**
+ * The same for a file a mate sent (`send_file`): ttyld reads it by id, since
+ * its bytes sit under `files/` with no extension.
+ */
+export function filePreview(bridge: Bridge, id: string): Promise<string | null> {
+  const key = `file:${id}`
+  let p = previews.get(key)
+  if (!p) {
+    p = bridge
+      .api<{ mime: string; data_b64: string }>('GET', `/v1/files/${id}/preview`)
+      .then((r) => `data:${r.mime};base64,${r.data_b64}`)
+      .catch(() => null)
+    previews.set(key, p)
   }
   return p
 }
