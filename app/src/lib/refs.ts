@@ -52,15 +52,18 @@ function referenceToken(fileNames: Iterable<string> = []): RegExp {
 
 const TOKEN = referenceToken()
 
-// Punctuation that ends a sentence rather than a URL.
+// Punctuation that ends a sentence rather than a URL, and the quotes a URL is
+// wrapped in. The token above never matches a quote inside a URL; marked's
+// autolinker does, so the markdown renderer trims one off the same way.
+const ENDS = /[.,;:!?*“”‘’"'\x60]+$/
 export function trimUrl(url: string): string {
-  let u = url.replace(/[.,;:!?*]+$/, '')
+  let u = url.replace(ENDS, '')
   // A closing bracket belongs to the URL only when it opened one.
   while (/[)\]]$/.test(u)) {
     const close = u.endsWith(')') ? ')' : ']'
     const open = close === ')' ? '(' : '['
     if (u.split(open).length >= u.split(close).length) break
-    u = u.slice(0, -1).replace(/[.,;:!?*]+$/, '')
+    u = u.slice(0, -1).replace(ENDS, '')
   }
   return u
 }
@@ -133,6 +136,15 @@ export function artifactRefSegments(fileNames: Iterable<string>): (text: string)
 export interface RefTarget {
   /** Shown on hover: where the click goes. */
   title: string
+  /** The address to put on the anchor, where the reference has one, so the
+   * link can be copied and read in the status bar; the click still goes
+   * through `open`. Left out, the anchor carries `#`. */
+  href?: string
+  /** The words to show for a bare link, where the surface wants them exactly
+   * as written: the Captain's chat keeps the whole URL so a reply still copies
+   * as the Captain wrote it. Left out, a box's short label is used
+   * (`urlLabel`: github.com/o/r/pull/12 reads as o/r#12). */
+  label?: string
   /** `how.meta`: Mod-click, which opens GitHub links on github.com. */
   open(how?: { meta: boolean }): void
 }
@@ -141,6 +153,22 @@ export interface RefTarget {
 export interface Refs {
   hash(n: number, repo?: string): RefTarget | null
   url(url: string): RefTarget | null
+  /**
+   * Where a name in backticks goes, for a surface that knows some of them: the
+   * Captain's chat opens the artifact a filename names (#1041). A box leaves
+   * this out and every `code` span stays plain code. `published` is false for
+   * a name the generic scan guessed out of prose rather than one the writer
+   * put in backticks or `segments` recognised, so `plan.md.bak` doesn't open
+   * `plan.md`.
+   */
+  code?(name: string, published: boolean): RefTarget | null
+  /**
+   * How this surface picks references out of prose, where the generic scan
+   * isn't enough: the Captain's chat knows its workspace's artifact names, so
+   * `Launch plan (draft).pdf` and `SALES.CSV` are references there and only
+   * there (`artifactRefSegments`). Left out, `refSegments` does the picking.
+   */
+  segments?(text: string): Segment[]
 }
 
 /** The GitHub page for #N in `repo`; GitHub sends an issue URL on to the pull request. */

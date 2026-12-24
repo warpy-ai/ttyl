@@ -15,7 +15,7 @@ import { AnimatePresence, motion, useReducedMotion, type Transition, type Varian
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { cn } from './utils.ts'
-import { refSegments, urlLabel, type Refs, type RefTarget } from '../../lib/refs.ts'
+import { refSegments, trimUrl, urlLabel, type Refs, type RefTarget } from '../../lib/refs.ts'
 import {
     alertOf,
     BLOCKISH,
@@ -147,7 +147,7 @@ const CODE = 'md-code'
 function RefLink({ target, chip, children }: { target: RefTarget; chip?: boolean; children: React.ReactNode }) {
     return (
         <a
-            href="#"
+            href={target.href ?? '#'}
             className={chip ? 'ref-link ref-chip' : 'ref-link'}
             title={target.title}
             onClick={(e) => {
@@ -187,15 +187,24 @@ function word(ctx: Ctx, node: React.ReactNode): React.ReactNode {
     )
 }
 
+// ttyl: a name in backticks that the surface can open (refs.code) is a link;
+// every other one is plain code, which is what a box always gets.
+function CodeRef({ ctx, text, published = true }: { ctx: Ctx; text: string; published?: boolean }) {
+    const target = ctx.refs?.code?.(text, published) ?? null
+    const code = <code className={CODE}>{text}</code>
+    return target ? <RefLink target={target}>{code}</RefLink> : code
+}
+
 // ttyl: prose with its references picked out (lib/refs.ts).
 function refText(text: string, ctx: Ctx, key: number): React.ReactNode[] {
     const refs = ctx.refs!
-    return refSegments(text).flatMap((seg, n): React.ReactNode[] => {
+    return (refs.segments ?? refSegments)(text).flatMap((seg, n): React.ReactNode[] => {
         if (seg.t === 'text') {
             return words(seg.s, ctx, `${key}-${n}`)
         }
         if (seg.t === 'code') {
-            return ctx.autoCode === false ? words(seg.s, ctx, `${key}-${n}`) : [word(ctx, <code className={CODE}>{seg.s}</code>)]
+            if (ctx.autoCode === false) return words(seg.s, ctx, `${key}-${n}`)
+            return [word(ctx, <CodeRef ctx={ctx} text={seg.s} published={seg.published === true} />)]
         }
         const target = seg.t === 'url' ? refs.url(seg.url) : refs.hash(seg.n, seg.repo)
         const label = seg.t === 'url' ? urlLabel(seg.url) : seg.s
@@ -442,25 +451,40 @@ function renderElement(el: Element, w: Walk, key: string): React.ReactNode {
     }
     switch (tag) {
         case 'code':
-            return <React.Fragment key={key}>{word(ctx, <code className={CODE}>{el.textContent}</code>)}</React.Fragment>
+            return <React.Fragment key={key}>{word(ctx, <CodeRef ctx={ctx} text={el.textContent ?? ''} />)}</React.Fragment>
         case 'a': {
-            const href = el.getAttribute('href') ?? ''
+            const raw = el.getAttribute('href') ?? ''
             const children = renderChildren(el, { ...w, inLink: true })
             const text = el.textContent ?? ''
-            // a bare URL reads short: github.com/o/r/pull/12 as o/r#12
-            const label = el.children.length === 0 && text === href ? [word(ctx, urlLabel(href))] : children
+            // ttyl: marked's autolinker keeps a closing quote or a full stop
+            // that ended the sentence rather than the URL, and percent-encodes
+            // it into the href. Where the text it came from ends past the URL
+            // (lib/refs.ts trimUrl) the link is the URL alone and the
+            // punctuation stays the words it belongs to, so the reply still
+            // reads and copies as it was written.
+            const cut = el.children.length === 0 ? trimUrl(text) : text
+            const tail = cut !== text && raw.startsWith(cut) ? text.slice(cut.length) : ''
+            const bare = el.children.length === 0 && (text === raw || !!tail)
+            const href = tail ? cut : raw
             const target = safeHref(href) && ctx.refs ? ctx.refs.url(href) : null
-            if (target) {
-                return (
-                    <RefLink key={key} target={target}>
-                        {label}
-                    </RefLink>
-                )
-            }
-            return (
+            // a bare URL reads short: github.com/o/r/pull/12 as o/r#12, unless
+            // the surface asked for it whole.
+            const label = bare ? [word(ctx, target?.label ?? urlLabel(href))] : children
+            const link = target ? (
+                <RefLink key={key} target={target}>
+                    {label}
+                </RefLink>
+            ) : (
                 <span key={key} className={safeHref(href) ? 'md-link' : undefined}>
                     {label}
                 </span>
+            )
+            if (!tail) return link
+            return (
+                <React.Fragment key={key}>
+                    {link}
+                    {word(ctx, tail)}
+                </React.Fragment>
             )
         }
         case 'img':

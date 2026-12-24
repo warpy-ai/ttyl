@@ -56,6 +56,7 @@ import { CREW_TAB, type CrewView } from '../lib/crew.ts'
 import { BrowserSurface } from './BrowserSurface.tsx'
 import { PullPicker } from '../components/PullPicker.tsx'
 import { dropPages } from '../lib/pages.ts'
+import { clampWidth, loadWidth, saveWidth, splitStep } from '../lib/split.ts'
 import { loadDock, loadPanel, nextSurfaceTab, parseSurfaceTab, saveDock, savePanel as savePanelTabs, type Dock, type SurfaceBackends, type SurfaceKind } from '../lib/surfaces.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { editInPanel, queueAction, takeBack } from '../lib/queue.ts'
@@ -666,14 +667,7 @@ export const PANEL_DEFAULT = 360
 const PANEL_MIN = 260
 const MAIN_MIN = 320
 const PANEL_KEY = 'ttyl.panel-width'
-function savedPanelWidth(): number {
-  try {
-    const n = Number(localStorage.getItem(PANEL_KEY))
-    return n >= PANEL_MIN ? n : PANEL_DEFAULT
-  } catch {
-    return PANEL_DEFAULT
-  }
-}
+const savedPanelWidth = () => loadWidth(PANEL_KEY, PANEL_DEFAULT, PANEL_MIN)
 /** The side panel's tabs once subagents and helpers come and go (`known`
  * holds the ones still here): a tab for one that left closes, and if it was in
  * front, the last tab left takes its place. Every other tab stays. */
@@ -697,7 +691,7 @@ export function afterSim(tabs: string[]): { tabs: string[]; active: string } {
 const withTab = (tabs: string[], id: string) => (tabs.includes(id) ? tabs : [...tabs, id])
 
 export function clampPanel(w: number, row: number): number {
-  return Math.round(Math.max(PANEL_MIN, Math.min(w, row - MAIN_MIN)))
+  return clampWidth(w, row, PANEL_MIN, MAIN_MIN)
 }
 
 /** Seconds a reply took, when it is worth a line: over five seconds and
@@ -935,9 +929,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const [panelW, setPanelW] = useState(savedPanelWidth)
   const savePanel = (w: number) => {
     setPanelW(w)
-    try {
-      localStorage.setItem(PANEL_KEY, String(w))
-    } catch {}
+    saveWidth(PANEL_KEY, w)
   }
   const [dragging, setDragging] = useState(false)
   const startSplit = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -967,7 +959,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   }
   const splitKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const width = row.current?.clientWidth ?? 0
-    const step = e.shiftKey ? 64 : 16
+    const step = splitStep(e.shiftKey)
     if (e.key === 'ArrowLeft') (e.preventDefault(), savePanel(clampPanel(panelW + step, width)))
     if (e.key === 'ArrowRight') (e.preventDefault(), savePanel(clampPanel(panelW - step, width)))
   }

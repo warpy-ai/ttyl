@@ -10,7 +10,7 @@
 // window (views/SettingsWindow.tsx), a sheet here only in the browser demo.
 
 import { toggleChatWith } from '../lib/chatWith.ts'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Bridge, Shell } from '../lib/bridge.ts'
 import type { Attention, MateView } from '../lib/types.ts'
 import { createStage, type Sheet, type StageState } from '../lib/stage.ts'
@@ -20,6 +20,7 @@ import { GROUPS, groupMates, rowLine } from '../lib/inbox.ts'
 import { isOpen, loadGroupOpen, saveGroupOpen, type GroupOpen } from '../lib/groupOpen.ts'
 import { askSummary } from '../lib/panel-status.ts'
 import { MIN_W, PANEL_W, SPACING, Tiling, type Edge, type Rect } from '../lib/tiling.ts'
+import { clampWidth, loadWidth, saveWidth, splitStep } from '../lib/split.ts'
 import { setAppearance, useAppearance } from '../lib/appearance.ts'
 import type { Appearance } from '../lib/theme.ts'
 import { useWindowShortcuts } from '../lib/shortcuts.ts'
@@ -66,6 +67,21 @@ const INBOX_W = 260
 const ROUTER_W = 452
 /** The router's side panel, beside its chat (#767). */
 const ROUTER_SIDE_W = 380
+/** The narrowest the Captain's chat column gets when the owner drags it in. */
+export const CAPTAIN_MIN = 300
+/** The width the owner dragged the Captain's inner edge to, kept across launches. */
+const CAPTAIN_KEY = 'ttyl.captain-width'
+
+/**
+ * The Captain's chat column: the width the owner dragged it to, kept inside
+ * its own minimum and the MIN_W a box needs beside it (`saved` is 0 where the
+ * owner has never dragged it, which takes the brief's 452px, less on a narrow
+ * window). Its side panel is added on top of this by `routerWidth`.
+ */
+export function captainBase(view: { w: number }, x: number, saved: number, gap: number, margin: number): number {
+  const fallback = Math.round(Math.min(ROUTER_W, Math.max(CAPTAIN_MIN, view.w * 0.4)))
+  return clampWidth(saved || fallback, view.w - x - gap - margin, CAPTAIN_MIN, MIN_W)
+}
 
 /** The router's width: its side panel adds ROUTER_SIDE_W only when the boxes keep MIN_W beside it (#767). */
 export function routerWidth(view: { w: number }, x: number, base: number, side: boolean, gap: number, margin: number): { w: number; side: boolean; fits: boolean } {
@@ -185,6 +201,9 @@ export function Window({ shell, sheet }: Props) {
       return next
     })
   const toggleRouterSide = (open: boolean) => patchSide({ open })
+  // The Captain's inner edge, dragged over the boxes (0 until the owner does).
+  const [captainW, setCaptainW] = useState(() => loadWidth(CAPTAIN_KEY, 0, CAPTAIN_MIN))
+  const [splitting, setSplitting] = useState(false)
   // The stage keeps the peek, so Mod+1–9, the inbox or a notification peeks too, and only it counts as shown.
   const peek = routerOnly ? s.peek : null
   const onlyList = [...wsList.values()].filter((w) => w.crew && w.chat_with === 'router').map((w) => w.n)
@@ -318,7 +337,7 @@ export function Window({ shell, sheet }: Props) {
   const railX = margin + (inbox ? INBOX_W + gap : 0)
   const routerX = railX + (routerOnly ? RAIL_W + gap : 0)
   // Router only: the chat takes all the room the rail leaves.
-  const routerBase = routerOnly ? Math.max(300, view.w - routerX - margin) : Math.round(Math.min(ROUTER_W, Math.max(300, view.w * 0.4)))
+  const routerBase = routerOnly ? Math.max(CAPTAIN_MIN, view.w - routerX - margin) : captainBase(view, routerX, captainW, gap, margin)
   const sized = routerOnly ? { w: routerBase, side: routerSide, fits: true, alone: false } : routerLayout(view, routerX, { base: routerBase, side: routerSide, gap, margin, boxes: s.open.size, away: !!(s.call || s.crew) })
   // Alone, or expanded over the boxes: the router is the window, its lines a centred column.
   const routerFill = routerExpanded || (routerOn && sized.alone)
@@ -327,6 +346,54 @@ export function Window({ shell, sheet }: Props) {
   const area = boxArea(view, left, panelStyle)
   // Expanded, the router covers the whole box area, the inbox and rail columns included (as an expanded box does).
   const routerFull = boxArea(view, margin, panelStyle)
+  // The Captain's inner edge: a divider in the gap between its panel and the
+  // boxes, dragged either way, stepped with the arrow keys, double-clicked
+  // back to the brief's width — the mate panel's divider (views/Box.tsx),
+  // mirrored, since the Captain sits to the left of what it pushes.
+  // It is hidden wherever the width isn't the owner's to set: Captain only and
+  // expanded fill the window, and alone the panel already takes the free room.
+  const splitShown = routerOn && !routerOnly && !routerExpanded && !sized.alone
+  // What the panel's side panel adds past the chat column, so a drag on the
+  // tile's outer edge still lands on the chat column's width. In a ref as
+  // well: widening the chat can leave the side panel no room, and
+  // `routerWidth` drops it mid-drag, so the pointer keeps landing on the edge
+  // it grabbed rather than jumping 380px.
+  const sideExtra = routerW - routerBase
+  const sideExtraRef = useRef(sideExtra)
+  sideExtraRef.current = sideExtra
+  const splitRoom = view.w - routerX - gap - margin
+  const saveCaptain = (w: number) => {
+    setCaptainW(w)
+    saveWidth(CAPTAIN_KEY, w)
+  }
+  const clampCaptain = (w: number) => clampWidth(w, splitRoom, CAPTAIN_MIN, MIN_W)
+  const startCaptainSplit = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const handle = e.currentTarget
+    handle.setPointerCapture(e.pointerId)
+    let w = routerBase
+    setSplitting(true)
+    const move = (ev: PointerEvent) => {
+      w = clampCaptain(ev.clientX - routerX - sideExtraRef.current)
+      setCaptainW(w)
+    }
+    const up = () => {
+      handle.removeEventListener('pointermove', move)
+      handle.removeEventListener('pointerup', up)
+      handle.removeEventListener('pointercancel', up)
+      setSplitting(false)
+      saveCaptain(w)
+    }
+    handle.addEventListener('pointermove', move)
+    handle.addEventListener('pointerup', up)
+    handle.addEventListener('pointercancel', up)
+  }
+  const captainSplitKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const step = splitStep(e.shiftKey)
+    if (e.key === 'ArrowRight') (e.preventDefault(), saveCaptain(clampCaptain(routerBase + step)))
+    if (e.key === 'ArrowLeft') (e.preventDefault(), saveCaptain(clampCaptain(routerBase - step)))
+  }
   // Focus mode: the box is the bar's width, centred, as tall as the boxes.
   const barW = Math.min(BAR_W, Math.max(0, view.w - 16))
   const panel: Rect = { x: (view.w - barW) / 2, y: area.y, w: barW, h: area.h }
@@ -404,7 +471,7 @@ export function Window({ shell, sheet }: Props) {
   // maximize and close takes 120px elsewhere (both measured).
   const titleEnd = (platform === 'mac' ? 40 : 120) + 80 + (update.banner ? 200 : 0)
   return (
-    <div className={`window${s.focused && !s.sheet ? ' has-focus' : ''}${focus ? ' focus-mode' : ''}`} style={{ ['--bar-rest' as string]: `${BAR_REST}px` }}>
+    <div className={`window${s.focused && !s.sheet ? ' has-focus' : ''}${focus ? ' focus-mode' : ''}${splitting ? ' splitting' : ''}`} style={{ ['--bar-rest' as string]: `${BAR_REST}px` }}>
       <div className={`window-title${platform === 'mac' ? '' : ' own-controls'}`} data-tauri-drag-region>
         {platform === 'mac' && <div className="window-lights" data-tauri-drag-region />}
         {/* The sidebar opens on the left, so its switch sits there, after the traffic lights (as in Rex). */}
@@ -550,6 +617,23 @@ export function Window({ shell, sheet }: Props) {
             onChatWith={() => chatWithKeyRef.current()}
           />
         </div>
+      )}
+      {splitShown && (
+        <div
+          className="router-split"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t("Resize the Captain's panel")}
+          aria-valuenow={routerW}
+          aria-valuemin={CAPTAIN_MIN + sideExtra}
+          aria-valuemax={clampCaptain(splitRoom) + sideExtra}
+          tabIndex={0}
+          title={t('Drag to resize. Double-click to reset.')}
+          style={{ position: 'absolute', left: routerX + routerW, top: area.y, width: Math.max(gap, 6), height: area.h, zIndex: 7 }}
+          onPointerDown={startCaptainSplit}
+          onDoubleClick={() => saveCaptain(clampCaptain(ROUTER_W))}
+          onKeyDown={captainSplitKey}
+        />
       )}
       {s.call && (
         <Call
