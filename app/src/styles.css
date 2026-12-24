@@ -3786,6 +3786,18 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-panel.focused { box-shadow: inset 0 0 0 1px var(--p-ring); }
 /* Its line and corner are a box's (views/inline.css, views/reading.css): the corner sits over the main column's foot. */
 .router-main { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%; }
+/* The Captain's inner edge (views/Window.tsx): the mate panel's divider
+   (.sub-split) in the gap between the panel and the boxes, so a drag either
+   way widens or narrows the Captain over the main window. */
+.router-split { outline: none; cursor: col-resize; touch-action: none; }
+.router-split::before { content: ''; position: absolute; inset: 0 -4px; }
+.router-split::after {
+  content: ''; position: absolute; top: 50%; left: 50%; width: 3px; height: 32px; margin: -16px 0 0 -1.5px;
+  border-radius: 2px; background: var(--text-dim); opacity: 0; transition: opacity 120ms;
+}
+.router-split:hover::after, .router-split:focus-visible::after, .window.splitting .router-split::after { opacity: 0.6; }
+.window.splitting { cursor: col-resize; user-select: none; -webkit-user-select: none; }
+
 .router-side { flex: none; width: 380px; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--edge); }
 .router-side-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; }
 .router-side-body .set-page { padding: 0; min-height: 0; }
@@ -3840,7 +3852,47 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-line.mate .router-from .router-time { margin-left: auto; }
 /* Not `.progress`: that is the app's 3px bar, which would swallow the line. */
 .router-note.router-progress .talk-icon { color: var(--working); }
+/* The work strip under the Captain's header (components/CaptainWork.tsx):
+   one quiet line of counts, opening into who is doing what, what is waiting,
+   and what needs the owner. Amber while anything needs them, the working blue
+   while the crew runs, dim when it is only reporting the day. */
+.captain-work { flex: none; border-bottom: 1px solid var(--edge); font-size: 12px; line-height: 18px; }
+.captain-work-head {
+  display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box;
+  padding: 6px 12px 6px 16px; border: 0; background: none; color: var(--text-dim); font: inherit; text-align: left; cursor: pointer;
+}
+.captain-work-head:hover { background: var(--fill-soft); }
+.captain-work-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text-dim); }
+.captain-work-dot.working { background: var(--working); animation: sub-pulse 1.6s ease-in-out infinite; }
+.captain-work-dot.needs { background: var(--ask); }
+@media (prefers-reduced-motion: reduce) { .captain-work-dot.working { animation: none; } }
+.captain-work.needs .captain-work-sum { color: var(--ask); }
+.captain-work.working .captain-work-sum { color: var(--text); }
+.captain-work-sum { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.captain-work-chev { flex: none; margin-left: 4px; color: var(--text-dim); transition: transform 140ms var(--ease); }
+.captain-work.open .captain-work-chev { transform: rotate(180deg); }
+.captain-work-body { display: flex; flex-direction: column; gap: 8px; padding: 2px 12px 10px 16px; max-height: 32vh; overflow-y: auto; }
+.captain-work-body::-webkit-scrollbar { display: none; }
+.captain-work-group h4 { margin: 0 0 2px; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-dim); text-transform: none; }
+.captain-work-group ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.captain-work-group li { display: flex; align-items: baseline; gap: 6px; overflow-wrap: anywhere; }
+.captain-work-group p { margin: 0; }
+.captain-work-who { flex: none; color: var(--text); font-weight: 500; }
+button.captain-work-who { border: 0; padding: 0; background: none; font: inherit; font-weight: 500; cursor: pointer; }
+.captain-work-run { flex: none; font-size: 11px; }
+.captain-work-what { min-width: 0; }
+.captain-work-tag { flex: none; padding: 0 5px; border-radius: 5px; background: var(--fill); color: var(--text-dim); font-size: 11px; line-height: 16px; }
+.captain-work-group.needs .captain-work-tag { background: color-mix(in srgb, var(--ask) 18%, transparent); color: var(--ask); }
+.captain-work-tag.back { background: color-mix(in srgb, var(--ask) 14%, transparent); color: var(--ask); }
+
 .router-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A reply renders as a box's does, GitHub-flavoured markdown through
+   components/Reply.tsx: it sets its own breaks and spacing, so the pre-wrap
+   the owner's own typed words need would double every blank line here. Only
+   what the panel is too narrow for scrolls: a wide table or a long code line. */
+.router-text-md { white-space: normal; }
+.router-md { font-size: inherit; }
+.router-md :is(.md-cb, .md-table) { max-width: 100%; }
 .router-card { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 12px; background: var(--p-raised); }
 .router-card > .router-text { color: var(--text); }
 .router-card-head { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px; color: var(--text-dim); }

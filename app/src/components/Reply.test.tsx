@@ -45,3 +45,26 @@ test('once its grammar loads, a code block keeps every row, empty ones included'
   await act(async () => root.unmount())
   host.remove()
 })
+
+test('a backticked name inside a link stays plain code, so one click opens one thing', () => {
+  // The Captain's chat resolves names in backticks to artifacts. Inside a
+  // markdown link that would nest an anchor in an anchor: RefLink stops the
+  // default but not the bubble, so a click opened the artifact and the URL.
+  const refs = {
+    hash: () => null,
+    url: (url: string) => ({ kind: 'url' as const, url, title: url }),
+    code: (name: string) => ({ kind: 'artifact' as const, id: 'a_1', title: name, version: 1 }),
+  }
+  const linked = renderToStaticMarkup(
+    <Reply text="[the `plan.md` doc](https://example.com)" fresh={false} refs={refs as never} />,
+  )
+  expect(linked).toContain('<code')
+  expect(linked).toContain('plan.md')
+  // One anchor, the link's own; the code span inside it carries no target.
+  expect(linked.match(/<a /g) ?? []).toHaveLength(1)
+
+  // On its own the same name is still a link, or the Captain loses the feature.
+  const alone = renderToStaticMarkup(<Reply text="see `plan.md`" fresh={false} refs={refs as never} />)
+  expect(alone.match(/<a /g) ?? []).toHaveLength(1)
+  expect(alone).toContain('plan.md')
+})

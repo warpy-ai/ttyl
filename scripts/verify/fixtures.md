@@ -14,6 +14,7 @@ The daemon behind them is `app/src/lib/demo.ts`.
 | `?crew&captain=s3`, `s4`, `s6` | The steer and bounds stories. |
 | `?seed=settings` | Every settings page filled in: signed in, Tailscale up, two paired devices. |
 | `?seed=sent-image` | Mate #1's box with an image you attached, an image the mate generated and sent (`send_file`), and a `.md` it sent. Open the box from Project Home's first thread, then scroll to the end. The fixture for `.image-grid`, `img.thumb` and `.file-chip` in one place. |
+| `?crew&team&seed=markdown` | The same, with a Captain transcript of four replies carrying every markdown piece the panel renders: a heading, bold, a bulleted list with inline code, a GFM table, a fenced diff whose longest line is wider than 452px, a blockquote, an artifact name and a bare https link. The fixture for `.router-text-md`. Works without `&team` too, where the panel fills the window instead. |
 | `?seed=captain-refs` | Two artifacts of one title, so the Captain's `#` picker has a duplicate. |
 | `?catalog=held` | The model catalog with something wrong on each agent. |
 | `?catalog=signed-out` | A mate whose agent is signed out: the chat's sign-in card (`.sign-in`). Any line ending in Enter in its terminal finishes the login. |
@@ -27,6 +28,8 @@ Reaching a surface once the page is up:
 | Surface | How | Selector |
 | --- | --- | --- |
 | Captain panel over the project | Mod+0 | `.router-lines .router-text` |
+| The Captain's inner edge | Mod+0, then Mod+1 to open a box beside it | `.router-split` |
+| The Captain's work strip | Mod+0 under `?crew` | `.captain-work-head`, `.captain-work-group` |
 | Project Home's answer | Mod+P, then **ask something** | `.home-captain-owner`, `.home-captain-text` |
 | The Captain composer | — | `.inline-composer textarea` |
 | Project Home's composer | — | `.home-ask textarea` |
@@ -39,3 +42,8 @@ run covers both "prose selects" and "controls do not".
 Counts here come from `probe.mjs`, not from reading `demo.ts`. If one looks
 wrong, probe it and correct the row — a stale catalogue costs the next mate the
 run it was meant to save.
+
+The divider only exists while a box shares the window: with none open, or in
+Captain only or expanded, the panel already takes the free room and
+`views/Window.tsx` leaves it out. `?crew&team` opens no box by itself, so a run
+that wants the divider presses Mod+1 after Mod+0.

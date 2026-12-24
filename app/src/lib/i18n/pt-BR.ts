@@ -955,6 +955,7 @@ const ptBR: Record<string, string> = {
   "Claude Code asks once whether to load ttyl's channel. Accept it in the terminal.": 'O Claude Code pergunta uma vez se pode carregar o canal do ttyl. Aceite no terminal.',
   'Open terminal': 'Abrir o terminal',
   'Resize the side panel': 'Redimensionar o painel lateral',
+  "Resize the Captain's panel": 'Redimensionar o painel do Capitão',
   'Drag to resize. Double-click to reset.': 'Arraste pra redimensionar. Clique duas vezes pra voltar ao padrão.',
   'Something went wrong.': 'Algo deu errado.',
   'Restart': 'Reiniciar',
@@ -3072,6 +3073,26 @@ const ptBR: Record<string, string> = {
   'They send themselves once you pick one here or the provider is back.': 'Elas saem sozinhas quando você escolher um aqui ou o provedor voltar.',
   'This message waits here with its files and sends itself once you pick a model the Captain can use, or the provider is back.':
     'Esta mensagem fica aqui com os arquivos dela e sai sozinha quando você escolher um modelo que o Capitão possa usar, ou o provedor voltar.',
+
+  // The Captain's work strip (components/CaptainWork.tsx, lib/captainWork.ts).
+  'What the crew is doing now, from the crew board': 'O que a equipe está fazendo agora, direto do quadro da equipe',
+  'In {stage}': 'Em {stage}',
+  'Finished today': 'Terminou hoje',
+  'Asks': 'Pede',
+  '{n} mate is working': '{n} parça trabalhando',
+  '{n} mates are working': '{n} parças trabalhando',
+  '{n} run is waiting for a free mate': '{n} execução esperando um parça livre',
+  '{n} runs are waiting for a free mate': '{n} execuções esperando um parça livre',
+  'Blocked: {task}': 'Travado: {task}',
+  'You are holding {stage}; it hands nothing out until you release it.': 'Você segurou {stage}; ele não passa nada adiante até você soltar.',
+  'Asks you to merge {pr}': 'Pede pra você fazer merge de {pr}',
+  'All clear': 'Tudo em dia',
+  'Nothing running': 'Nada rodando',
+  '{n} working': '{n} trabalhando',
+  '{n} waiting': '{n} esperando',
+  '{n} merged': '{n} com merge',
+  '{n} came back for you': '{n} voltou pra você',
+  '{n} started': '{n} começou',
 }
 
 export default ptBR

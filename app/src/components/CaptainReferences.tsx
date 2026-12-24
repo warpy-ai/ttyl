@@ -4,7 +4,7 @@ import { mergeArtifact } from '../lib/artifacts.ts'
 import { t } from '../lib/i18n/index.ts'
 import { keyIndex, matches } from '../lib/keys.ts'
 import { hashQuery, insertLink, matchLinkables, mateLinkables } from '../lib/linkables.ts'
-import { artifactRefSegments, trimUrl, type Segment } from '../lib/refs.ts'
+import { artifactRefSegments, trimUrl, type Refs, type Segment } from '../lib/refs.ts'
 import type { CaptainArtifact, RouterChatRef } from '../lib/routerChat.ts'
 import { label } from '../lib/store.ts'
 import type { ArtifactView, MateView } from '../lib/types.ts'
@@ -130,6 +130,47 @@ function pinnedByName(refs: RouterChatRef[] = []): Map<string, { id: string; tit
     for (const name of [ref.source, ref.title]) if (name) pinned.set(name.toLowerCase(), { id: ref.id, title: ref.title, version: ref.version })
   }
   return pinned
+}
+
+/**
+ * What the Captain's chat knows to resolve, for the markdown renderer
+ * (components/Reply.tsx): a link opens in the owner's browser, `#12` opens
+ * that mate's box, and a filename in backticks opens the artifact it names —
+ * the exact version ttyld pinned to this line where it named one (#1041),
+ * else the newest of that name in the workspace. Anything it doesn't know
+ * stays plain text, as it does in a box.
+ */
+export function captainRefs({ bridge, mates, artifacts, refs, onOpen }: {
+  bridge: Bridge
+  mates: ReadonlyMap<number, MateView>
+  artifacts: ReplyArtifacts
+  refs?: RouterChatRef[]
+  onOpen?: (id: string) => void
+}): Refs {
+  const pinned = pinnedByName(refs)
+  return {
+    url: (href) => ({ title: href, href, label: href, open: () => void bridge.openUrl(href).catch(() => {}) }),
+    hash: (n, repo) => {
+      const mate = repo ? undefined : mates.get(n)
+      if (!mate || !onOpen) return null
+      return { title: t('Open {name}', { name: label(mate) }), open: () => onOpen(mate.id) }
+    },
+    segments: artifacts.segments,
+    code: (name, published) => {
+      if (!published) return null
+      const pin = pinned.get(name.toLowerCase())
+      // A pin names one artifact. If this workspace's list hasn't got it, the
+      // name stays plain code: another artifact of that name is not what the
+      // line meant.
+      const artifact = pin ? artifacts.byId.get(pin.id) : artifacts.byName.get(name.toLowerCase())
+      if (!artifact) return null
+      const version = pin ? pin.version : artifact.latest
+      return {
+        title: t('Open {name}', { name: artifact.title || artifact.name }),
+        open: () => void bridge.openArtifact(artifact.mate_id, { id: artifact.id, title: artifact.title, kind: artifact.kind, version }).catch(() => {}),
+      }
+    },
+  }
 }
 
 export function CaptainReply({ bridge, text, mates, artifacts, refs, onOpen }: {

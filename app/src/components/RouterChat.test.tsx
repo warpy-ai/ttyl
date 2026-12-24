@@ -71,11 +71,14 @@ test("Captain replies open workspace mates, the newest matching artifact and exa
     { id: 'c_2', number: 35, name: 'elsewhere', workspace: 3, status: 'idle' },
   ], (id) => void opened.push(id))
   const reply = el.querySelector('.router-line.router .router-text')!
-  const targets = [...reply.querySelectorAll<HTMLElement>('button, a')]
+  const targets = [...reply.querySelectorAll<HTMLElement>('.ref-link')]
   expect(reply.textContent).toBe(text)
   expect(targets.map((target) => target.textContent)).toEqual(['#34', 'plan.md', 'SALES.CSV', 'flow.mmd', 'Launch plan (draft).pdf', url, url])
-  expect([...reply.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual([url, url])
-  expect(reply.querySelector(':scope > code')?.textContent).toBe('missing.md')
+  // A link carries its address, so it reads in the status bar and copies; a
+  // mate or an artifact has none and clicks through to the app.
+  expect(targets.map((link) => link.getAttribute('href'))).toEqual(['#', '#', '#', '#', '#', url, url])
+  // A filename this workspace has no artifact for stays plain code.
+  expect([...reply.querySelectorAll('code')].map((c) => c.textContent)).toContain('missing.md')
   for (const target of targets) await act(async () => target.click())
   expect(opened).toEqual(['c_1', ['c_1', 'a1', 3], ['c_1', 'table', 3], ['c_1', 'diagram', 3], ['c_1', 'pdf', 3], url, url])
   await done()
@@ -992,7 +995,9 @@ test('the delegated conversation reads as its mates’, with each published vers
     'eng#104100:00',
   ])
   expect([...el.querySelectorAll('.router-line.mate .router-text')].map((p) => p.textContent)).toEqual([
-    'I reviewed the spec.\nHere are the criteria.',
+    // One line break inside a reply is a <br>, as markdown renders it, so the
+    // break shows on screen without a newline of its own in the text.
+    'I reviewed the spec.Here are the criteria.',
     'Criteria evidence',
     'Criteria evidence',
     'The revised evidence covers both criteria: see evidence.md.',
@@ -1014,7 +1019,7 @@ test('the delegated conversation reads as its mates’, with each published vers
   ])
   for (const chip of chips) await act(async () => chip.click())
   // The name in the words opens the version that update published, not the newest artifact of that name.
-  const named = [...el.querySelectorAll<HTMLElement>('.router-line.mate .router-text button')].at(-1)!
+  const named = [...el.querySelectorAll<HTMLElement>('.router-line.mate .router-text .ref-link')].at(-1)!
   expect(named.textContent).toBe('evidence.md')
   await act(async () => named.click())
   expect(opened).toEqual([
@@ -1045,8 +1050,34 @@ test('a pinned artifact the workspace list hasn’t got stays plain text, not an
   } as unknown as Shell
   const { el, done } = await mount(bridge, [{ id: 'c_eng', number: 4, name: 'eng', workspace: 2, status: 'idle' }])
   const words = el.querySelector('.router-line.mate .router-text')!
-  expect(words.querySelector('button')).toBeNull()
+  expect(words.querySelector('.ref-link')).toBeNull()
   expect(words.querySelector('code')!.textContent).toBe('evidence.md')
   expect(opened).toEqual([])
   await done()
+})
+
+test('the work strip counts this workspace only, not another project’s mates and approvals', async () => {
+  // Window hands every workspace's mates and helpers down, and the daemon's
+  // approvals are app-wide; the strip must narrow both or workspace 2's
+  // Captain reports workspace 3's work as its own.
+  const bridge = { api: () => Promise.resolve({ workspace: 2, messages: [] }), onEvent: () => () => {} } as unknown as Shell
+  const { RouterPanel } = await import('./RouterChat.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  const here = { id: 'c_here', number: 4, name: 'eng', status: 'waiting', slot: 1, unread: 0, workspace: 2 }
+  const away = { id: 'c_away', number: 9, name: 'other', status: 'error', status_note: 'Hit a problem', slot: 2, unread: 0, workspace: 3 }
+  const state = {
+    mates: [here, away],
+    helpers: [],
+    approvals: [{ id: 'ap_away', mate_id: 'c_away', tool_name: 'Write', description: 'Edit a file', created_at: 1 }],
+  }
+  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, mates: [here, away], state } as never)))
+  await tick()
+  // Nothing from workspace 3: no "needs you" count, and no row naming it.
+  const strip = el.querySelector('.captain-work')
+  expect(strip?.textContent ?? '').not.toContain('other')
+  expect(strip?.textContent ?? '').not.toContain('needs you')
+  expect(strip?.textContent ?? '').not.toContain('need you')
+  await act(async () => (root.unmount(), el.remove()))
 })
