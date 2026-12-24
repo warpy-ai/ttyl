@@ -271,6 +271,10 @@ Queued work follows the map: when a stage changes role, its queued tasks move
 to the new role, and those of a stage the map no longer has go to the first
 stage. A role nobody fills gets its "Start one?" card at once.
 
+`ttyl crew decide <task> cancel` drops a task no mate has started, and only
+that one; a paused run is forgotten with its last task. A task that needs it
+asks the owner, as after a failure.
+
 ## The `crew` tool
 
 Read-only, and available to every mate; in a workspace without a coding team it answers that there is no crew map. Otherwise it returns the map and, per stage, its mates with busy or idle and

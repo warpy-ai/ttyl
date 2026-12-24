@@ -1325,6 +1325,30 @@ pub(super) fn answer_proposal(db: &Connection, id: &str, state: &str) {
     }
 }
 
+/// Closes the "no free mate" cards of stages where nothing waits any more.
+pub(super) fn close_proposals(db: &Connection, n: u32) {
+    let open: Vec<String> = db
+        .prepare("SELECT id FROM router_chat WHERE workspace = ?1 AND state = 'proposal'")
+        .and_then(|mut s| s.query_map([n], |r| r.get(0))?.collect())
+        .unwrap_or_default();
+    for card in open {
+        let Ok((run, stage)) = open_proposal(db, n, &card) else {
+            continue;
+        };
+        let waits = db
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM crew_queue WHERE workspace = ?1
+                   AND CASE WHEN ?2 = '' THEN run = ?3 ELSE stage = ?2 END)",
+                params![n, stage, run],
+                |r| r.get(0),
+            )
+            .unwrap_or(true);
+        if !waits {
+            answer_proposal(db, &card, "sent");
+        }
+    }
+}
+
 /// A crew map line or card (#783): a `status` message in state
 /// `map_proposal`, `map_applied` or `map_invalid`. Returns its id.
 pub(super) fn post_map_card(db: &Connection, n: u32, state: &str, text: &str) -> Option<String> {

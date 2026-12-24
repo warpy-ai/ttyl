@@ -892,8 +892,9 @@ fn failed_roots(db: &Connection, id: &str, out: &mut Vec<String>) {
 }
 
 impl Core {
-    /// The owner's decision on a task blocked by a need that ended badly.
-    /// Returns a line saying what happened.
+    /// The owner's decision on a task blocked by a need that ended badly, or
+    /// `Cancel` on one no mate has started: that task alone ends, and what
+    /// needs it asks the owner. Returns a line saying what happened.
     pub fn crew_decide(&self, task_id: &str, decision: CrewDecision) -> Result<String> {
         let mut inner = self.lock();
         let (ws, run, stage, state, kind): (u32, String, String, String, Option<String>) = inner
@@ -908,10 +909,34 @@ impl Core {
         // A task blocked by a failed need, or a leaf that itself ended
         // failed or blocked (retry or cancel only: nothing to drop).
         let blocked_by_need = state == "blocked" && kind.as_deref() == Some("needs_failed");
+        if matches!(state.as_str(), "ready" | "waiting") && matches!(decision, CrewDecision::Cancel)
+        {
+            let db = &inner.db;
+            db.execute("DELETE FROM crew_queue WHERE task_id = ?1", [task_id])?;
+            ended(db, ws, task_id, "canceled", "the owner canceled it");
+            // The pause goes with the last task it kept.
+            db.execute(
+                "DELETE FROM crew_run_holds WHERE workspace = ?1 AND run = ?2
+                   AND NOT EXISTS (SELECT 1 FROM crew_tasks WHERE workspace = ?1 AND run = ?2
+                       AND state IN ('waiting', 'ready', 'claimed', 'blocked'))",
+                params![ws, run],
+            )?;
+            super::router_chat::close_proposals(db, ws);
+            let line = format!("task `{task_id}` canceled");
+            crew_events::record(
+                db,
+                ws,
+                "decision",
+                None,
+                Some(&run),
+                &format!("cancel on queued task {task_id} ({stage}): {line}"),
+            );
+            return Ok(line);
+        }
         let leaf = matches!(state.as_str(), "failed" | "blocked") && !blocked_by_need;
         if !blocked_by_need && !leaf {
             return Err(CoreError::Conflict(format!(
-                "task `{task_id}` is {state}, not failed or blocked"
+                "task `{task_id}` is {state}, not failed or blocked (a queued one can be canceled)"
             )));
         }
         if leaf && matches!(decision, CrewDecision::Continue) {

@@ -59,7 +59,8 @@ enum CrewCmd {
         json: bool,
     },
     /// Decide a task blocked because a task it needs failed (#562): retry
-    /// the failed one, continue without it, or cancel the run.
+    /// the failed one, continue without it, or cancel the run. `cancel` also
+    /// drops a task still in the queue, and only that task.
     Decide {
         /// The blocked task's id (`ttyl crew debug` lists them).
         task: String,
