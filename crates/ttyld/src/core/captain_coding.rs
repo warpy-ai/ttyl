@@ -249,6 +249,31 @@ pub(super) fn why_not(
     {
         return Some("this workspace has no Git repository".into());
     }
+    // The coder already working is what [`Core::run_captain_turn`] refuses
+    // most often, and it is the ordinary case: the owner asks for a second
+    // change while the first one runs. Without it here the Captain promises
+    // to do that one itself, the turn then fails, and the work reaches
+    // neither its own session nor a stage.
+    if let Some(coder) = active_coder(&inner.db, workspace).ok().flatten() {
+        // A bound coder with no worker is one `open_live` would refuse, so
+        // it counts as a reason too, not as "nothing bound, go ahead".
+        let Some(l) = inner.live.get(&coder.mate) else {
+            return Some("the Captain's coding session isn't open".into());
+        };
+        if !active_turns(&inner.db, Some(&coder.mate))
+            .unwrap_or_default()
+            .is_empty()
+            || sessions::mid_turn(inner, l)
+        {
+            return Some("the Captain is already coding something here".into());
+        }
+        if l.session_dead
+            .as_deref()
+            .is_some_and(|reason| reason != SESSION_ENDED)
+        {
+            return Some("the Captain's coding worker needs a restart".into());
+        }
+    }
     None
 }
 
