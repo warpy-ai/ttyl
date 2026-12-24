@@ -310,6 +310,8 @@ struct Inner {
     feed_scoring: HashSet<u32>,
     /// Workspaces whose finished run is with the judge (core/crew_run_scores.rs).
     run_scoring: HashSet<u32>,
+    /// Workspaces the Captain looks at by itself right now (core/captain.rs).
+    captain_out: HashSet<u32>,
     /// Grouped merge cards still being processed by this daemon.
     active_set_merges: HashSet<String>,
     /// The heavy builds running now, machine-wide (core/builds.rs).
@@ -526,6 +528,7 @@ impl Core {
                 router_model_resuming: HashSet::new(),
                 feed_scoring: HashSet::new(),
                 run_scoring: HashSet::new(),
+                captain_out: HashSet::new(),
                 active_set_merges: HashSet::new(),
                 builds: Default::default(),
                 data_dir: cfg.data_dir.clone(),
@@ -4530,6 +4533,8 @@ impl Core {
         self.tick_mem_caps(now);
         self.feed_tick();
         self.drain_queues();
+        // After the queues: what a free mate just took needs no look.
+        self.tick_captain(now);
         self.flush_router_chat();
         self.switch_due(None);
         self.restart_due();
@@ -5869,7 +5874,9 @@ mod budget;
 mod builds;
 mod call;
 mod cap;
+mod captain;
 mod captain_coding;
+mod captain_sense;
 mod cleanup;
 mod compact;
 mod consolidate;

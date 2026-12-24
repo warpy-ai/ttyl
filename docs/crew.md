@@ -124,7 +124,9 @@ handoffs sent straight to a mate outside any stage, a stage nothing entered
 for 3 weeks, a stage 3 or more runs came back to more than once, or one with 3 or
 more ready or claimed tasks over a day old. It only proposes; it never edits the map. It
 skips a workspace in `manual` mode. Ask for it any time with
-`POST .../crew/map/drift`.
+`POST .../crew/map/drift`. When the Captain itself looked at the workspace in
+that week (below), it had the same findings and could act on them, so the
+card is not posted.
 
 The app shows all of this in Settings, Workspaces, Crew map: an Auto / Propose /
 Manual picker, a source line ("From scan, 15 Dec 2026 · 2 pinned lines" or
@@ -287,19 +289,76 @@ workspace with Crew on has one. `GET /v1/workspaces/{n}/router/chat` returns
 the latest 50 lines, oldest first; `POST` the same path with `{"text": …}`
 says something and returns the chat once the router has answered.
 
-The router has no mate, no folder and no tools, so it never edits code and
-never wakes a sleeping mate. Each message is one quick call on the router's
-agent and model (the owner's pick in Settings, else the fastest installed),
-with the crew map, the latest 20 tasks and the last lines of the chat. It
-answers `{"reply": …, "tasks": [{"task": …}]}`:
+The router is the **Captain**, an agent (`core/captain.rs`). Its objective is
+to get the tasks worked on, without asking the owner. It has no mate and no
+folder, so it never edits code. It works in rounds on the owner's pick
+of agent and model in Settings, else the fastest installed: it reads the crew,
+answers with one JSON object of words and actions, ttyld runs the actions, and
+it is asked again with what came of them, up to four calls. No action needs a
+feature of one agent, so it is the same on Claude, Codex and ACP agents.
 
-- an ask for work becomes up to three tasks, each a new run in the map's
-  first stage, queued as from "Router" and taken by a free mate of that role
-  like any handoff;
-- "where is X" is answered from the listed tasks, naming the task and its
-  state; a question that needs the code read becomes a task;
-- a call that fails or runs past `TTYL_ROUTER_CHAT_DEADLINE_MS` (45 s) is
-  said in the chat, and queues nothing.
+What it reads (`core/captain_sense.rs`): the crew map and its pinned lines,
+the latest 20 tasks and the last lines of the chat; per stage what is queued,
+since when, in hand and by whom; which mates are free and for how long; what
+each stage finished, timed out or got back in 14 days; the latest sessions and
+their outcome; and earlier map changes with what the owner made of them.
+
+What it can do:
+
+- `tasks`: up to three, each a new run queued as from "Router". Clear work
+  goes straight to the stage it names, or to the free mate it names; the rest
+  enters the first stage. A stage behind a guard can't be named.
+- `look`: search earlier sessions and the mates' memory, or read a run or a
+  stage.
+- `give`: hand queued work to a free mate, whatever stages it works. The mate
+  is told to do the whole task as far as it can. Not a run or stage the owner
+  holds, not a stage behind a guard, and not back to the mate that sent it.
+- `move`: put queued work in another stage, never around a guard and never
+  work a mate has in hand.
+- `map`: add, change or remove stages. Below.
+- `consult`, `bounds`, `route` and `refs`, as before.
+
+A call that fails or runs past `TTYL_ROUTER_CHAT_DEADLINE_MS` (45 s) is said
+in the chat, and queues nothing.
+
+### The Captain shapes the map
+
+A `map` action names the stages to set or remove and why; what it leaves out
+stays. The workspace's map mode is its mandate: **auto** applies it with the
+usual line and undo, **propose** and **manual** post it as a map card. ttyld
+checks each change whatever the model says:
+
+- the map must parse, with roles there are;
+- a stage with work in hand isn't removed; queued work of a removed stage goes
+  to the first stage;
+- when the owner's message asks for something a pinned line or a guard stands
+  against, it is a card in every mode.
+
+For a map change the owner didn't ask for, ttyld holds it to more: one a day,
+none over an open proposal, pinned lines and guards stay, no stage for a mate
+that isn't there, never the same map the owner undid or turned down, and none
+at all in **manual**.
+
+### It looks by itself
+
+- **Work waits.** A task queued for 2 minutes whose stage's mates can't take
+  it, while any other mate is free, calls the Captain, in every map mode. It
+  gives the work out and tells the owner after. What it leaves beside a free
+  mate goes back to it once, and again each time the wait doubles.
+- **The map may be wrong.** At most once an hour, outside **manual**: three
+  timeouts in a stage in a day, or a finding of the weekly check. The same
+  trouble doesn't call it twice while it lasts.
+
+It starts no new tasks then. The "no free mate… Start lead-2?" card is posted
+only when no mate is free at all, or when the Captain couldn't run (its agent
+didn't answer) for 5 minutes. It closes when nothing waits in its stage.
+
+When a mate or repo is added or removed and the map in use is one the Captain
+shaped, it is called in to look again instead of a scan drawing the map
+afresh. `captain_changes` keeps every change with its reason and its card.
+
+It can't start, close or give roles to mates, or drop a task: it says so to
+the owner.
 
 In the app it is the Crew tab's first view, Chat (#578): the owner's line
 shows at once while the router thinks, and the tasks an answer queued show

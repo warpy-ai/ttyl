@@ -23,6 +23,7 @@ use ttyl_api::api::{
     RouterSteer, RouterWait, StreamEvent,
 };
 
+use super::captain::{self, Acts};
 use super::crew_queue::NEW;
 use super::crew_tasks;
 use super::factory::{self, Handing};
@@ -67,14 +68,42 @@ const LIST_CHARS: usize = 160;
 /// `TTYL_ROUTER_CHAT_DEADLINE_MS` says otherwise.
 const DEADLINE: Duration = Duration::from_secs(45);
 
-const SYSTEM: &str = "You are ttyl's router: the foreman of one workspace's crew. You talk with \
-the owner. You have no tools, no folder and never edit code. Answer with one JSON object and \
-nothing else: {\"reply\": \"<what you say to the owner>\", \"tasks\": [{\"task\": \"<a \
-self-contained task>\"}], \"consult\": [{\"mate\": \"<a mate's number or name>\", \"question\": \
-\"<what to ask it>\"}]}.\n\
+pub(super) const SYSTEM: &str = "You are ttyl's Captain: the agent that runs one workspace's \
+crew. You talk with the owner, hand out the work, and shape the crew map to fit what the owner \
+asks for, what the crew did before and how loaded it is now. You have no folder and never edit \
+code; you act through the JSON below, which ttyl carries out. When you `look`, or an action \
+fails, you are asked again with what came of it. Answer with one JSON object and nothing else: \
+{\"reply\": \"<what you say to the owner>\", \"tasks\": [{\"task\": \"<a self-contained task>\", \
+\"stage\": \"<the stage it goes to>\", \"mate\": \"<a free mate to give it to>\"}], \"consult\": [{\"mate\": \"<a mate's number or name>\", \
+\"question\": \"<what to ask it>\"}], \"look\": [], \"give\": [], \"move\": [], \"map\": null}. Leave out what \
+you don't use.\n\
 Rules:\n\
-- When the owner asks for work, turn it into a task for the crew's first stage: write it so a \
-mate who has seen none of this chat can do it, and say in the reply that you queued it.\n\
+- When the owner asks for work, turn it into tasks: write each so a mate who has seen none of \
+this chat can do it, and say in the reply what you queued and where. Clear work for one stage \
+goes straight to it: name it in `stage`. Work that is unclear, or that needs splitting between \
+stages, goes to the first stage: leave `stage` out.\n\
+- Your objective is that every task gets worked on. Work never waits for a busy mate while \
+another is free, whatever the map says: when the mates of its stage are busy, name a free one in \
+`mate`, and `give` what is queued already: {\"task\": \"<a ready task's id>\", \"mate\": \"<a free \
+mate's number or name>\"}. A mate takes one task at a time. Do it without asking the owner, and \
+tell them after.\n\
+- `look` shows you more before you decide: {\"search\": \"<words>\"} searches earlier sessions and \
+the mates' memory, {\"run\": \"<a run id>\"} and {\"stage\": \"<a stage>\"} show what happened \
+there. At most 3 per answer.\n\
+- `move` puts queued work in the stage where it belongs: {\"task\": \"<a ready task's id>\", \
+\"stage\": \"<the stage>\"}. Work a mate has in hand can't move.\n\
+- `map` reshapes the crew map: {\"why\": \"<the reason, for the owner>\", \"set\": [{\"stage\": \
+\"<its name>\", \"after\": \"<the stage a new one comes after, or start>\", \"role\": \"<who works \
+it>\", \"in\": \"<what comes in>\", \"out\": \"<what goes out>\", \"to\": [{\"stage\": \"<the next \
+stage, or end>\", \"when\": \"<its condition>\"}], \"split\": {\"subagent\": \"<when to use one>\", \
+\"helper\": \"<when>\", \"mate\": \"<when>\"}}], \"remove\": [\"<a stage>\"]}. In `set`, a stage \
+that exists keeps everything you leave out; `to` replaces all its edges. Every stage needs an edge \
+from another and a way to `end`: point one at a stage you add, and none at one you remove. A role is a mate's name or profile: use the mates there are, and \
+give every kind of work that keeps coming a stage of its own. Change the map when the owner \
+asks for it, or when the record shows a pattern the map gets wrong: a stage nobody works, work \
+that piles up while mates are free, work that keeps going around the map. One slow day is no \
+pattern. Lines the owner pinned are theirs, and don't repeat a change they undid or turned \
+down. ttyl tells you whether the change is made or waits on a card.\n\
 - When the owner asks where something stands, answer from the tasks and the chat below and name \
 the task and its state. If they don't tell you, say you don't know.\n\
 - A question about how things are, were decided or work, that the mates may know: answer from \
@@ -96,27 +125,46 @@ proposal: nothing changes until they set it. `max_mode` is never auto while \
 - When your reply is about a file or artifact the owner attached, add \"refs\": [{\"file\": \
 \"<its name as listed>\", \"line\": <a line number, only when you know one>}] (at most 3); \
 the owner sees each as a chip under your reply.\n\
-- When the owner asks to change where one stage's work goes next (\"send successful app work \
-to review\"), add \"route\": {\"stage\": \"<the stage whose edge changes>\", \"edge\": \"<the \
+- When the owner asks only to change where one stage's work goes next (\"send successful app \
+work to review\"), use `route` and not `map`: add \"route\": {\"stage\": \"<the stage whose edge changes>\", \"edge\": \"<the \
 stage that edge goes to now>\", \"to\": \"<the stage it should go to, or end>\", \"when\": \
 \"<its new condition, only when the owner changes it>\"}, naming only stages in the crew map \
 above. One route change per answer, never as a task. Say in the reply that it is a card for \
-them to accept: nothing changes until they do. Adding or removing stages or roles is an edit \
-for the map editor, not a route change.\n\
+them to accept: nothing changes until they do. Any other change to the map is a \
+`map`.\n\
 - Keep the reply to a few lines.";
 
-fn deadline() -> Duration {
+pub(super) fn deadline() -> Duration {
     std::env::var("TTYL_ROUTER_CHAT_DEADLINE_MS")
         .ok()
         .and_then(|v| v.parse().ok())
         .map_or(DEADLINE, Duration::from_millis)
 }
 
+/// A task the Captain wants queued, in `stage` or the map's first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Wanted {
+    pub task: String,
+    pub stage: Option<String>,
+    /// The mate that gets it at once, when it is free.
+    pub mate: Option<String>,
+}
+
+impl From<&str> for Wanted {
+    fn from(task: &str) -> Wanted {
+        Wanted {
+            task: task.to_owned(),
+            stage: None,
+            mate: None,
+        }
+    }
+}
+
 /// What the router answered: its reply and the tasks it wants queued.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Answer {
     pub reply: String,
-    pub tasks: Vec<String>,
+    pub tasks: Vec<Wanted>,
     /// Tasks it asked for beyond [`MAX_TASKS`].
     pub dropped: usize,
     /// Mates it wants to ask, as (mate, question), up to [`MAX_CONSULTS`].
@@ -128,6 +176,34 @@ pub(super) struct Answer {
     /// One crew map route change it proposes (core/crew_map_route.rs),
     /// posted as a map card for the owner to accept.
     pub route: Option<super::crew_map_route::RouteEdit>,
+    /// What it does itself (core/captain.rs).
+    pub acts: Acts,
+}
+
+impl Answer {
+    /// Takes on `next`, what the Captain said after it saw what its actions
+    /// came to. The work queued before stays, within the cap.
+    pub(super) fn absorb(&mut self, next: Answer) {
+        for t in next.tasks {
+            if self.tasks.iter().any(|had| had.task == t.task) {
+                continue;
+            }
+            if self.tasks.len() < MAX_TASKS {
+                self.tasks.push(t);
+            } else {
+                self.dropped += 1;
+            }
+        }
+        self.dropped += next.dropped;
+        self.bounds = self.bounds.take().or(next.bounds);
+        self.route = self.route.take().or(next.route);
+        if !next.refs.is_empty() {
+            self.refs = next.refs;
+        }
+        self.reply = next.reply;
+        self.consults = next.consults;
+        self.acts = next.acts;
+    }
 }
 
 /// Reads the router's raw answer. Text that isn't a JSON object with a
@@ -143,21 +219,30 @@ pub(super) fn parse(raw: &str) -> Answer {
             bounds: None,
             refs: Vec::new(),
             route: None,
+            acts: Acts::default(),
         };
     };
     let mut tasks = Vec::new();
     let mut dropped = 0;
     if let Some(Value::Array(list)) = obj.get("tasks") {
         for t in list {
-            let task = match t {
-                Value::String(s) => s.trim().to_owned(),
-                other => text(other.get("task")),
+            let (task, stage, mate) = match t {
+                Value::String(s) => (s.trim().to_owned(), String::new(), String::new()),
+                other => (
+                    text(other.get("task")),
+                    text(other.get("stage")),
+                    text(other.get("mate")),
+                ),
             };
             if task.is_empty() {
                 continue;
             }
             if tasks.len() < MAX_TASKS {
-                tasks.push(truncate(&task, TASK_CHARS));
+                tasks.push(Wanted {
+                    task: truncate(&task, TASK_CHARS),
+                    stage: Some(stage.trim_matches('`').to_owned()).filter(|s| !s.is_empty()),
+                    mate: Some(mate).filter(|m| !m.is_empty()),
+                });
             } else {
                 dropped += 1;
             }
@@ -197,8 +282,14 @@ pub(super) fn parse(raw: &str) -> Answer {
     let route = obj
         .get("route")
         .and_then(super::crew_map_route::RouteEdit::from_value);
+    let acts = Acts::from_object(&obj);
     let mut reply = text(obj.get("reply"));
-    if reply.is_empty() && tasks.is_empty() && consults.is_empty() && route.is_none() {
+    if !obj.contains_key("reply")
+        && tasks.is_empty()
+        && consults.is_empty()
+        && route.is_none()
+        && acts.is_empty()
+    {
         reply = truncate(raw.trim(), SAY_CHARS);
     }
     Answer {
@@ -209,6 +300,7 @@ pub(super) fn parse(raw: &str) -> Answer {
         bounds,
         refs,
         route,
+        acts,
     }
 }
 
@@ -982,15 +1074,37 @@ fn finish_text(db: &Connection, n: u32, run: &str, task: &str, state: &str) -> S
     }
 }
 
-/// The prompt: the map, the latest tasks, the chat so far and the message.
-fn prompt(
-    db: &Connection,
-    data_dir: &Path,
-    n: u32,
-    say: &str,
-    attachments: &[Attachment],
-    known: &str,
-) -> rusqlite::Result<String> {
+/// The chat lines `chat` as the Captain reads them.
+fn chat_lines(chat: &[RouterChatMessage]) -> String {
+    if chat.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("\nThe chat so far:\n");
+    for m in chat {
+        out.push_str(&format!(
+            "{}: {}\n",
+            if m.role == "owner" {
+                "Owner"
+            } else {
+                "Captain"
+            },
+            truncate(&m.text, 600)
+        ));
+    }
+    out.push('\n');
+    out
+}
+
+/// What the Captain reads when it looks by itself: the map, the latest
+/// tasks and the chat.
+pub(super) fn ground(db: &Connection, data_dir: &Path, n: u32) -> rusqlite::Result<String> {
+    let mut out = head(db, data_dir, n)?;
+    out.push_str(&chat_lines(&messages(db, n, QUOTED, true)?));
+    Ok(out)
+}
+
+/// The start of every prompt: the map and the latest tasks.
+fn head(db: &Connection, data_dir: &Path, n: u32) -> rusqlite::Result<String> {
     let loaded = factory::crew_map(db, data_dir, n);
     let mut out = format!("Workspace: {}\n\n", workspaces::title(db, n));
     out.push_str(&loaded.map.render("router"));
@@ -1031,20 +1145,23 @@ fn prompt(
         out.push('\n');
     }
     out.push('\n');
+    Ok(out)
+}
+
+/// The prompt: the map, the latest tasks, the chat so far and the message.
+fn prompt(
+    db: &Connection,
+    data_dir: &Path,
+    n: u32,
+    say: &str,
+    attachments: &[Attachment],
+    known: &str,
+) -> rusqlite::Result<String> {
+    let mut out = head(db, data_dir, n)?;
     out.push_str(known);
     let chat = messages(db, n, QUOTED + 1, true)?;
     // The owner's new line is already stored; it goes last, on its own.
-    let earlier = &chat[..chat.len().saturating_sub(1)];
-    if !earlier.is_empty() {
-        out.push_str("\nThe chat so far:\n");
-        for m in earlier {
-            out.push_str(&format!(
-                "{}: {}\n",
-                if m.role == "owner" { "Owner" } else { "Router" },
-                truncate(&m.text, 600)
-            ));
-        }
-    }
+    out.push_str(&chat_lines(&chat[..chat.len().saturating_sub(1)]));
     out.push_str("\nThe owner now says:\n");
     if !say.is_empty() {
         out.push_str(say);
@@ -2234,7 +2351,10 @@ impl Core {
                 drop(inner);
                 return self.hold_router_say(n, said, &reason);
             }
-            let (known, found) = self.known(&inner, n, say);
+            let (mut known, found) = self.known(&inner, n, say);
+            let map = factory::crew_map(&inner.db, &inner.data_dir, n).map;
+            known.push('\n');
+            known.push_str(&super::captain_sense::digest(&inner, n, &map, now_ms()));
             // The recall chip (R2): what the search was and whose memory had it.
             if let Some((mate, hits)) = found.filter(|_| !resuming) {
                 let query = truncate(&factory::first_line(say), RECALL_QUERY_CHARS);
@@ -2279,79 +2399,10 @@ impl Core {
         };
         let (reply, wanted, dropped, proposed, named, route) = match answer {
             Ok(raw) => {
-                let mut a = parse(&raw);
-                if !a.consults.is_empty() {
-                    let pick = pick.as_ref().expect("a router answer ran a call");
-                    let heard = self.consult_mates(n, &a.consults, client_turn).await;
-                    let queued_already = if a.tasks.is_empty() {
-                        String::new()
-                    } else {
-                        format!(
-                            "\n\nYou already queued these tasks; don't repeat them in `tasks`:\n{}",
-                            a.tasks
-                                .iter()
-                                .map(|t| format!(
-                                    "- {}",
-                                    truncate(&factory::first_line(t), LIST_CHARS)
-                                ))
-                                .collect::<Vec<_>>()
-                                .join("\n")
-                        )
-                    };
-                    let more = format!(
-                        "{}\n\nYou asked the mates; they answered:\n{heard}{queued_already}\n\n\
-                         Reply to the owner now, saying whose answer it is, and consult no one \
-                         else. Say what a mate could not answer.\n",
-                        asked_prompt
-                    );
-                    let second = self
-                        .quick_ask(
-                            profile,
-                            n,
-                            Ask {
-                                prompt: more,
-                                system: SYSTEM.to_owned(),
-                                model: Some(model_of(pick)),
-                                deadline: deadline(),
-                                warm: true,
-                            },
-                        )
-                        .await;
-                    match second {
-                        Ok(raw) => {
-                            let b = parse(&raw);
-                            // Tasks it queued in either call count, within the cap.
-                            let mut tasks = a.tasks;
-                            for t in b.tasks {
-                                if tasks.contains(&t) {
-                                    continue;
-                                }
-                                if tasks.len() < MAX_TASKS {
-                                    tasks.push(t);
-                                } else {
-                                    a.dropped += 1;
-                                }
-                            }
-                            a.dropped += b.dropped;
-                            a.tasks = tasks;
-                            a.bounds = a.bounds.or(b.bounds);
-                            a.route = a.route.or(b.route);
-                            if !b.refs.is_empty() {
-                                a.refs = b.refs;
-                            }
-                            a.reply = if b.reply.is_empty() {
-                                format!("The mates answered:\n{heard}")
-                            } else {
-                                b.reply
-                            };
-                        }
-                        Err(e) => {
-                            a.reply = format!(
-                                "I asked the mates but couldn't put their answers together: {e}.\n{heard}"
-                            );
-                        }
-                    }
-                }
+                let pick = pick.as_ref().expect("an answer ran a call");
+                let a = self
+                    .captain_rounds(n, pick, &asked_prompt, parse(&raw), true, client_turn)
+                    .await;
                 (a.reply, a.tasks, a.dropped, a.bounds, a.refs, a.route)
             }
             Err(CoreError::ModelAccess(reason)) => return self.hold_router_say(n, said, &reason),
@@ -2392,7 +2443,8 @@ impl Core {
                 }
             }
         };
-        let (queued, reply_id) = {
+        let mut gives: Vec<captain::Give> = Vec::new();
+        let reply_id = {
             let inner = self.lock();
             let tx = inner.db.unchecked_transaction()?;
             if resuming {
@@ -2402,6 +2454,15 @@ impl Core {
                 )?;
             }
             let queued = self.queue_router_tasks(&inner, n, &wanted, &attachments);
+            for w in &wanted {
+                let task = queued.iter().find(|q| q.task == w.task);
+                if let (Some(q), Some(mate)) = (task, &w.mate) {
+                    gives.push(captain::Give {
+                        task: q.id.clone(),
+                        mate: mate.clone(),
+                    });
+                }
+            }
             let mut reply = if reply.is_empty() {
                 queued_line(&queued)
             } else {
@@ -2457,12 +2518,18 @@ impl Core {
                 .to_string(),
             );
             tx.commit()?;
-            (queued, reply_id)
+            reply_id
         };
         self.flush_router_chat();
-        if !queued.is_empty() {
-            self.drain_queues();
+        // Before the queues are drained: a mate it named goes first. One that
+        // can't take the task leaves it to its stage.
+        for g in gives {
+            if let Err(e) = self.give_task(n, &g) {
+                tracing::info!("the Captain's pick for a new task: {e}");
+            }
         }
+        // Its moves and map changes may have found the queues a mate too.
+        self.drain_queues();
         self.router_chat_reply(n, reply_id)
     }
 
@@ -2528,7 +2595,7 @@ impl Core {
     /// answers under the mate that gave them, or why there is none. A
     /// consulted mate gets a line in its box and nothing else: it stays
     /// asleep and takes on no work.
-    async fn consult_mates(
+    pub(super) async fn consult_mates(
         &self,
         n: u32,
         asks: &[(String, String)],
@@ -2657,28 +2724,40 @@ impl Core {
         Ok(RouterConsultCancelled { stopped })
     }
 
-    /// Each of `wanted` as a new run in the map's first stage, queued with
-    /// the router as its sender. The mate that takes it works in a run of
+    /// Each of `wanted` as a new run in the stage it names, or the map's
+    /// first when it names none it may enter, queued with the router as its
+    /// sender. The mate that takes it works in a run of
     /// its own, as for a handoff.
     fn queue_router_tasks(
         &self,
         inner: &Inner,
         n: u32,
-        wanted: &[String],
+        wanted: &[Wanted],
         attachments: &[Attachment],
     ) -> Vec<RouterChatTask> {
         if !factory::crew_on(&inner.db, n) {
             return Vec::new();
         }
-        let Some(first) = factory::crew_map(&inner.db, &inner.data_dir, n)
-            .map
-            .stages
-            .first()
-            .map(|s| (s.name.clone(), s.role.clone()))
-        else {
-            return Vec::new();
-        };
-        Self::queue_tasks(inner, n, &first, wanted, attachments)
+        let map = factory::crew_map(&inner.db, &inner.data_dir, n).map;
+        let mut out = Vec::new();
+        for w in wanted {
+            let named = w.stage.as_deref().and_then(|s| map.stage(s));
+            let Some(st) = named
+                .filter(|s| !captain::guarded(&map, &s.name))
+                .or(map.stages.first())
+            else {
+                continue;
+            };
+            let st = (st.name.clone(), st.role.clone());
+            out.extend(Self::queue_tasks(
+                inner,
+                n,
+                &st,
+                std::slice::from_ref(&w.task),
+                attachments,
+            ));
+        }
+        out
     }
 
     /// One new run of `task` in `stage` of workspace `n`'s map, queued with
@@ -2787,6 +2866,9 @@ fn queued_line(queued: &[RouterChatTask]) -> String {
     match queued {
         [] => "Nothing to queue.".to_owned(),
         [t] => format!("Queued in {}: {}", t.stage, truncate(&t.task, 120)),
+        many if many.iter().any(|t| t.stage != many[0].stage) => {
+            format!("Queued {} tasks.", many.len())
+        }
         many => format!("Queued {} tasks in {}.", many.len(), many[0].stage),
     }
 }

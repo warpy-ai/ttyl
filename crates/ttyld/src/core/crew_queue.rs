@@ -22,6 +22,8 @@ use ttyl_api::api::{
     CrewWait,
 };
 
+use super::captain;
+use super::captain_sense;
 use super::crew_claims;
 use super::crew_guard;
 use super::crew_tasks::{self, Deps};
@@ -219,7 +221,7 @@ pub(super) fn held(db: &rusqlite::Connection, n: u32, stage: &str, run: &str) ->
 
 /// Whether `id` is open and has a free lane: idle, not budget-paused, and
 /// holding no claim it could be working on.
-fn has_free_lane(inner: &Inner, id: &str) -> bool {
+pub(super) fn has_free_lane(inner: &Inner, id: &str) -> bool {
     inner
         .live
         .get(id)
@@ -574,7 +576,13 @@ impl Core {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(0);
-            let due = if asked == 0 && mates.is_empty() {
+            // The Captain gives the work to a mate that is free elsewhere. The
+            // owner is asked only when it had the time and couldn't.
+            let elsewhere = !captain_sense::free(&inner, n).is_empty();
+            if elsewhere && captain::looked(&inner.db, n, oldest, false) {
+                continue;
+            }
+            let due = if asked == 0 && mates.is_empty() && !elsewhere {
                 0
             } else if asked == 0 {
                 PROPOSE_AFTER_MS

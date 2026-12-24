@@ -29,6 +29,7 @@ fn an_answer_is_a_reply_and_up_to_three_tasks() {
             bounds: None,
             refs: Vec::new(),
             route: None,
+            acts: Default::default(),
         }
     );
     // Prose around the object is fine; no object at all is the reply.
@@ -132,7 +133,7 @@ async fn an_ask_becomes_a_task_in_the_first_stage_and_a_question_queues_nothing(
         "lists the task: {prompt}"
     );
     assert!(
-        prompt.contains("Router: On it."),
+        prompt.contains("Captain: On it."),
         "quotes the chat: {prompt}"
     );
 }
@@ -654,7 +655,7 @@ async fn a_mates_question_with_options_is_relayed_and_the_answer_goes_back_to_it
 /// Answers the router's first call with `first`, then every later call
 /// (a mate's consult, the router's second call) from `answer.N`.
 #[cfg(unix)]
-fn sequence(f: &Fixture, answers: &[&str]) {
+pub(super) fn sequence(f: &Fixture, answers: &[&str]) {
     let dir = f.core.config().data_dir.join("quick");
     for (i, a) in answers.iter().enumerate() {
         let line = serde_json::json!({ "text": a }).to_string();
