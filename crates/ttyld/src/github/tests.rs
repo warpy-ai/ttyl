@@ -654,6 +654,17 @@ fn fake_gh(dir: &Path, token: &str) -> PathBuf {
         let script = dir.join("gh");
         std::fs::write(&script, format!("#!/bin/sh\necho {token}\n")).unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // On Linux a program can't run while another test's child still holds
+        // the handle it was written through (ETXTBSY): wait that out here.
+        const ETXTBSY: i32 = 26;
+        for _ in 0..200 {
+            match std::process::Command::new(&script).output() {
+                Err(e) if e.raw_os_error() == Some(ETXTBSY) => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                _ => break,
+            }
+        }
         script
     }
 }

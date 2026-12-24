@@ -7,8 +7,11 @@ use rusqlite::{params, Connection};
 use serde::Deserialize;
 
 use super::crew::CrewMap;
-use super::crew_claims::LAPSED;
-use super::{captain, crew_drift, crew_queue, factory, recall, router, truncate, Inner};
+use super::crew_claims::{self, LAPSED};
+use super::{
+    captain, crew_drift, crew_queue, crew_waits, factory, recall, router, truncate, Inner, Live,
+    Status,
+};
 
 const MINUTE: i64 = 60_000;
 const DAY: i64 = 86_400_000;
@@ -74,6 +77,31 @@ fn queued(db: &Connection, n: u32, stage: &str) -> (i64, Option<i64>) {
     .unwrap_or((0, None))
 }
 
+/// Why mate `l` has no free lane. One that stopped without closing its task
+/// is idle, not working, and the owner must not hear otherwise.
+fn occupied(inner: &Inner, l: &Live, now: i64) -> String {
+    let on = crew_claims::open_task(&inner.db, &l.rec.id)
+        .map(|(stage, task)| format!("`{}` ({stage})", line(&task, 80)));
+    let with = |what: &str| match &on {
+        Some(on) => format!("{what}, on {on}"),
+        None => what.to_owned(),
+    };
+    match l.derived.status {
+        Status::Waiting => match &on {
+            Some(on) if crew_waits::at_rest(inner, l) => format!(
+                "not working: it stopped {} ago but hasn't closed {on}, so it can take nothing \
+                 yet; ttyl asks it to close it",
+                ago(now - l.last_activity_at)
+            ),
+            _ => with("busy"),
+        },
+        Status::Ask => with("waits for the owner"),
+        Status::Stalled => with("stuck, no sign of life"),
+        Status::Error => with("in error"),
+        _ => with("busy"),
+    }
+}
+
 /// The crew as the Captain sees it, for its prompt.
 pub(super) fn digest(inner: &Inner, n: u32, map: &CrewMap, now: i64) -> String {
     let db = &inner.db;
@@ -119,7 +147,7 @@ pub(super) fn digest(inner: &Inner, n: u32, map: &CrewMap, now: i64) -> String {
         let state = match crew_queue::has_free_lane(inner, &l.rec.id) {
             true if quiet >= RESTING => format!("free, did nothing for {}", ago(quiet)),
             true => format!("free for {}", ago(quiet)),
-            false => "busy".into(),
+            false => occupied(inner, l, now),
         };
         let stages: Vec<&str> = map
             .stages
