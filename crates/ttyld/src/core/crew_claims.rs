@@ -5,7 +5,9 @@
 //! worker holding an older one is stale. ttyld renews the lease itself while
 //! the mate is in a turn or waiting on the owner; a mate that sits idle for
 //! [`IDLE_GRACE_MS`] without handing off or completing loses a queued
-//! claim and sends its work back as rework, stopping any active turn.
+//! claim and sends its work back as rework, stopping any active turn. The
+//! message that brings a stage's work says it must be closed, and a mate that
+//! stops with it open is reminded after [`REMIND_MS`].
 //! Direct handoffs complete quietly when they expire. A claim that waits on
 //! the owner, a merge, CI, other tasks or a time neither lapses nor holds its
 //! mate (core/crew_waits.rs).
@@ -31,6 +33,9 @@ use super::{crew, crew_events, now_ms, truncate, Core, Status};
 pub(super) const LEASE_MS: i64 = 120_000;
 /// How long a mate may sit idle holding a claim before it expires.
 pub(super) const IDLE_GRACE_MS: i64 = 10 * 60_000;
+/// How long a mate may be done with its turn, its claim still open, before
+/// ttyld asks it to close it.
+pub(super) const REMIND_MS: i64 = 20_000;
 /// Why a claim ended when its open mate sat idle on it.
 pub(super) const LAPSED: &str = "idle past the grace without a handoff or complete";
 const TICK_KEY: &str = "crew_claims_tick";
@@ -118,6 +123,35 @@ pub(super) fn working(db: &Connection, mate_id: &str) -> Option<(String, String)
     .optional()
     .ok()
     .flatten()
+}
+
+/// The stage work `mate_id` holds and could be working on: `(stage, task)`.
+pub(super) fn open_task(db: &Connection, mate_id: &str) -> Option<(String, String)> {
+    db.query_row(
+        "SELECT stage, task FROM crew_claims
+         WHERE mate_id = ?1 AND state = 'claimed' AND wait_kind IS NULL AND stage <> ?2
+         ORDER BY claimed_at DESC, rowid DESC LIMIT 1",
+        params![mate_id, DIRECT],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+    .ok()
+    .flatten()
+}
+
+/// What goes after the message that hands `mate_id` the stage it holds on
+/// `run`: an answer alone leaves the stage with it. A handoff straight to a
+/// mate closes by itself and says nothing.
+pub(super) fn closing_note(db: &Connection, mate_id: &str, run: &str) -> Option<String> {
+    let (_, _, stage) = held_on(db, mate_id, Some(run))?;
+    (stage != DIRECT).then(|| {
+        format!(
+            "\n\n(From ttyl: you hold this task in crew stage `{stage}` until you close it, and \
+             get no other work before that. Your answer doesn't close it. When it is done, hand \
+             it on with `handoff` if a next stage or mate needs it, or else call ttyl's \
+             `complete` tool, before you end your turn.)"
+        )
+    })
 }
 
 /// Whether a claim bound to `session` is in the session `mate_id` is in.
@@ -810,6 +844,14 @@ impl Core {
                 lease_until
             };
             if now < until {
+                if is_live
+                    && same_session
+                    && stage != DIRECT
+                    && now - renewed_at >= REMIND_MS
+                    && !handed_on(&inner.db, &mate, &run, claimed_at)
+                {
+                    self.remind_to_close(&mut inner, &id, &mate, &stage);
+                }
                 if is_live && until != lease_until {
                     let _ = inner.db.execute(
                         "UPDATE crew_claims SET lease_until = ?2 WHERE id = ?1",
@@ -847,6 +889,65 @@ impl Core {
                 continue;
             }
             self.lose_claim(&mut inner, &lost, why, REWORK, now);
+        }
+    }
+
+    /// Asks `mate`, done with its turn, to close claim `id`. Once, and again
+    /// only after something else was said to it.
+    fn remind_to_close(&self, inner: &mut super::Inner, id: &str, mate: &str, stage: &str) {
+        if !inner
+            .live
+            .get(mate)
+            .is_some_and(|l| super::crew_waits::at_rest(inner, l))
+        {
+            return;
+        }
+        let key = format!("remind:{id}");
+        let due: bool = inner
+            .db
+            .query_row(
+                "SELECT NOT EXISTS (SELECT 1 FROM meta WHERE key = ?1)
+                     OR EXISTS (SELECT 1 FROM messages m
+                                WHERE m.mate_id = ?2 AND m.role = 'user'
+                                  AND m.seq > (SELECT r.seq FROM messages r JOIN meta k
+                                                 ON k.key = ?1 AND r.id = k.value))",
+                params![key, mate],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if !due {
+            return;
+        }
+        let Some((run, task)) = inner
+            .db
+            .query_row(
+                "SELECT run, task FROM crew_claims WHERE id = ?1",
+                [id],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .ok()
+        else {
+            return;
+        };
+        let text = format!(
+            "You stopped, but you still hold `{}` in crew stage `{stage}`. If it is done, close it \
+             now: `handoff` if a next stage or mate needs it, or else ttyl's `complete` tool. \
+             Don't repeat your answer or redo the work. If it isn't done, go on with it; if you \
+             need the owner, `set_status` `blocked` with the question; if something must happen \
+             first, `wait`. Left open, it goes to another mate.",
+            truncate(task.lines().next().unwrap_or(""), 80).replace('`', "'"),
+        );
+        match self.deliver_from(inner, mate, "router", &text) {
+            Ok(msg) => {
+                let _ = inner.db.execute(
+                    "INSERT INTO meta (key, value) VALUES (?1, ?2)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    params![key, msg.id],
+                );
+                self.wake(inner, mate);
+                super::Core::audit(inner, "claim_remind", Some(mate), &run);
+            }
+            Err(e) => tracing::warn!("couldn't remind {mate} to close its task: {e}"),
         }
     }
 

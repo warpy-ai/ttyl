@@ -717,3 +717,39 @@ async fn a_look_of_its_own_starts_no_coding_turn() {
     let chat = f.core.router_chat(1).unwrap().messages;
     assert!(chat.iter().all(|m| m.coding_turn.is_none()));
 }
+
+#[test]
+fn a_mate_that_stopped_with_its_task_open_is_not_called_busy() {
+    let f = crew(MapMode::Auto);
+    let lead: String = one(&f, "SELECT id FROM mates WHERE name = 'lead'");
+    let digest = |f: &Fixture| {
+        let inner = f.core.lock();
+        let map = crate::core::crew::CrewMap::default_map();
+        crate::core::captain_sense::digest(&inner, 1, &map, now_ms())
+    };
+    let (conn, _rx) = connect(&f.core, &lead);
+    super::crew_queue::free(&f, &lead, conn);
+    let line = |d: &str| {
+        d.lines()
+            .find(|l| l.contains("lead (profile"))
+            .unwrap()
+            .to_owned()
+    };
+    assert!(line(&digest(&f)).contains("free"), "{}", line(&digest(&f)));
+    run_sql(
+        &f,
+        &format!(
+            "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, epoch, state,
+                 from_id, from_label, task, handed_at, claimed_at, lease_until, renewed_at)
+             VALUES ('c1', 1, 'r1', 'triage', 'lead', '{}', 1, 'claimed', 'router', 'Router',
+                     'Write the README', 0, 0, 0, 0)",
+            lead
+        ),
+    );
+    let l = line(&digest(&f));
+    assert!(
+        l.contains("not working") && l.contains("Write the README"),
+        "{l}"
+    );
+    assert!(!l.contains("busy"), "{l}");
+}

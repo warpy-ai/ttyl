@@ -133,7 +133,7 @@ fn row(task: &str, state: &str, kind: Option<&str>) -> (String, String, Option<S
 fn tick(f: &Fixture, from: i64, to: i64) {
     let mut t = from;
     while t <= to {
-        f.core.tick_claims(t);
+        super::crew_claims::idle_tick(f, t);
         f.core.tick_waits(t);
         t += MIN;
     }

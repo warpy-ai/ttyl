@@ -233,6 +233,25 @@ pub(super) fn idle(inner: &Inner, l: &Live) -> bool {
     }
 }
 
+/// Whether mate `l` is done with all it was given: no turn, subagent, helper
+/// or background command of its runs, and nothing waits for it.
+pub(super) fn at_rest(inner: &Inner, l: &Live) -> bool {
+    l.derived.status == Status::Waiting
+        && idle(inner, l)
+        && !sessions::mid_turn(inner, l)
+        && l.busy.is_none()
+        && l.background.is_empty()
+        && !l
+            .subagents
+            .iter()
+            .any(|s| s.agent.status == ttyl_api::api::SubagentStatus::Running)
+        && !inner.live.values().any(|h| {
+            h.rec.parent.as_deref() == Some(l.rec.id.as_str())
+                && !h.closing
+                && h.derived.status != Status::Waiting
+        })
+}
+
 /// The mate reported `state`: `blocked` parks the task it is on until the
 /// owner answers, `working` takes that back.
 pub(super) fn on_status(inner: &Inner, mate: &str, state: ChannelState, note: &str) {
