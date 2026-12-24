@@ -7,7 +7,7 @@ use super::crew_queue::{queued, team_on};
 use super::router::{calls, routed_fixture};
 use super::router_chat::{coding_card, coding_fixture, sequence};
 use super::*;
-use crate::core::captain::{EdgeEdit, MapEdit, Shaped, StageEdit};
+use crate::core::captain::{EdgeEdit, Give, MapEdit, Shaped, StageEdit};
 use ttyl_api::api::{MapMode, MapProposalAnswer, PutCrewMapSettings};
 
 const HOUR: i64 = 3_600_000;
@@ -716,4 +716,91 @@ async fn a_look_of_its_own_starts_no_coding_turn() {
         .contains("your own coding session"));
     let chat = f.core.router_chat(1).unwrap().messages;
     assert!(chat.iter().all(|m| m.coding_turn.is_none()));
+}
+
+#[test]
+fn a_stage_that_exists_moves_where_after_says_and_the_owner_reads_so() {
+    let f = crew(MapMode::Auto);
+    let names = |f: &Fixture| -> Vec<String> { stages(f).into_iter().map(|(s, _)| s).collect() };
+    let before = names(&f);
+    assert_eq!(before[..2], ["triage", "implement"], "{before:?}");
+    let edit = |after: &str| MapEdit {
+        why: "Requests come in ready to build".into(),
+        set: vec![StageEdit {
+            stage: "implement".into(),
+            after: Some(after.into()),
+            to: Some(
+                ["review", "triage", "end"]
+                    .map(|s| EdgeEdit {
+                        stage: s.into(),
+                        ..Default::default()
+                    })
+                    .into(),
+            ),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    assert!(refused(&f, &edit("nowhere"), true).contains("no such stage"));
+    assert!(refused(&f, &edit("implement"), true).contains("no such stage"));
+    let said = match f.core.shape_map(1, &edit("start"), true) {
+        Shaped::Applied(l) | Shaped::Card(l) => l,
+        other => panic!("{other:?}"),
+    };
+    assert!(said.contains("starts work in `implement`"), "{said}");
+    assert_eq!(names(&f)[..2], ["implement", "triage"]);
+    assert_eq!(names(&f).len(), before.len());
+}
+
+#[test]
+fn a_mate_that_stopped_with_its_task_open_is_not_called_busy() {
+    let f = crew(MapMode::Auto);
+    let lead: String = one(&f, "SELECT id FROM mates WHERE name = 'lead'");
+    let digest = |f: &Fixture| {
+        let inner = f.core.lock();
+        let map = crate::core::crew::CrewMap::default_map();
+        crate::core::captain_sense::digest(&inner, 1, &map, now_ms())
+    };
+    let (conn, _rx) = connect(&f.core, &lead);
+    super::crew_queue::free(&f, &lead, conn);
+    let line = |d: &str| {
+        d.lines()
+            .find(|l| l.contains("lead (profile"))
+            .unwrap()
+            .to_owned()
+    };
+    assert!(line(&digest(&f)).contains("free"), "{}", line(&digest(&f)));
+    run_sql(
+        &f,
+        &format!(
+            "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, epoch, state,
+                 from_id, from_label, task, handed_at, claimed_at, lease_until, renewed_at)
+             VALUES ('c1', 1, 'r1', 'triage', 'lead', '{}', 1, 'claimed', 'router', 'Router',
+                     'Write the README', 0, 0, 0, 0)",
+            lead
+        ),
+    );
+    let l = line(&digest(&f));
+    assert!(
+        l.contains("not working") && l.contains("Write the README"),
+        "{l}"
+    );
+    assert!(!l.contains("busy"), "{l}");
+}
+
+#[test]
+fn only_a_mate_of_another_stage_is_told_why_it_got_the_task() {
+    for (to, told) in [("pm", false), ("eng", true)] {
+        let f = crew(MapMode::Auto);
+        named(&f.core, "pm", None);
+        stranded(&f, "t1", 1);
+        let give = Give {
+            task: "t1".into(),
+            mate: to.into(),
+        };
+        f.core.give_task(1, &give).unwrap();
+        assert_eq!(holder(&f, "t1").as_deref(), Some(to));
+        let note: Option<String> = one(&f, "SELECT context FROM crew_claims WHERE task_id = 't1'");
+        assert_eq!(note.unwrap_or_default().contains("was free"), told, "{to}");
+    }
 }

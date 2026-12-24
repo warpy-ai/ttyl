@@ -5213,6 +5213,13 @@ impl Core {
                     content.push_str(text);
                 }
             }
+            if let Some(note) = run
+                .as_deref()
+                .filter(|_| kind == EventKind::Handoff)
+                .and_then(|r| crew_claims::closing_note(&inner.db, mate_id, r))
+            {
+                content.push_str(&note);
+            }
             let epoch = run
                 .as_deref()
                 .and_then(|r| crew_claims::epoch_for(&inner.db, mate_id, r))

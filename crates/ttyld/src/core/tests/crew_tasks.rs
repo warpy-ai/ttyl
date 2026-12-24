@@ -932,7 +932,7 @@ async fn a_settled_review_stays_terminal_through_idle_expiry_and_restarts() {
     for start in [t0, t0 + grace + 30 * 60_000] {
         let mut at = start;
         while at <= start + grace + 2 * 60_000 {
-            t.f.core.tick_claims(at);
+            super::crew_claims::idle_tick(&t.f, at);
             at += 60_000;
         }
     }
