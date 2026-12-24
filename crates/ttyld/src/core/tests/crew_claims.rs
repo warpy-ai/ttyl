@@ -157,6 +157,7 @@ async fn a_stale_epoch_is_refused_on_handoff_complete_request_merge_and_next() {
             needs: vec![],
             epoch: Some(1),
             cwd: None,
+            keep: false,
         },
     ));
     assert!(
@@ -244,6 +245,7 @@ async fn the_current_epoch_works_and_a_handoff_ends_the_claim() {
                 needs: vec![],
                 epoch: Some(1),
                 cwd: None,
+                keep: false,
             },
         ),
         Some(DaemonFrame::Ack { ok: true, .. })
@@ -317,6 +319,7 @@ async fn a_second_handoff_after_the_first_ended_the_claim_goes_through() {
         needs: vec![],
         epoch: Some(1),
         cwd: None,
+        keep: false,
     };
     for req in [4, 5] {
         assert!(
@@ -1019,6 +1022,7 @@ async fn a_worker_without_an_epoch_is_fenced_once_its_claim_lapsed() {
             needs: vec![],
             epoch: None,
             cwd: None,
+            keep: false,
         },
     ] {
         let e = refused(frame(&h, &h.rev.id, h.rc, fr));
@@ -1062,6 +1066,7 @@ async fn a_direct_handoff_does_not_end_the_run_in_the_router_chat() {
                 needs: vec![],
                 epoch: Some(1),
                 cwd: None,
+                keep: false,
             },
         ),
         Some(DaemonFrame::Ack { ok: true, .. })
@@ -1140,6 +1145,7 @@ fn direct_to_eng(h: &Held) -> String {
                 needs: vec![],
                 epoch: Some(1),
                 cwd: None,
+                keep: false,
             },
         ),
         Some(DaemonFrame::Ack { ok: true, .. })
@@ -1404,6 +1410,7 @@ async fn a_second_direct_handoff_from_one_run_gets_its_own_claim() {
                 needs: vec![],
                 epoch: None,
                 cwd: None,
+                keep: false,
             },
         ),
         Some(DaemonFrame::Ack { ok: true, .. })
@@ -1456,6 +1463,7 @@ async fn a_restarted_worker_is_told_the_epoch_it_holds() {
         needs: vec![],
         epoch: Some(1),
         cwd: None,
+        keep: false,
     };
     assert!(matches!(
         h.f.core.channel_frame(&h.rev.id, conn, go),

@@ -124,7 +124,7 @@ fn pins_rev(db: &Connection, n: u32) -> String {
 }
 
 /// Runs a mate works in `stage` of workspace `n` right now.
-fn live_in(db: &Connection, n: u32, stage: &str) -> u32 {
+pub(super) fn live_in(db: &Connection, n: u32, stage: &str) -> u32 {
     db.query_row(
         "SELECT COUNT(*) FROM crew_claims WHERE workspace = ?1 AND stage = ?2 AND state = 'claimed'",
         params![n, stage],

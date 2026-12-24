@@ -1044,6 +1044,35 @@ const MIGRATIONS: &[&str] = &[
     // While a route change is `applying`, the applied row it replaces, as a
     // JSON object, so a failed or interrupted write keeps that one undoable.
     "ALTER TABLE crew_map_route_undo ADD COLUMN prev TEXT",
+    // A claim that waits on something outside the mate (core/crew_waits.rs):
+    // `owner`, `merge`, `ci`, `tasks` or `time`. It stays claimed, epoch and
+    // session included, but no longer holds its mate. NULL is being worked on.
+    "ALTER TABLE crew_claims ADD COLUMN wait_kind TEXT",
+    "ALTER TABLE crew_claims ADD COLUMN wait_note TEXT",
+    "ALTER TABLE crew_claims ADD COLUMN wait_since INTEGER",
+    "ALTER TABLE crew_claims ADD COLUMN wait_until INTEGER",
+    "ALTER TABLE crew_claims ADD COLUMN wait_needs TEXT",
+    // The Captain as an agent (core/captain.rs): whether the map in use is
+    // one it shaped, when it last tried to look by itself and last did, what
+    // it was called in for, and the signals it was already told about.
+    "ALTER TABLE workspaces ADD COLUMN map_by TEXT",
+    "ALTER TABLE workspaces ADD COLUMN captain_at INTEGER",
+    "ALTER TABLE workspaces ADD COLUMN captain_ok_at INTEGER",
+    "ALTER TABLE workspaces ADD COLUMN captain_map_at INTEGER",
+    "ALTER TABLE workspaces ADD COLUMN captain_due TEXT",
+    "ALTER TABLE workspaces ADD COLUMN captain_seen TEXT",
+    // Its map changes: the map each makes, whether the owner's message led
+    // to it, and the chat card that tells what became of it.
+    "CREATE TABLE IF NOT EXISTS captain_changes (
+        id         TEXT PRIMARY KEY,
+        workspace  INTEGER NOT NULL,
+        at         INTEGER NOT NULL,
+        asked      INTEGER NOT NULL,
+        why        TEXT NOT NULL,
+        after      TEXT NOT NULL,
+        card       TEXT
+    )",
+    "CREATE INDEX IF NOT EXISTS captain_changes_at ON captain_changes(workspace, at)",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

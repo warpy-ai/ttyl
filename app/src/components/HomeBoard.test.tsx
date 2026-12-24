@@ -167,3 +167,17 @@ test('with Crew off it offers to turn Crew on and reads nothing', async () => {
   expect(calls).toEqual([])
   await done()
 })
+
+test('a claim that waits says on what, not when its lease runs out', async () => {
+  const lease = board.leases![0]!
+  lease.wait = { on: 'owner', note: 'which database', since: t0 }
+  try {
+    const { el } = await mount()
+    const said = [...col(el, 'Claimed').querySelectorAll('.home-board-lease')]
+    expect(said[0]!.textContent).toBe('Waiting on you')
+    expect(said[0]!.getAttribute('title')).toBe('which database')
+    expect(said[1]!.textContent).toMatch(/ep 2$/)
+  } finally {
+    delete lease.wait
+  }
+})

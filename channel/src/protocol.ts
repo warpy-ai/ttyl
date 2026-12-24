@@ -22,7 +22,8 @@ export type ChannelFrame =
   | { type: 'crew'; req: number }
   | { type: 'recall'; req: number; query: string; scope?: RecallScope }
   | { type: 'consult'; req: number; mate: string; question: string }
-  | { type: 'handoff'; req: number; to: string; task: string; context?: string; needs?: string[]; epoch?: number; cwd?: string }
+  | { type: 'handoff'; req: number; to: string; task: string; context?: string; needs?: string[]; keep?: boolean; epoch?: number; cwd?: string }
+  | { type: 'wait'; req: number; needs?: string[]; minutes?: number; note?: string; epoch?: number }
   | { type: 'request_merge'; req: number; pr: string; summary: string; epoch?: number }
   | { type: 'next'; req: number; epoch?: number }
   | { type: 'feed'; req: number; why?: boolean }
@@ -246,7 +247,10 @@ export type Request =
    * 4.8): ttyld answers from what it knows, never with a turn in its box.
    */
   | { type: 'consult'; mate: string; question: string }
-  | { type: 'handoff'; to: string; task: string; context?: string; needs?: string[] }
+  /** `keep`: the sender goes on with its own task after this one. */
+  | { type: 'handoff'; to: string; task: string; context?: string; needs?: string[]; keep?: boolean }
+  /** The task held waits until `needs` ended or for `minutes`; the mate is free meanwhile. */
+  | { type: 'wait'; needs?: string[]; minutes?: number; note?: string }
   | { type: 'request_merge'; pr: string; summary: string }
   /** Done with the claimed stage without handing off (#561). */
   | { type: 'next' }

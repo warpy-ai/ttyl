@@ -27,7 +27,9 @@ use ttyl_api::api::{
 
 use super::crew::{self, CrewMap};
 use super::crew_map_pins as pins;
-use super::{crew_map_edit, factory, router_chat, workspaces, Core, CoreError, Result};
+use super::{
+    captain, crew_map_edit, crew_queue, factory, router_chat, workspaces, Core, CoreError, Result,
+};
 
 /// How long a roster or repo change sits before it is scanned, so renaming
 /// three mates in a row is one scan.
@@ -212,8 +214,8 @@ fn fingerprint(db: &Connection, n: u32) -> (String, String) {
 
 /// The roles of `map` that no open mate of workspace `n` fills, with how
 /// many runs wait in the stages they work.
-fn empty_roles(db: &Connection, n: u32, map: &CrewMap) -> Vec<(String, u32)> {
-    let mut filled: Vec<String> = vec![];
+pub(super) fn empty_roles(db: &Connection, n: u32, map: &CrewMap) -> Vec<(String, u32)> {
+    let mut mates: Vec<(Option<String>, String)> = vec![];
     if let Ok(mut stmt) = db.prepare(
         "SELECT name, profile FROM mates
          WHERE workspace = ?1 AND closed_at IS NULL AND parent_id IS NULL",
@@ -221,14 +223,14 @@ fn empty_roles(db: &Connection, n: u32, map: &CrewMap) -> Vec<(String, u32)> {
         let rows = stmt.query_map([n], |r| {
             Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?))
         });
-        for (name, profile) in rows.into_iter().flatten().flatten() {
-            filled.extend(name);
-            filled.push(profile);
-        }
+        mates.extend(rows.into_iter().flatten().flatten());
     }
     let mut out = vec![];
     for role in map.roles() {
-        if filled.iter().any(|f| f == role) {
+        if mates
+            .iter()
+            .any(|(name, profile)| crew_queue::serves(name.as_deref(), profile, role))
+        {
             continue;
         }
         let waiting: u32 = map
@@ -478,7 +480,9 @@ impl Core {
                 }
             },
         };
-        self.write_crew_map(n, &text, None)
+        let out = self.write_crew_map(n, &text, None)?;
+        captain::note_shaper(&self.lock().db, n, &text);
+        Ok(out)
     }
 
     /// Runs a scan for workspace `n` and handles the draft by its map mode.
@@ -556,6 +560,7 @@ impl Core {
                             "UPDATE workspaces SET map_undo = ?2 WHERE n = ?1",
                             params![n, prev],
                         )?;
+                        captain::note_shaper(&inner.db, n, &text);
                         let card = router_chat::post_map_card(
                             &inner.db,
                             n,
@@ -618,6 +623,7 @@ impl Core {
         } else {
             self.write_crew_map(n, &prev, None)?;
         }
+        captain::note_shaper(&self.lock().db, n, &prev);
         self.flush_router_chat();
         self.crew_map_file(n)
     }
@@ -674,6 +680,7 @@ impl Core {
                     )));
                 }
                 let map = self.write_crew_map(n, &text, None)?;
+                captain::note_shaper(&self.lock().db, n, &text);
                 ("accepted", map)
             }
             MapProposalAnswer::Edit => {
@@ -841,6 +848,14 @@ impl Core {
                             continue;
                         }
                     }
+                }
+            }
+            // A map the Captain shaped isn't drawn afresh: it looks again.
+            {
+                let inner = self.lock();
+                if captain::shaped(&inner.db, n) {
+                    captain::call_in(&inner.db, n, why);
+                    continue;
                 }
             }
             if let Err(e) = self.scan_and_handle(n, why) {

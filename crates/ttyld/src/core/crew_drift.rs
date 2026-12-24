@@ -16,7 +16,7 @@ use rusqlite::{params, Connection};
 use ttyl_api::api::{CrewMapRescan, MapMode};
 
 use super::crew_map_apply::load_mode;
-use super::{factory, now_ms, router_chat, workspaces, Core, Result};
+use super::{captain, factory, now_ms, router_chat, workspaces, Core, Result};
 
 /// One proposal per this long, unless asked.
 pub(super) const WEEK_MS: i64 = 7 * 86_400_000;
@@ -202,6 +202,8 @@ impl Core {
                 .into_iter()
                 .filter(|n| factory::crew_on(&inner.db, *n))
                 .filter(|n| load_mode(&inner.db, *n) != MapMode::Manual)
+                // The Captain gets these findings too, and acts on them.
+                .filter(|n| !captain::looked(&inner.db, *n, now - WEEK_MS, true))
                 .filter(|n| {
                     let at: Option<i64> = inner
                         .db

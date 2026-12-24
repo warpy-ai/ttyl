@@ -751,6 +751,7 @@ describe('compliance', () => {
       'mcp__ttyl__start_branch',
       'mcp__ttyl__request_merge',
       'mcp__ttyl__next',
+      'mcp__ttyl__wait',
       'mcp__ttyl__feed',
       'mcp__ttyl__complete',
       'mcp__ttyl__call_look',

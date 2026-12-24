@@ -103,7 +103,7 @@ describe('capabilities', () => {
   test('lists the tools', async () => {
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['artifact', 'browser_act', 'browser_close', 'browser_comment', 'browser_comments', 'browser_console', 'browser_draw', 'browser_evaluate', 'browser_navigate', 'browser_open', 'browser_reply', 'browser_screenshot', 'browser_snapshot', 'browser_tabs', 'browser_wait_for', 'call_draw', 'call_look', 'call_point', 'close_helper', 'complete', 'consult', 'crew', 'feed', 'handoff', 'message_helper', 'next', 'notify', 'pass', 'preview', 'read_box', 'recall', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'start_branch', 'start_helper', 'suggest_name'].sort(),
+      ['artifact', 'browser_act', 'browser_close', 'browser_comment', 'browser_comments', 'browser_console', 'browser_draw', 'browser_evaluate', 'browser_navigate', 'browser_open', 'browser_reply', 'browser_screenshot', 'browser_snapshot', 'browser_tabs', 'browser_wait_for', 'call_draw', 'call_look', 'call_point', 'close_helper', 'complete', 'consult', 'crew', 'feed', 'handoff', 'message_helper', 'next', 'notify', 'pass', 'preview', 'read_box', 'recall', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'start_branch', 'start_helper', 'suggest_name', 'wait'].sort(),
     )
   })
 })
@@ -119,6 +119,16 @@ describe('tools', () => {
     const r = await client.callTool({ name: 'next', arguments: {} })
     expect(r.isError).toBeFalsy()
     expect(hub.requests).toEqual([{ type: 'next' }])
+  })
+
+  test('wait and a handoff that keeps the task go to the hub', async () => {
+    await client.callTool({ name: 'handoff', arguments: { to: 'implement', task: 'Part A', keep: true } })
+    const r = await client.callTool({ name: 'wait', arguments: { needs: ['t_1'], minutes: 30 } })
+    expect(r.isError).toBeFalsy()
+    expect(hub.requests).toEqual([
+      { type: 'handoff', to: 'implement', task: 'Part A', keep: true },
+      { type: 'wait', needs: ['t_1'], minutes: 30 },
+    ])
   })
 
   test('reply carries suggested answers', async () => {

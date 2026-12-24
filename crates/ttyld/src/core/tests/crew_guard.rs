@@ -62,6 +62,7 @@ fn hand(
             needs: vec![],
             epoch: None,
             cwd: cwd.map(Into::into),
+            keep: false,
         },
     ) {
         Some(DaemonFrame::Ack { ok: true, .. } | DaemonFrame::Answer { .. }) => Ok(()),
@@ -542,6 +543,19 @@ esac
     }
     assert!(events(&f, "guard_failed").is_empty());
     assert!(events(&f, "required_ci_failed").is_empty());
+    // The held handoff waits: it neither lapses nor holds its mate.
+    let waits_on = || -> Option<String> {
+        f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT wait_kind FROM crew_claims WHERE id = ?1",
+                [&claim],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(waits_on().as_deref(), Some("ci"));
 
     for (offset, bucket, check_state) in [
         (90_000, "cancel", "CANCELLED"),
@@ -555,6 +569,8 @@ esac
             .iter()
             .any(|event| event.contains(check_state)));
     }
+    // A red check is its mate's to fix, so the wait is over.
+    assert_eq!(waits_on(), None);
 
     assert!(f.core.crew_stage_hold(1, "review", true).unwrap());
     std::fs::write(state(42), green).unwrap();

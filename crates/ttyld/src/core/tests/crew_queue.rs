@@ -77,6 +77,7 @@ pub(super) fn said(f: &Fixture, id: &str, conn: u64, to: &str, task: &str) -> St
             needs: vec![],
             epoch: None,
             cwd: None,
+            keep: false,
         },
     ) {
         Some(DaemonFrame::Answer { text, .. }) => text,
@@ -122,7 +123,9 @@ fn stage_handoff(f: &Fixture, from: &str, run: &str, task: &str, at: i64) {
         stage: "review".into(),
         role: "review".into(),
     };
-    f.core.hand_to_stage(&mut inner, &h, &st, &[]).unwrap();
+    f.core
+        .hand_to_stage(&mut inner, &h, &st, &[], false)
+        .unwrap();
 }
 
 fn claims(f: &Fixture) -> Vec<String> {
@@ -606,6 +609,7 @@ async fn a_stage_with_no_mate_starts_one_and_crew_off_changes_nothing() {
             needs: vec![],
             epoch: None,
             cwd: None,
+            keep: false,
         },
     )
     .unwrap();
