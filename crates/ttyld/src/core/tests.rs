@@ -2429,6 +2429,7 @@ async fn a_handoff_to_a_stalled_mate_restarts_it_now() {
             needs: vec![],
             epoch: None,
             cwd: None,
+            keep: false,
         },
     );
     let Some(DaemonFrame::Answer { text, .. }) = answer else {
@@ -3685,6 +3686,7 @@ fn handoff(core: &Arc<Core>, id: &str, conn: u64, to: &str, task: &str) -> Resul
             needs: vec![],
             epoch: None,
             cwd: None,
+            keep: false,
         },
     ) {
         Some(DaemonFrame::Ack { ok: true, .. } | DaemonFrame::Answer { .. }) => Ok(()),
@@ -9370,6 +9372,7 @@ mod crew_run_scores;
 mod crew_scores;
 mod crew_tasks;
 mod crew_touches;
+mod crew_waits;
 mod defaults;
 mod finished_helpers;
 mod grants;

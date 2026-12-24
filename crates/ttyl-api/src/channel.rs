@@ -157,6 +157,22 @@ pub enum ChannelFrame {
         /// crew map edge run (#563).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cwd: Option<String>,
+        /// The sender keeps its own task, to go on after this one.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        keep: bool,
+    },
+    /// The task the mate holds waits until `needs` (task ids) all ended, or
+    /// for `minutes`, whichever is first. The mate is free meanwhile.
+    Wait {
+        req: u64,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        needs: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        minutes: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        epoch: Option<i64>,
     },
     /// Asks the owner to merge a pull request. ttyld shows a merge card
     /// and merges it itself, with the profile's GitHub sign-in, only when
@@ -995,6 +1011,7 @@ mod tests {
                 needs: vec![],
                 epoch: None,
                 cwd: None,
+                keep: false,
             }
         );
         let f: ChannelFrame = serde_json::from_value(json!({

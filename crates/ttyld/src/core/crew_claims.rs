@@ -6,7 +6,9 @@
 //! the mate is in a turn or waiting on the owner; a mate that sits idle for
 //! [`IDLE_GRACE_MS`] without handing off or completing loses a queued
 //! claim and sends its work back as rework, stopping any active turn.
-//! Direct handoffs complete quietly when they expire.
+//! Direct handoffs complete quietly when they expire. A claim that waits on
+//! the owner, a merge, CI, other tasks or a time neither lapses nor holds its
+//! mate (core/crew_waits.rs).
 //!
 //! The worker carries the epoch it was given (in the event's meta) and sends
 //! it with `handoff`, `complete` and `request_merge`; [`fence`] refuses a
@@ -29,20 +31,22 @@ use super::{crew, crew_events, now_ms, truncate, Core, Status};
 pub(super) const LEASE_MS: i64 = 120_000;
 /// How long a mate may sit idle holding a claim before it expires.
 pub(super) const IDLE_GRACE_MS: i64 = 10 * 60_000;
+/// Why a claim ended when its open mate sat idle on it.
+pub(super) const LAPSED: &str = "idle past the grace without a handoff or complete";
 const TICK_KEY: &str = "crew_claims_tick";
 /// When the last tick gap (a sleep, or ttyld down) ended.
 const GAP_KEY: &str = "crew_claims_gap";
 
 /// A claim that ends before its mate finished (`lose_claim`).
-struct Lost<'a> {
-    id: &'a str,
-    ws: u32,
-    run: &'a str,
-    stage: &'a str,
-    role: &'a str,
-    mate: &'a str,
-    epoch: i64,
-    is_live: bool,
+pub(super) struct Lost<'a> {
+    pub id: &'a str,
+    pub ws: u32,
+    pub run: &'a str,
+    pub stage: &'a str,
+    pub role: &'a str,
+    pub mate: &'a str,
+    pub epoch: i64,
+    pub is_live: bool,
 }
 
 /// A claim held on a run, for the owner's buttons.
@@ -78,17 +82,19 @@ fn claimed_on(db: &Connection, run: &str) -> Vec<Held> {
     .unwrap_or_default()
 }
 
-/// The claim a mate holds now: `(epoch, run, stage)`.
+/// The claim a mate works on now: `(epoch, run, stage)`. That is the one of
+/// the session it is in; one that waits in another session isn't it.
 pub(super) fn held(db: &Connection, mate_id: &str) -> Option<(i64, String, String)> {
     held_on(db, mate_id, None)
 }
 
 /// Whether `mate_id` holds a stage or a queued review handoff's source claim.
-/// Ordinary direct handoffs (#675) leave the mate free to take queued work.
+/// Ordinary direct handoffs (#675) leave the mate free to take queued work,
+/// and so does a claim that waits (core/crew_waits.rs).
 pub(super) fn holds_stage(db: &Connection, mate_id: &str) -> bool {
     db.query_row(
         "SELECT 1 FROM crew_claims src WHERE mate_id = ?1 AND state = 'claimed'
-           AND (stage <> ?2 OR EXISTS (
+           AND wait_kind IS NULL AND (stage <> ?2 OR EXISTS (
              SELECT 1 FROM crew_review_ci WHERE claim_id = src.id AND review_task IS NULL
            ))",
         params![mate_id, DIRECT],
@@ -100,16 +106,45 @@ pub(super) fn holds_stage(db: &Connection, mate_id: &str) -> bool {
     .is_some()
 }
 
-/// The claim a mate holds on `run` (any run when `None`).
+/// A claim `mate_id` holds that doesn't wait: `(run, stage)`.
+pub(super) fn working(db: &Connection, mate_id: &str) -> Option<(String, String)> {
+    db.query_row(
+        "SELECT run, stage FROM crew_claims
+         WHERE mate_id = ?1 AND state = 'claimed' AND wait_kind IS NULL
+         ORDER BY (stage = 'direct'), claimed_at DESC, rowid DESC LIMIT 1",
+        [mate_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+    .ok()
+    .flatten()
+}
+
+/// Whether a claim bound to `session` is in the session `mate_id` is in.
+/// Unbound on either side (not yet bound, or no session) counts as the same.
+pub(super) fn in_session(db: &Connection, mate_id: &str, session: Option<&str>) -> bool {
+    let current = super::wrap_up::current_session(db, mate_id).ok().flatten();
+    match (session, &current) {
+        (Some(s), Some(c)) => s == c,
+        _ => true,
+    }
+}
+
+/// The claim a mate holds on `run`; with `None`, the one it works on now
+/// (see [`held`]).
 pub(super) fn held_on(
     db: &Connection,
     mate_id: &str,
     run: Option<&str>,
 ) -> Option<(i64, String, String)> {
     db.query_row(
-        "SELECT epoch, run, stage FROM crew_claims WHERE mate_id = ?1 AND state = 'claimed'
-           AND (?2 IS NULL OR run = ?2)
-         ORDER BY (stage = 'direct'), claimed_at DESC, rowid DESC LIMIT 1",
+        "SELECT c.epoch, c.run, c.stage FROM crew_claims c LEFT JOIN mates m ON m.id = c.mate_id
+         WHERE c.mate_id = ?1 AND c.state = 'claimed' AND (?2 IS NULL OR c.run = ?2)
+           AND (?2 IS NOT NULL OR c.wait_kind IS NULL OR c.session_id IS NULL
+                OR c.session_id IS m.session_id)
+         ORDER BY (c.session_id IS NOT NULL AND c.session_id IS m.session_id) DESC,
+                  (c.wait_kind IS NOT NULL), (c.stage = 'direct'), c.claimed_at DESC, c.rowid DESC
+         LIMIT 1",
         params![mate_id, run],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )
@@ -220,8 +255,8 @@ pub(super) fn cancel(db: &Connection, mate_id: &str, run: &str, reason: &str) {
     end(db, mate_id, Some(run), "failed", "ready", reason);
 }
 
-/// Ends the claims `mate_id` holds (all of them, or those on `run`) as
-/// `state`, and the tasks they held as `task_state`: their dependents move
+/// Ends the claims `mate_id` holds (all it works on, or those on `run`,
+/// waiting or not) as `state`, and the tasks they held as `task_state`: their dependents move
 /// on, or are blocked.
 fn end(
     db: &Connection,
@@ -234,7 +269,8 @@ fn end(
     let tasks: Vec<(u32, Option<String>)> = db
         .prepare(
             "SELECT workspace, task_id FROM crew_claims
-             WHERE mate_id = ?1 AND state = 'claimed' AND (?2 IS NULL OR run = ?2)",
+             WHERE mate_id = ?1 AND state = 'claimed'
+               AND (run = ?2 OR (?2 IS NULL AND wait_kind IS NULL))",
         )
         .and_then(|mut s| {
             s.query_map(params![mate_id, run], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -244,7 +280,8 @@ fn end(
     let n = db
         .execute(
             "UPDATE crew_claims SET state = ?3, ended_at = ?4, reason = ?5
-             WHERE mate_id = ?1 AND state = 'claimed' AND (?2 IS NULL OR run = ?2)",
+             WHERE mate_id = ?1 AND state = 'claimed'
+               AND (run = ?2 OR (?2 IS NULL AND wait_kind IS NULL))",
             params![mate_id, run, state, now_ms(), reason],
         )
         .unwrap_or(0);
@@ -325,7 +362,7 @@ pub(super) fn take_direct(db: &Connection, h: &Handing, role: &str, mate_id: &st
 /// The claim row itself, with the next epoch of the run. The epoch only
 /// counts once the claim is in: a failed insert rolls the bump back and is
 /// logged, not dropped (#919).
-fn write(
+pub(super) fn write(
     db: &Connection,
     h: &Handing,
     stage: &str,
@@ -513,6 +550,21 @@ fn direct_handoff_pending(db: &Connection, session: Option<&str>) -> bool {
     })
 }
 
+/// Whether something for the mate waits in `session`, which it isn't in: it
+/// goes there once its turn ends.
+fn called_back(db: &Connection, session: Option<&str>, now: i64) -> bool {
+    session.is_some_and(|session| {
+        db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM messages WHERE session_id = ?1 AND role = 'user'
+                AND delivered_at IS NULL AND answered_at IS NULL
+                AND (hold_until IS NULL OR hold_until <= ?2))",
+            params![session, now],
+            |r| r.get(0),
+        )
+        .unwrap_or(false)
+    })
+}
+
 fn end_direct(db: &Connection, id: &str, mate: &str, run: &str, now: i64) {
     let updated = db.execute(
         "UPDATE crew_claims SET state = 'completed', ended_at = ?2, reason = 'completed'
@@ -658,11 +710,12 @@ impl Core {
             i64,
             Option<String>,
             i64,
+            bool,
         );
         let rows: Vec<Row> = {
             let Ok(mut stmt) = inner.db.prepare(
                 "SELECT id, workspace, run, stage, role, mate_id, epoch, lease_until, renewed_at,
-                        session_id, claimed_at
+                        session_id, claimed_at, wait_kind IS NOT NULL
                  FROM crew_claims WHERE state = 'claimed'",
             ) else {
                 return;
@@ -680,6 +733,7 @@ impl Core {
                     r.get(8)?,
                     r.get(9)?,
                     r.get(10)?,
+                    r.get(11)?,
                 ))
             })
             .into_iter()
@@ -687,10 +741,22 @@ impl Core {
             .flatten()
             .collect()
         };
-        for (id, ws, run, stage, role, mate, epoch, lease_until, renewed_at, session, claimed_at) in
-            rows
+        for (
+            id,
+            ws,
+            run,
+            stage,
+            role,
+            mate,
+            epoch,
+            lease_until,
+            renewed_at,
+            session,
+            claimed_at,
+            waits,
+        ) in rows
         {
-            if super::crew_review_ci::waiting(&inner.db, &id) {
+            if waits || super::crew_review_ci::waiting(&inner.db, &id) {
                 let _ = inner.db.execute(
                     "UPDATE crew_claims SET lease_until = ?2 WHERE id = ?1",
                     params![id, now + LEASE_MS],
@@ -703,17 +769,16 @@ impl Core {
             // stalled or errored mate is not working, so its lease runs down.
             // Only in the claim's own session: a mate busy on another run, or
             // in a later session, doesn't keep this claim alive (#921).
-            let current = super::wrap_up::current_session(&inner.db, &mate)
-                .ok()
-                .flatten();
-            // Unbound on either side (not yet bound, or no session) counts as
-            // the same on purpose: renewal is only withheld on a known switch.
-            let same_session = match (&session, &current) {
-                (Some(s), Some(c)) => s == c,
-                _ => true,
-            };
-            let busy = same_session
-                && live.is_some_and(|l| matches!(l.derived.status, Status::Running | Status::Ask));
+            let same_session = in_session(&inner.db, &mate, session.as_deref());
+            // An answer or an ended wait brings its mate back to it.
+            let coming = is_live
+                && !same_session
+                && stage != DIRECT
+                && called_back(&inner.db, session.as_deref(), now);
+            let busy = coming
+                || same_session
+                    && live
+                        .is_some_and(|l| matches!(l.derived.status, Status::Running | Status::Ask));
             let session_ended = session
                 .as_deref()
                 .is_some_and(|s| session_over(&inner.db, s));
@@ -726,7 +791,7 @@ impl Core {
                 continue;
             }
             // A queued claim survives a session switch without renewing.
-            if session_ended {
+            if session_ended && !coming {
                 self.end_done(&mut inner, &mate, &run, "its session ended");
                 continue;
             }
@@ -762,7 +827,7 @@ impl Core {
                 continue;
             }
             let why = if is_live {
-                "idle past the grace without a handoff or complete"
+                LAPSED
             } else {
                 "its session is gone and the lease ran out"
             };
@@ -794,7 +859,14 @@ impl Core {
     /// Ends a claim that is lost (`why`) and puts its work back at the head of
     /// its stage queue at `priority`, not offered to the mate that held it for
     /// the affinity window. The worker is told, and a turn still running stops.
-    fn lose_claim(&self, inner: &mut super::Inner, c: &Lost, why: &str, priority: i64, now: i64) {
+    pub(super) fn lose_claim(
+        &self,
+        inner: &mut super::Inner,
+        c: &Lost,
+        why: &str,
+        priority: i64,
+        now: i64,
+    ) {
         let Lost {
             id,
             ws,
@@ -805,6 +877,18 @@ impl Core {
             epoch,
             is_live,
         } = *c;
+        // A mate that moved on to other work is left to it: its worker holds
+        // that claim's epoch now, not this one's.
+        let session: Option<String> = inner
+            .db
+            .query_row(
+                "SELECT session_id FROM crew_claims WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .ok()
+            .flatten();
+        let here = in_session(&inner.db, mate, session.as_deref());
         let _ = inner.db.execute(
             "UPDATE crew_claims SET state = 'canceled', ended_at = ?2, reason = ?3
              WHERE id = ?1",
@@ -847,7 +931,7 @@ impl Core {
                 if let Some(t) = &task_id {
                     crew_tasks::ended(&inner.db, ws, t, "completed", "its pull request is settled");
                 }
-                if let Some(l) = inner.live.get(mate) {
+                if let Some(l) = inner.live.get(mate).filter(|_| here) {
                     l.claim_lost(Some(epoch));
                 }
                 return;
@@ -897,11 +981,11 @@ impl Core {
             }
         }
         // Told first: a push before its next fenced call must not go through.
-        if let Some(l) = inner.live.get(mate) {
+        if let Some(l) = inner.live.get(mate).filter(|_| here) {
             l.claim_lost(Some(epoch));
         }
         // A turn still running is the one that lost: stop it.
-        if is_live {
+        if is_live && here {
             let _ = self.stop_turn(inner, mate, "its claim was lost", false);
         }
     }
@@ -1072,7 +1156,7 @@ impl Core {
         let rows: Vec<Row> = {
             let Ok(mut stmt) = inner.db.prepare(
                 "SELECT id, workspace, run, stage, mate_id, task, claimed_at, renewed_at
-                 FROM crew_claims WHERE state = 'claimed'",
+                 FROM crew_claims WHERE state = 'claimed' AND wait_kind IS NULL",
             ) else {
                 return;
             };

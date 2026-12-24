@@ -239,8 +239,37 @@ handoff: it claims the oldest, highest-priority task waiting in a stage its
 role serves (same order and offers as the queue's own drain: rework first, a
 bounced run waits for the mate that held it). The task arrives as the mate's
 next message once its turn ends. `next` is refused while the mate still holds
-a stage (hand off or `complete` first) and with a stale claim epoch; with
-nothing waiting it says so.
+a stage (hand off, `complete` or `wait` first) and with a stale claim epoch;
+with nothing waiting it says so.
+
+## Waiting
+
+A claimed task that can't go on until something else happens waits: it keeps
+its claim, epoch and session, never lapses, and leaves its mate free to take
+other work. What it can wait on:
+
+| Waits on | Starts when | Ends when |
+| --- | --- | --- |
+| the owner | the mate reports `blocked`, or replies with options | the owner answers, on the card in the router chat or in the mate's box |
+| a merge | the mate calls `request_merge` | the card is merged or declined |
+| required CI | a review handoff is held for it | the handoff goes on, or a check fails |
+| other tasks | the mate calls `wait` with `needs` | they all ended, or after a day (or `minutes`) |
+| a time | the mate calls `wait` with `minutes` | it comes |
+
+A task that waits on the owner always has a card in the router chat, also when
+its mate only reported `blocked` and never replied. When a wait ends, the mate
+hears of it in the task's own session, which it goes back to once its running
+turn ends. If the mate is gone, the task goes back to the front of its stage
+queue with the answer in its context. A mate that reports `blocked` after its
+claim lapsed gets the task back while it is still queued.
+
+A mate that splits its task up passes `keep: true` with each `handoff`, so its
+own task stays with it, and then waits on the task ids. A permission prompt
+isn't a wait: it stops the turn midway, so its mate stays busy.
+
+Queued work follows the map: when a stage changes role, its queued tasks move
+to the new role, and those of a stage the map no longer has go to the first
+stage. A role nobody fills gets its "Start one?" card at once.
 
 ## The `crew` tool
 

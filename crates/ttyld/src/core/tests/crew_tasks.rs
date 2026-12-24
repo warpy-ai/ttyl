@@ -58,6 +58,7 @@ fn handoff_needs(t: &Team, to: &str, task: &str, needs: &[&str]) -> Result<Strin
             needs: needs.iter().map(|n| n.to_string()).collect(),
             epoch: None,
             cwd: None,
+            keep: false,
         },
     ) {
         Some(DaemonFrame::Answer { text, .. }) => Ok(text),
@@ -966,6 +967,7 @@ fn handoff_ctx(t: &Team, to: &str, task: &str, context: &str, needs: &[&str]) ->
             needs: needs.iter().map(|n| n.to_string()).collect(),
             epoch: None,
             cwd: None,
+            keep: false,
         },
     ) {
         Some(DaemonFrame::Answer { text, .. }) => text,

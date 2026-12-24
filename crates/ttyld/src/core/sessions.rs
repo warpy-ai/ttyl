@@ -175,15 +175,20 @@ pub(super) fn of_run(
 
 /// The sender of a handoff: its current session joins the run when it is in
 /// none and the mate has no other session there, and waits. It stays the
-/// mate's current session.
-pub(super) fn hand_over(db: &Connection, mate_id: &str, run: &str) -> rusqlite::Result<()> {
+/// mate's current session. With `keep` the sender goes on working there.
+pub(super) fn hand_over(
+    db: &Connection,
+    mate_id: &str,
+    run: &str,
+    keep: bool,
+) -> rusqlite::Result<()> {
     db.execute(
-        "UPDATE sessions SET state = ?3,
+        "UPDATE sessions SET state = CASE WHEN ?4 THEN state ELSE ?3 END,
                 run_id = CASE WHEN run_id IS NULL AND NOT EXISTS
                                    (SELECT 1 FROM sessions s WHERE s.mate_id = ?1 AND s.run_id = ?2)
                               THEN ?2 ELSE run_id END
          WHERE id = (SELECT session_id FROM mates WHERE id = ?1)",
-        params![mate_id, run, SessionState::Waiting.as_str()],
+        params![mate_id, run, SessionState::Waiting.as_str(), keep],
     )?;
     Ok(())
 }

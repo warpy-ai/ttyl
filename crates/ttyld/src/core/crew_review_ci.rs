@@ -290,14 +290,24 @@ pub(super) fn waiting(db: &Connection, claim_id: &str) -> bool {
     .unwrap_or(false)
 }
 
-pub(super) fn has_ready_review(db: &Connection, workspace: u32, stage: &str) -> bool {
-    db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM crew_queue q JOIN crew_review_ci gate
-           ON gate.review_task = q.task_id WHERE q.workspace = ?1 AND q.stage = ?2)",
-        params![workspace, stage],
-        |row| row.get(0),
-    )
-    .unwrap_or(false)
+/// Whether the gate of `claim_id` is open and nothing failed so far: CI is
+/// what it waits on, not its mate.
+pub(super) fn pending(db: &Connection, claim_id: &str) -> bool {
+    let report: Option<String> = db
+        .query_row(
+            "SELECT report FROM crew_review_ci WHERE claim_id = ?1 AND review_task IS NULL",
+            [claim_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    report.is_some_and(|report| {
+        !serde_json::from_str::<Vec<Report>>(&report)
+            .unwrap_or_default()
+            .iter()
+            .any(|report| report.status == "failed")
+    })
 }
 
 fn gated_source(stage: &crew::Stage) -> bool {
@@ -593,6 +603,7 @@ impl Core {
                 Some(&run),
                 &format!("claim {claim} stays in implementation pending required CI"),
             );
+            crew_waits::on_ci(db, &claim);
             let reply = format!("Claim {claim} stays in its implementation lane. ttyl checks required CI automatically.");
             if previous_at.is_some() {
                 Ok(format!("Updated the review handoff. {reply}"))
@@ -709,6 +720,9 @@ impl Core {
             );
         }
         if !reports.iter().all(|report| report.status == "green") {
+            if changed && reports.iter().any(|report| report.status == "failed") {
+                self.ci_failed(&mut inner, claim, &summary);
+            }
             return Ok(());
         }
         if let Some((handoff, review)) = Self::release_review_ci(&inner, claim, intent, &summary)? {
@@ -717,6 +731,7 @@ impl Core {
                     &mut inner,
                     &handoff,
                     "Required CI passed; queued for review",
+                    false,
                 ) {
                     tracing::warn!(%review, %error, "could not post review handoff note");
                 }
@@ -779,7 +794,7 @@ impl Core {
         if source_session.is_some()
             && source_session == wrap_up::current_session(&tx, &handoff.from)?
         {
-            sessions::hand_over(&tx, &handoff.from, run)?;
+            sessions::hand_over(&tx, &handoff.from, run, false)?;
         }
         if !crew_claims::complete(
             &tx,

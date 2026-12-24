@@ -41,6 +41,7 @@ import {
   type RunJourney,
   type RunNote,
   type RunStep,
+  waitWords,
 } from '../lib/crew.ts'
 import { label, type DaemonState } from '../lib/store.ts'
 import { modelLabel, railModel } from '../lib/agents.ts'
@@ -748,7 +749,7 @@ function MateInspector({ id, view, board, flows, who, avatar, open }: { id: stri
   const mine = new Set(stages)
   const leases: CrewLease[] = (board.leases ?? []).filter((l) => l.mate_id === id)
   const since = Math.min(...leases.map((l) => l.claimed_at ?? now))
-  const until = Math.max(0, ...leases.map((l) => l.lease_until ?? 0))
+  const until = Math.max(0, ...leases.filter((l) => !l.wait).map((l) => l.lease_until ?? 0))
   const runs = new Set([...leases.map((l) => l.run), ...flows.filter((f) => f.mate === id && f.run).map((f) => f.run!)])
   const bounced = flows.filter((f) => f.kind === 'bounce' && f.run && runs.has(f.run))
   const tagOfRun = (r: string) => runTag(board, r)
@@ -768,6 +769,7 @@ function MateInspector({ id, view, board, flows, who, avatar, open }: { id: stri
     [t('Stage'), stages.length ? `${stages.join(', ')}${leases.length ? ` · ${span(now - since)}` : ''}` : t('none on the map')],
     ...(view ? [[t('Turn'), `${statusLabel(view.status)} · ${span(now - view.status_since)}`] as [string, ReactNode]] : []),
     [t('Bounces'), bounced.length ? <span className="crew-bounced">{`${bounced.length} · ${[...new Set(bounced.map((f) => tag(f.run!)))].join(', ')}`}</span> : '0'],
+    ...leases.filter((l) => l.wait).map((l) => [tagOfRun(l.run), waitWords(l.wait!.on)] as [string, ReactNode]),
     ...(until > 0 ? [[t('Lease'), t('until {time}', { time: when(until, now) })] as [string, ReactNode]] : []),
   ]
   return (

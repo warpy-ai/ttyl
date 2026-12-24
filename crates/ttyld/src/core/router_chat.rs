@@ -924,10 +924,19 @@ fn post_bounce(db: &Connection, n: u32, from: Option<&str>, run: &str, detail: &
 }
 
 /// The state a `task` message shows, read from the crew tasks of its run:
-/// running while a task is claimed, then blocked, then ready while any waits
+/// running while a task is claimed (`waiting_owner` and so on once every
+/// claimed one waits, core/crew_waits.rs), then blocked, then ready while any waits
 /// or is queued; once every task ended, failed, canceled or done.
 const RUN_STATE: &str = "(SELECT CASE
-        WHEN SUM(t.state = 'claimed') > 0 THEN 'running'
+        WHEN SUM(t.state = 'claimed') > 0 THEN
+          CASE WHEN EXISTS (SELECT 1 FROM crew_claims c
+              WHERE c.run = router_chat.run AND c.workspace = router_chat.workspace
+                AND c.state = 'claimed' AND c.wait_kind IS NULL) THEN 'running'
+            ELSE COALESCE((SELECT 'waiting_' || c.wait_kind FROM crew_claims c
+              WHERE c.run = router_chat.run AND c.workspace = router_chat.workspace
+                AND c.state = 'claimed'
+              ORDER BY (c.wait_kind = 'owner') DESC, (c.wait_kind = 'merge') DESC, c.rowid
+              LIMIT 1), 'running') END
         WHEN SUM(t.state = 'blocked') > 0 THEN 'blocked'
         WHEN SUM(t.state NOT IN ('completed', 'failed', 'canceled')) > 0 THEN 'ready'
         -- A direct hand-off to a mate ends the sender's task and makes none
@@ -994,7 +1003,13 @@ fn prompt(
     out.push_str("\n\nLatest tasks, newest first (id, stage, state, run: task):\n");
     let tasks: Vec<String> = db
         .prepare(
-            "SELECT id, stage, state, run, task FROM crew_tasks WHERE workspace = ?1
+            "SELECT id, stage,
+                    COALESCE((SELECT 'waiting on ' || c.wait_kind || ' (' ||
+                                     substr(COALESCE(c.wait_note, ''), 1, 120) || ')'
+                              FROM crew_claims c WHERE c.task_id = crew_tasks.id
+                                AND c.state = 'claimed' AND c.wait_kind IS NOT NULL), state),
+                    run, task
+             FROM crew_tasks WHERE workspace = ?1
              ORDER BY created_at DESC, rowid DESC LIMIT ?2",
         )?
         .query_map(params![n, LISTED as i64], |r| {
@@ -1406,8 +1421,8 @@ fn post_status(
     }
 }
 
-/// The router relays a question a mate of one of its runs asked the owner
-/// with options (#717): an `ask` message in state `open`. Only a mate that
+/// The router relays a question a mate of one of its runs asked the owner,
+/// with options or as the reply of one that is blocked (#717): an `ask` message in state `open`. Only a mate that
 /// holds a claim on a run the router started is relayed; any other asks in
 /// its own box. Returns whether the line was posted.
 pub(super) fn post_ask(
@@ -1471,6 +1486,88 @@ pub(super) fn post_ask(
             false
         }
     }
+}
+
+/// Whether a question of `mate` about `run` is open in the chat. An ask of
+/// the Captain's own (`steer`) isn't the mate's.
+pub(super) fn has_open_ask(db: &Connection, mate: &str, run: &str) -> bool {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM router_chat WHERE ask_mate = ?1 AND kind = 'ask'
+                          AND run = ?2 AND state = 'open' AND steer IS NULL)",
+        params![mate, run],
+        |r| r.get(0),
+    )
+    .unwrap_or(false)
+}
+
+/// The owner answered `mate` about `run` somewhere else than on the card.
+pub(super) fn answer_asks_of(db: &Connection, mate: &str, run: &str, text: &str) {
+    let ids: Vec<String> = db
+        .prepare(
+            "SELECT id FROM router_chat WHERE ask_mate = ?1 AND kind = 'ask' AND run = ?2
+               AND state = 'open' AND steer IS NULL",
+        )
+        .and_then(|mut s| s.query_map(params![mate, run], |r| r.get(0))?.collect())
+        .unwrap_or_default();
+    for id in ids {
+        answer_ask(db, &id, text);
+    }
+}
+
+/// A question without options, of a mate whose task waits on the owner.
+/// `source` is the reply it was asked in, whose line in the chat, if it has
+/// one, becomes the card.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn post_question(
+    db: &Connection,
+    n: u32,
+    mate: &str,
+    run: &str,
+    label: &str,
+    source: &str,
+    text: &str,
+    at: i64,
+) {
+    let id = format!("rc_{source}");
+    let posted = store_as(
+        db,
+        n,
+        "router",
+        text,
+        &[],
+        at,
+        Extra {
+            id: Some(&id),
+            kind: Some(RouterMessageKind::Ask),
+            run: Some(run),
+            state: Some("open"),
+            from_label: Some(label),
+            ask_mate: Some(mate),
+            ..Default::default()
+        },
+    )
+    .and_then(|_| {
+        db.execute(
+            "UPDATE router_chat SET kind = 'ask', role = 'router', state = 'open', emitted = 0,
+                    state_at = CAST(strftime('%s','now') AS INTEGER) * 1000
+             WHERE id = ?1 AND kind <> 'ask'",
+            [&id],
+        )
+    });
+    if let Err(e) = posted {
+        tracing::warn!("couldn't post the question of {mate}: {e}");
+    }
+}
+
+/// The run ask `id` is about.
+pub(super) fn ask_run(db: &Connection, id: &str) -> Option<String> {
+    db.query_row("SELECT run FROM router_chat WHERE id = ?1", [id], |r| {
+        r.get(0)
+    })
+    .optional()
+    .ok()
+    .flatten()
+    .flatten()
 }
 
 /// The open ask `id` of workspace `n`: the mate that asked.

@@ -2432,6 +2432,9 @@ impl Core {
             }
             None => {}
         }
+        if kind == EventKind::Chat && !text.trim_start().starts_with('/') {
+            crew_waits::answered(&inner.db, id, msg.session.as_deref(), text);
+        }
         let l = inner.live.get_mut(id).unwrap();
         l.last_user_msg_at = Some(now);
         l.last_activity_at = now;
@@ -3129,6 +3132,7 @@ impl Core {
             needs,
             epoch,
             cwd,
+            keep,
         } = frame
         {
             {
@@ -3155,6 +3159,7 @@ impl Core {
                 &needs,
                 epoch,
                 cwd.as_deref(),
+                keep,
             )?;
             return Some(match result {
                 // A proposal's answer: the task waits for the owner.
@@ -3493,6 +3498,20 @@ impl Core {
                     crew_claims::fence(&inner.db, mate_id, run.as_deref(), epoch, "request_merge")
                         .and_then(|()| self.on_request_merge(&mut inner, mate_id, &pr, &summary))
                 }),
+                ChannelFrame::Wait {
+                    req,
+                    needs,
+                    minutes,
+                    note,
+                    epoch,
+                } => {
+                    let waits =
+                        Self::on_wait(&inner, mate_id, &needs, minutes, note.as_deref(), epoch);
+                    match waits {
+                        Ok(text) => return Some(DaemonFrame::Answer { req, text }),
+                        Err(e) => (req, Err(e)),
+                    }
+                }
                 ChannelFrame::Complete {
                     req,
                     epoch,
@@ -3540,8 +3559,10 @@ impl Core {
                     // Anything but a single emoji is dropped; the channel
                     // already told the mate why.
                     l.reported_emoji = emoji.as_deref().and_then(sanitize_emoji);
-                    let said = format!("{state:?}: {}", l.reported_note.as_deref().unwrap_or(""));
+                    let note = l.reported_note.clone().unwrap_or_default();
+                    let said = format!("{state:?}: {note}");
                     crew_events::record_for(&inner.db, mate_id, "status", None, &said);
+                    crew_waits::on_status(&inner, mate_id, state, &note);
                     match router_chat::post_progress(
                         &inner.db,
                         mate_id,
@@ -4148,9 +4169,14 @@ impl Core {
                     params![msg.id, choices, speak],
                 )?;
             }
-            let asked = !options.is_empty()
-                && !closing
+            // A mate that is blocked asks with its reply, options or not.
+            let asked = !closing
+                && !msg.wrap_up
+                && (!options.is_empty() || crew_waits::wants_card(&inner.db, mate_id))
                 && router_chat::post_ask(&inner.db, &msg, &label, &options);
+            if asked {
+                crew_waits::asked(&inner.db, mate_id, &text);
+            }
             let mut posted = false;
             if let Some(turn) = turn.filter(|_| !asked && !closing && !msg.wrap_up) {
                 router_chat::post_mate_message(&inner.db, &turn, &msg, &label, &[])?;
@@ -4495,6 +4521,7 @@ impl Core {
         self.reassign_due();
         self.tick_claims(now);
         self.tick_review_ci(now);
+        self.tick_waits(now);
         self.propose_mates(now);
         self.tick_crew_maps(now);
         self.tick_crew_drift(now);
@@ -5869,6 +5896,7 @@ mod crew_scan_collect;
 mod crew_scores;
 mod crew_tasks;
 pub mod crew_touches;
+mod crew_waits;
 mod defaults;
 mod factory;
 mod gh_routines;

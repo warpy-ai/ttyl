@@ -991,13 +991,21 @@ impl Core {
                 )
             }
             CrewDecision::Cancel => {
+                // A mate that works on something else while its task waits here
+                // is left to it.
                 let live: Vec<String> = db
                     .prepare(
-                        "SELECT DISTINCT mate_id FROM crew_claims
+                        "SELECT DISTINCT mate_id, session_id FROM crew_claims
                          WHERE workspace = ?1 AND run = ?2 AND state = 'claimed'",
                     )?
-                    .query_map(params![ws, run], |r| r.get(0))?
-                    .collect::<rusqlite::Result<_>>()?;
+                    .query_map(params![ws, run], |r| {
+                        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?
+                    .into_iter()
+                    .filter(|(mate, s)| super::crew_claims::in_session(db, mate, s.as_deref()))
+                    .map(|(mate, _)| mate)
+                    .collect();
                 let now = now_ms();
                 db.execute(
                     "UPDATE crew_claims SET state = 'canceled', ended_at = ?3,

@@ -1044,6 +1044,14 @@ const MIGRATIONS: &[&str] = &[
     // While a route change is `applying`, the applied row it replaces, as a
     // JSON object, so a failed or interrupted write keeps that one undoable.
     "ALTER TABLE crew_map_route_undo ADD COLUMN prev TEXT",
+    // A claim that waits on something outside the mate (core/crew_waits.rs):
+    // `owner`, `merge`, `ci`, `tasks` or `time`. It stays claimed, epoch and
+    // session included, but no longer holds its mate. NULL is being worked on.
+    "ALTER TABLE crew_claims ADD COLUMN wait_kind TEXT",
+    "ALTER TABLE crew_claims ADD COLUMN wait_note TEXT",
+    "ALTER TABLE crew_claims ADD COLUMN wait_since INTEGER",
+    "ALTER TABLE crew_claims ADD COLUMN wait_until INTEGER",
+    "ALTER TABLE crew_claims ADD COLUMN wait_needs TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

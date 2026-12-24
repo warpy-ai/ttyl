@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import type { Bridge } from '../lib/bridge.ts'
 import { agentOf, agentView } from '../lib/agents.ts'
 import { boardThreads, channelKey, doneThreads, inChannel, runPath, useWorkspaceTalks, type Channel, type Post, type Thread, type ThreadState } from '../lib/board.ts'
-import { useCrewBoard, useCrewEvents, type CrewBoard } from '../lib/crew.ts'
+import { useCrewBoard, useCrewEvents, waitWords, type CrewBoard } from '../lib/crew.ts'
 import { hint, keyIndex } from '../lib/keys.ts'
 import { useLiveTalks } from '../lib/talks.ts'
 import type { MateView } from '../lib/types.ts'
@@ -328,7 +328,8 @@ function ThreadView({ x, board, bridge, actions, now, face, name, byId }: { x: T
               {tx('{mate} holds it · {agent}', { mate: <b className="ink">{name(x.holder)}</b>, agent: x.holder === 'router' ? t('Captain') : agentWord(byId.get(x.holder)) })}
             </span>
           )}
-          {x.lease?.lease_until !== undefined && (
+          {x.lease?.wait && <span title={x.lease.wait.note}>{waitWords(x.lease.wait.on)}</span>}
+          {!x.lease?.wait && x.lease?.lease_until !== undefined && (
             <span>
               <TalkIcon kind="stuck" size={12} title={t('Lease')} />
               {tx('lease renews in {left}', { left: <span className="mono ink">{clock(x.lease.lease_until - now)}</span> })}

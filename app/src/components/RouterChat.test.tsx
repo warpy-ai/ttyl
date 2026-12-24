@@ -474,6 +474,7 @@ test('a blocked delegation row says its stage and how long (#720)', async () => 
   const line = { id: 't', role: 'router', text: 'x', tasks: [{ id: 'k', run: 'r_a', stage: 'review', task: 'x' }], created_at: 0, kind: 'task', state: 'blocked', since: 0 } as never
   expect(stateWords(line, 12 * 60_000)).toBe('Blocked · review · 12m')
   expect(stateWords({ ...(line as object), tasks: [] } as never, 5 * 60_000)).toBe('Blocked · 5m')
+  expect(stateWords({ ...(line as object), state: 'waiting_owner' } as never, 0)).toBe('Waiting on you')
 })
 
 test('a row waiting on runs says After one run by its tag, or Needs and their numbers (R2, R3 1)', async () => {

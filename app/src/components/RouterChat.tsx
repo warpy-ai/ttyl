@@ -38,6 +38,7 @@ import { HeaderMenu } from '../views/HeaderMenu.tsx'
 import { ApprovalCard } from '../views/Box.tsx'
 import { ChangesTab } from './ChangesTab.tsx'
 import { followBottom, newBelow, type Follow } from '../lib/follow.ts'
+import { waitWords } from '../lib/crew.ts'
 
 const two = (n: number) => String(n).padStart(2, '0')
 const hm = (ms: number) => {
@@ -72,6 +73,7 @@ export function talkState(state?: string): TalkState {
 /** The words after a delegation row's dot; `tagOf` reads a needed run as people do (R2, R3: "After LIN-73", "Needs 74, 75"). */
 export function stateWords(line: RouterChatLine, now: number, tagOf: (run: string) => string = (r) => runTagOf(r)): string {
   const since = line.since ?? line.created_at
+  if (line.state?.startsWith('waiting_')) return waitWords(line.state.slice('waiting_'.length))
   switch (line.state) {
     case 'running':
       return t('Working · {time}', { time: lasted(now - since) })

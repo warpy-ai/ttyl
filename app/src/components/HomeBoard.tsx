@@ -7,7 +7,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { useCrewBoard, useCrewEvents, type CrewBoard, type CrewLease, type CrewQueued, type CrewTask } from '../lib/crew.ts'
+import { useCrewBoard, useCrewEvents, waitWords, type CrewBoard, type CrewLease, type CrewQueued, type CrewTask } from '../lib/crew.ts'
 import { label, type DaemonState } from '../lib/store.ts'
 import { BoardChannels } from './BoardChannels.tsx'
 import { BoardTalk } from './BoardTalk.tsx'
@@ -191,7 +191,7 @@ function Tasks({ bridge, state, workspace }: { bridge: Bridge; state: DaemonStat
                 <span className="home-board-holder">
                   {face(l.mate_id)}
                   <span className="home-board-mate">{name(l.mate_id)}</span>
-                  {l.lease_until !== undefined && <span className="dim home-board-lease">{t('{left} · ep {epoch}', { left: clock(l.lease_until - now), epoch: l.epoch ?? 0 })}</span>}
+                  {l.wait ? <span className="home-board-lease" title={l.wait.note}>{waitWords(l.wait.on)}</span> : l.lease_until !== undefined && <span className="dim home-board-lease">{t('{left} · ep {epoch}', { left: clock(l.lease_until - now), epoch: l.epoch ?? 0 })}</span>}
                 </span>
                 {!!l.claimed_at && now - l.claimed_at >= HOUR && <span className="dim home-board-line">{t('Held {time}', { time: hours(now - l.claimed_at) })}</span>}
               </button>
