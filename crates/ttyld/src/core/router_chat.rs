@@ -2488,7 +2488,7 @@ impl Core {
             },
         };
         let Answer {
-            mut reply,
+            reply,
             tasks: mut wanted,
             mut dropped,
             bounds: proposed,
@@ -2502,25 +2502,32 @@ impl Core {
         // what it can no longer code goes to the crew instead, because the
         // owner asked for the work, not for a particular pair of hands.
         let mut coding = None;
+        // Kept out of `reply` until after the route outcome below, which
+        // replaces the reply whole: appended earlier, this line is lost.
+        let mut note = String::new();
         if let Some(work) = code {
             let why_not = {
                 let inner = self.lock();
                 super::captain_coding::why_not(&inner, n, pick.as_ref())
             };
             match why_not {
-                None => coding = Some(work),
+                None => {
+                    // The prompt forbids both at once; if it did both anyway,
+                    // the Captain's own hands win and the stage is spared a
+                    // duplicate.
+                    wanted.retain(|w| w.task != work);
+                    coding = Some(work);
+                }
                 Some(why) if wanted.iter().any(|w| w.task == work) => {
-                    reply.push_str(&format!("\n(I can't code it here: {why}.)"));
+                    note = format!("\n(I can't code it here: {why}.)");
                 }
                 Some(why) if wanted.len() < MAX_TASKS => {
                     wanted.push(Wanted::from(work.as_str()));
-                    reply.push_str(&format!(
-                        "\n(I can't code it here: {why}, so I queued it for the crew.)"
-                    ));
+                    note = format!("\n(I can't code it here: {why}, so I queued it for the crew.)");
                 }
                 Some(why) => {
                     dropped += 1;
-                    reply.push_str(&format!("\n(I can't code it here: {why}.)"));
+                    note = format!("\n(I can't code it here: {why}.)");
                 }
             }
         }
@@ -2544,6 +2551,7 @@ impl Core {
                 }
             }
         };
+        let reply = format!("{reply}{note}");
         let mut gives: Vec<captain::Give> = Vec::new();
         let reply_id = {
             let inner = self.lock();
