@@ -2022,3 +2022,54 @@ async fn two_mates_that_disagree_get_one_answer_that_names_what_is_still_open() 
     );
     assert!(last.contains("what would settle it"), "{last}");
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_second_change_while_the_captain_is_coding_goes_to_the_crew() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = coding_fixture(dir.path());
+    answering(
+        &f,
+        r#"{"reply": "Mine.", "code": {"work": "Add a --json flag to `ttyl crew debug`"}}"#,
+    );
+    f.core.router_say(1, "add a --json flag").await.unwrap();
+    let card = coding_card(&f.core, 1).await;
+    assert_eq!(card.state.as_deref(), Some("running"));
+    let mate = card.mate_id.clone().unwrap();
+    let (_conn, mut rx) = connect(&f.core, &mate);
+    let _ = events(&mut rx);
+
+    // The owner asks for a second change while the first is still running.
+    // The Captain has one coding session, so this one is the crew's.
+    answering(
+        &f,
+        r#"{"reply": "Mine too.", "code": {"work": "Add a --yaml flag to `ttyl crew debug`"}}"#,
+    );
+    let chat = f.core.router_say(1, "and a --yaml flag").await.unwrap();
+    let (rules, _, _) = asked(&f);
+    assert!(!rules.contains("your own coding session"), "{rules}");
+    assert_eq!(queued(&f), ["Add a --yaml flag to `ttyl crew debug`"]);
+    let reply = chat
+        .messages
+        .iter()
+        .rev()
+        .find(|m| m.role == "router" && m.text.contains("Mine too."))
+        .expect("the second reply");
+    assert!(reply.text.contains("already coding"), "{}", reply.text);
+    assert!(
+        reply.text.contains("queued it for the crew"),
+        "{}",
+        reply.text
+    );
+    // Still one coding card: the second turn never started.
+    assert_eq!(
+        f.core
+            .router_chat(1)
+            .unwrap()
+            .messages
+            .iter()
+            .filter(|m| m.coding_turn.is_some())
+            .count(),
+        1
+    );
+}
