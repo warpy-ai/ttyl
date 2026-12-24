@@ -5,6 +5,24 @@
 use super::*;
 use ttyl_api::api::{RouterArtifactIn, RouterChat, RouterChatSay, TurnChanges};
 
+/// Who decided this coding turn. The owner pressing Code directly sends
+/// their own words, so the card opens with them; a turn the Captain decided
+/// on in a chat answer follows the owner's message and the Captain's reply,
+/// which already say what is being done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Asked {
+    Owner,
+    Captain,
+}
+
+impl Asked {
+    /// The attachments the card's owner line carries, or `None` where there
+    /// is no owner line to post.
+    pub(super) fn echo(self, attachments: &[Attachment]) -> Option<&[Attachment]> {
+        (self == Asked::Owner).then_some(attachments)
+    }
+}
+
 struct Coder {
     workspace: u32,
     mate: String,
@@ -121,11 +139,11 @@ pub(super) fn record(
     mate: &str,
     turn: &str,
     text: &str,
-    attachments: &[Attachment],
     now: i64,
+    echo: Option<&[Attachment]>,
 ) -> rusqlite::Result<()> {
     let tx = db.unchecked_transaction()?;
-    let card = router_chat::post_coding(&tx, workspace, mate, text, attachments, now)?;
+    let card = router_chat::post_coding(&tx, workspace, mate, text, now, echo)?;
     tx.execute(
         "INSERT INTO captain_turns (turn, workspace, mate_id, card) VALUES (?1, ?2, ?3, ?4)",
         params![turn, workspace, mate, card],
@@ -202,6 +220,38 @@ pub(super) fn interrupt_mate(db: &Connection, mate: &str, now: i64) -> rusqlite:
     Ok(())
 }
 
+/// Why the Captain cannot take a coding turn in `workspace` on `pick`, or
+/// `None` when it can as far as this is knowable before the turn starts.
+/// A chat answer uses it to decide whether to offer the Captain the choice
+/// at all; the turn itself checks every one of these again, under the lock,
+/// as it binds the worker.
+pub(super) fn why_not(
+    inner: &Inner,
+    workspace: u32,
+    pick: Option<&ttyl_api::api::RouterPick>,
+) -> Option<String> {
+    let Some(pick) = pick else {
+        return Some("no Captain model is available".into());
+    };
+    if pick.agent != "claude" {
+        return Some("the Captain codes only on a Claude model".into());
+    }
+    if let Err(e) = check_workspace(inner, workspace) {
+        return Some(e.to_string());
+    }
+    let model = router::model_of(pick);
+    if let Err(e) = check_model_in_bounds(&inner.db, workspace, &model) {
+        return Some(e.to_string());
+    }
+    if workspaces::load(&inner.db, workspace)
+        .all_repos()
+        .is_empty()
+    {
+        return Some("this workspace has no Git repository".into());
+    }
+    None
+}
+
 fn check_workspace(inner: &Inner, workspace: u32) -> Result<()> {
     workspaces::check_n(workspace)?;
     if !workspaces::known(&inner.db).contains(&workspace) {
@@ -249,12 +299,43 @@ impl Core {
             ));
         }
         let text = truncate(text, 4_000);
-        let mut attached = check_attachments(&req.attachments)?;
+        let attached = check_attachments(&req.attachments)?;
         if attached.len() + req.artifacts.len() > MAX_ATTACHMENTS {
             return Err(CoreError::BadRequest(format!(
                 "at most {MAX_ATTACHMENTS} attachments per message"
             )));
         }
+        self.run_captain_turn(
+            workspace,
+            &text,
+            attached,
+            &req.artifacts,
+            model,
+            Asked::Owner,
+        )
+    }
+
+    /// Runs one coding turn with the work already in words and its
+    /// attachments already checked, whoever decided on it.
+    pub(super) fn run_captain_turn(
+        &self,
+        workspace: u32,
+        text: &str,
+        mut attached: Vec<Attachment>,
+        artifacts: &[RouterArtifactIn],
+        model: &str,
+        asked: Asked,
+    ) -> Result<RouterChat> {
+        // Checked here and not only at the owner's entry point: work the
+        // Captain wrote itself reaches the worker the same way, and a line
+        // opening with `/` would arrive there as a slash command.
+        let text = text.trim();
+        if text.is_empty() || text.starts_with('/') {
+            return Err(CoreError::BadRequest(
+                "describe the coding work in a message".into(),
+            ));
+        }
+        let text = truncate(text, 4_000);
         let submission = self
             .captain_coding_start
             .lock()
@@ -267,7 +348,7 @@ impl Core {
             let inner = self.lock();
             check_workspace(&inner, workspace)?;
             check_model_in_bounds(&inner.db, workspace, model)?;
-            for artifact in &req.artifacts {
+            for artifact in artifacts {
                 let (id, version) = match artifact {
                     RouterArtifactIn::Pinned { id, version } => (id, Some(*version)),
                     RouterArtifactIn::Latest(id) => (id, None),
@@ -409,7 +490,7 @@ impl Core {
             &attached,
             None,
             None,
-            Some(About::Captain(workspace, text, baseline)),
+            Some(About::Captain(workspace, text, baseline, asked)),
             IntoSession::Current,
             None,
             now_ms(),

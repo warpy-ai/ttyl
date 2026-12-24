@@ -29,6 +29,7 @@ fn an_answer_is_a_reply_and_up_to_three_tasks() {
             bounds: None,
             refs: Vec::new(),
             route: None,
+            code: None,
         }
     );
     // Prose around the object is fine; no object at all is the reply.
@@ -49,6 +50,20 @@ fn an_answer_is_a_reply_and_up_to_three_tasks() {
     );
     assert!(c.reply.is_empty());
     assert!(plain.tasks.is_empty());
+    // The one change it kept for itself, as an object or a bare string.
+    let own = parse(r#"{"code": {"work": " add the flag "}}"#);
+    assert_eq!(own.code.as_deref(), Some("add the flag"));
+    assert!(own.reply.is_empty());
+    assert_eq!(
+        parse(r#"{"reply": "mine", "code": "add the flag"}"#)
+            .code
+            .as_deref(),
+        Some("add the flag")
+    );
+    assert_eq!(
+        parse(r#"{"reply": "mine", "code": {"work": " "}}"#).code,
+        None
+    );
 }
 
 #[cfg(unix)]
@@ -109,7 +124,10 @@ async fn an_ask_becomes_a_task_in_the_first_stage_and_a_question_queues_nothing(
     let prompt = q["prompt"].as_str().unwrap();
     assert!(prompt.contains("New work enters `triage`"), "{prompt}");
     assert!(prompt.contains("can we get json out of crew debug?"));
-    assert!(q["system"].as_str().unwrap().contains("never edit code"));
+    assert!(q["system"]
+        .as_str()
+        .unwrap()
+        .contains("you read and edit nothing while you answer"));
 
     // A question: no task, and the chat remembers both turns.
     answering(&f, r#"{"reply": "Task is waiting for a pm.", "tasks": []}"#);
@@ -1835,4 +1853,172 @@ async fn router_holds_the_owner_message_and_replays_it_once_after_access_changes
         chat.messages.iter().filter(|m| m.role == "owner").count(),
         1
     );
+}
+
+// ---- the Captain's own choice: code it, or hand it on -------------------
+
+/// `routed_fixture` with workspace 1 on the crew, a repository to code in,
+/// and a Claude model picked, which is every condition the Captain needs
+/// before it is told it has a coding session at all.
+#[cfg(unix)]
+fn coding_fixture(dir: &Path) -> Fixture {
+    let repo = super::captain_coding::init_repo(dir, "repo");
+    let f = routed_fixture();
+    f.core
+        .put_workspace(
+            1,
+            PutWorkspace {
+                dirs: Some(vec![repo.to_string_lossy().into_owned()]),
+                crew: Some(true),
+                worktrees: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    team_on(&f);
+    super::captain_coding::pick(&f.core, "claude", "sonnet");
+    f
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_captain_opens_its_own_coding_turn_from_a_chat_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = coding_fixture(dir.path());
+    answering(
+        &f,
+        r#"{"reply": "Small enough: I'll do it myself.", "code": {"work": "Add a --json flag to `ttyl crew debug`"}}"#,
+    );
+    let chat = f
+        .core
+        .router_say(1, "can we get json out of crew debug?")
+        .await
+        .unwrap();
+    // The owner pressed nothing: the Captain was told it has a coding
+    // session and chose it over the crew.
+    let (rules, _, _) = asked(&f);
+    assert!(rules.contains("your own coding session"), "{rules}");
+    assert!(
+        chat.messages
+            .iter()
+            .any(|m| m.text == "Small enough: I'll do it myself."),
+        "{:?}",
+        chat.messages.iter().map(|m| &m.text).collect::<Vec<_>>()
+    );
+    assert!(queued(&f).is_empty());
+
+    // The reply came back without waiting for the worktree; the card joins
+    // the chat once the worker has one.
+    let card = coding_card(&f.core, 1).await;
+    assert_eq!(card.state.as_deref(), Some("running"));
+    let turn = card.coding_turn.unwrap();
+    let mate = card.mate_id.unwrap();
+    // One owner line, the one they typed. A turn the Captain decided on
+    // doesn't repeat its own words back as if the owner had said them.
+    let chat = f.core.router_chat(1).unwrap();
+    let owners: Vec<&str> = chat
+        .messages
+        .iter()
+        .filter(|m| m.role == "owner")
+        .map(|m| m.text.as_str())
+        .collect();
+    assert_eq!(owners, ["can we get json out of crew debug?"]);
+
+    // The work the Captain wrote, not the owner's words, reached the worker.
+    let (conn, mut rx) = connect(&f.core, &mate);
+    assert!(events(&mut rx)
+        .iter()
+        .any(|(text, meta)| text.contains("Add a --json flag") && meta.msg_id == turn));
+    super::captain_coding::activity(&f.core, &mate, conn, &turn, true);
+    super::captain_coding::reply(&f.core, &mate, conn, &turn, "Flag added, tests pass.");
+    assert_eq!(
+        super::captain_coding::last_turn(&f.core, 1).text,
+        "Flag added, tests pass."
+    );
+}
+
+/// The Captain's coding card in `workspace`, once its worker has it.
+#[cfg(unix)]
+async fn coding_card(core: &Arc<Core>, workspace: u32) -> ttyl_api::api::RouterChatMessage {
+    for _ in 0..200 {
+        let card = core
+            .router_chat(workspace)
+            .unwrap()
+            .messages
+            .into_iter()
+            .rev()
+            .find(|line| line.coding_turn.is_some());
+        if let Some(card) = card {
+            return card;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the Captain never opened its coding turn");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn work_the_captain_cannot_code_goes_to_the_crew_without_asking_the_owner() {
+    let f = routed_fixture();
+    team_on(&f);
+    // No repository here, so there is no coding session to offer.
+    answering(
+        &f,
+        r#"{"reply": "I'll take this one.", "code": {"work": "Add a --json flag to `ttyl crew debug`"}}"#,
+    );
+    let chat = f
+        .core
+        .router_say(1, "can we get json out of crew debug?")
+        .await
+        .unwrap();
+    let (rules, _, _) = asked(&f);
+    assert!(!rules.contains("your own coding session"), "{rules}");
+    let reply = &chat.messages[1];
+    assert!(
+        reply.text.contains("queued it for the crew"),
+        "{}",
+        reply.text
+    );
+    assert_eq!(queued(&f), ["Add a --json flag to `ttyl crew debug`"]);
+    assert_eq!(reply.tasks.len(), 1);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn two_mates_that_disagree_get_one_answer_that_names_what_is_still_open() {
+    let f = routed_fixture();
+    team_on(&f);
+    named(&f.core, "pm", None);
+    named(&f.core, "eng", None);
+    sequence(
+        &f,
+        &[
+            r##"{"reply": "", "consult": [{"mate": "pm", "question": "Does the phone keep queued writes?"}, {"mate": "eng", "question": "Does the phone keep queued writes?"}]}"##,
+            "It keeps them for a week; the spec says so.",
+            "It drops them on reconnect, as far as I remember.",
+            r##"{"reply": "A week, per #2 pm, who points at the spec. #3 eng remembers a drop on reconnect but names nothing; read ios/TtylKit/Sources/TtylKit/Queue.swift to settle it.", "tasks": []}"##,
+        ],
+    );
+    let chat = f
+        .core
+        .router_say(1, "does the phone keep queued writes?")
+        .await
+        .unwrap();
+    // Both mates were asked the same question, and the owner got one answer.
+    assert_eq!(super::router::calls(&f), 4);
+    assert_eq!(chat.messages.len(), 2);
+    assert!(chat.messages[1].text.starts_with("A week, per #2 pm"));
+    // The last call carried both answers and the rules for weighing them.
+    let last: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(f.core.config().data_dir.join("quick/question.4.json")).unwrap(),
+    )
+    .unwrap();
+    let last = last["prompt"].as_str().unwrap();
+    assert!(last.contains("It keeps them for a week"), "{last}");
+    assert!(last.contains("drops them on reconnect"), "{last}");
+    assert!(
+        last.contains("Weigh what came back before you answer"),
+        "{last}"
+    );
+    assert!(last.contains("what would settle it"), "{last}");
 }
