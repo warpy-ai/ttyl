@@ -477,3 +477,39 @@ async fn queued_work_follows_the_map_and_a_role_nobody_has_gets_a_card() {
         "{said:?}"
     );
 }
+
+/// Dec 24: wrapping up its last session, a mate called `complete` for the
+/// work it had handed on, and that closed the next task before it saw it.
+#[tokio::test]
+async fn a_mate_ending_its_last_session_cant_close_the_task_it_wasnt_given_yet() {
+    let mut h = held();
+    let (f, rev) = (&h.f, &h.rev);
+    let complete = |conn: u64| {
+        let fr = ChannelFrame::Complete {
+            req: 9,
+            epoch: None,
+            note: Some("handed on".into()),
+            outcome: None,
+        };
+        match f.core.channel_frame(&rev.id, conn, fr) {
+            Some(DaemonFrame::Ack { ok, .. }) => ok,
+            other => panic!("{other:?}"),
+        }
+    };
+    answer_all(f, &rev.id, h.rc, "PR 1 is fine.");
+    assert!(complete(h.rc));
+    said(f, &h.eng.id, h.ec, "review", "PR 2");
+    f.core.drain_queues();
+    assert_eq!(taken_by(f, "PR 2"), Some(rev.id.clone()));
+    assert_eq!(session(f, &rev.id), h.first);
+
+    assert!(!complete(h.rc), "it was told of no second task");
+    let open = [row("PR 1", "completed", None), row("PR 2", "claimed", None)];
+    assert_eq!(waits(f, &rev.id), open);
+
+    // In the session of PR 2 the same call closes it.
+    let (rc, _rrx) = switch(f, &rev.id, h.rc, &mut h.rrx);
+    answer_all(f, &rev.id, rc, "PR 2 is fine.");
+    assert!(complete(rc));
+    assert_eq!(waits(f, &rev.id)[1], row("PR 2", "completed", None));
+}

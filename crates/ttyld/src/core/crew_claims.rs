@@ -88,7 +88,9 @@ fn claimed_on(db: &Connection, run: &str) -> Vec<Held> {
 }
 
 /// The claim a mate works on now: `(epoch, run, stage)`. That is the one of
-/// the session it is in; one that waits in another session isn't it.
+/// the session it is in. One that waits in another session isn't it, nor is one
+/// whose task the mate hasn't been told yet: it ends its last session first, and
+/// a `complete` or handoff from there is not about the next task.
 pub(super) fn held(db: &Connection, mate_id: &str) -> Option<(i64, String, String)> {
     held_on(db, mate_id, None)
 }
@@ -174,8 +176,11 @@ pub(super) fn held_on(
     db.query_row(
         "SELECT c.epoch, c.run, c.stage FROM crew_claims c LEFT JOIN mates m ON m.id = c.mate_id
          WHERE c.mate_id = ?1 AND c.state = 'claimed' AND (?2 IS NULL OR c.run = ?2)
-           AND (?2 IS NOT NULL OR c.wait_kind IS NULL OR c.session_id IS NULL
-                OR c.session_id IS m.session_id)
+           AND (?2 IS NOT NULL OR c.session_id IS NULL OR c.session_id IS m.session_id
+                OR (c.wait_kind IS NULL AND NOT EXISTS (
+                      SELECT 1 FROM messages w WHERE w.session_id = c.session_id
+                        AND w.run = c.run AND w.role = 'user' AND w.kind = 'handoff'
+                        AND w.delivered_at IS NULL)))
          ORDER BY (c.session_id IS NOT NULL AND c.session_id IS m.session_id) DESC,
                   (c.wait_kind IS NOT NULL), (c.stage = 'direct'), c.claimed_at DESC, c.rowid DESC
          LIMIT 1",
