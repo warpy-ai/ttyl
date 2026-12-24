@@ -127,6 +127,22 @@ pub(super) fn summary(old: &CrewMap, new: &CrewMap) -> String {
     if !dropped.is_empty() {
         parts.push(format!("drops {}", dropped.join(", ")));
     }
+    // The order of the stages both have: the first is where work enters.
+    let order = |m: &CrewMap, other: &CrewMap| -> Vec<String> {
+        m.stages
+            .iter()
+            .filter(|s| other.stage(&s.name).is_some())
+            .map(|s| s.name.clone())
+            .collect()
+    };
+    let entry = |m: &CrewMap| m.stages.first().map(|s| s.name.clone());
+    if entry(old) != entry(new) {
+        if let Some(first) = entry(new) {
+            parts.push(format!("starts work in `{first}`"));
+        }
+    } else if order(old, new) != order(new, old) {
+        parts.push("reorders its stages".into());
+    }
     let (a, b) = (pins::lines(old), pins::lines(new));
     let kept_stage = |k: &str| {
         k.split_once('.')

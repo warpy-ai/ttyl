@@ -83,7 +83,8 @@ pub(super) struct MapEdit {
 #[serde(default)]
 pub(super) struct StageEdit {
     pub stage: String,
-    /// The stage a new one comes after, or `start`; the end without it.
+    /// The stage it comes after, or `start`. Without it a new one goes to
+    /// the end and one that exists stays where it is.
     pub after: Option<String>,
     pub role: Option<String>,
     #[serde(rename = "in")]
@@ -210,25 +211,17 @@ fn shape(map: &CrewMap, edit: &MapEdit) -> Result<CrewMap, String> {
         if name.is_empty() {
             return Err("a stage in `set` has no name".into());
         }
-        let at = match out.stages.iter().position(|s| s.name == name) {
-            Some(at) => at,
-            None => {
-                let at =
-                    match e.after.as_deref().map(name_of).as_deref() {
-                        None | Some("") => out.stages.len(),
-                        Some("start") => 0,
-                        Some(after) => {
-                            1 + out.stages.iter().position(|s| s.name == after).ok_or_else(
-                                || format!("`{name}` can't come after `{after}`: no such stage"),
-                            )?
-                        }
-                    };
-                if e.role.is_none() || e.to.is_none() {
-                    return Err(format!("the new stage `{name}` needs a `role` and a `to`"));
-                }
-                out.stages.insert(
-                    at,
-                    Stage {
+        let had = out.stages.iter().position(|s| s.name == name);
+        let after = e.after.as_deref().map(name_of).filter(|a| !a.is_empty());
+        if had.is_none() && (e.role.is_none() || e.to.is_none()) {
+            return Err(format!("the new stage `{name}` needs a `role` and a `to`"));
+        }
+        let at = match (had, after) {
+            (Some(at), None) => at,
+            (had, after) => {
+                let stage = match had {
+                    Some(at) => out.stages.remove(at),
+                    None => Stage {
                         name: name.clone(),
                         role: String::new(),
                         input: None,
@@ -236,7 +229,18 @@ fn shape(map: &CrewMap, edit: &MapEdit) -> Result<CrewMap, String> {
                         to: Vec::new(),
                         split: Default::default(),
                     },
-                );
+                };
+                let at =
+                    match after.as_deref() {
+                        None => out.stages.len(),
+                        Some("start") => 0,
+                        Some(after) => {
+                            1 + out.stages.iter().position(|s| s.name == after).ok_or_else(
+                                || format!("`{name}` can't come after `{after}`: no such stage"),
+                            )?
+                        }
+                    };
+                out.stages.insert(at, stage);
                 at
             }
         };
@@ -459,7 +463,7 @@ impl Core {
                 ));
             }
             let named = want.trim_start_matches('#');
-            let (id, label) = router::seated(&inner, n)
+            let (id, label, own) = router::seated(&inner, n)
                 .into_iter()
                 .find(|l| {
                     l.rec.id == named
@@ -467,7 +471,10 @@ impl Core {
                         || l.rec.number.to_string() == named
                         || l.rec.name.as_deref() == Some(named)
                 })
-                .map(|l| (l.rec.id.clone(), l.label()))
+                .map(|l| {
+                    let own = crew_queue::serves(l.rec.name.as_deref(), &l.rec.profile, &role);
+                    (l.rec.id.clone(), l.label(), own)
+                })
                 .ok_or_else(|| format!("there is no mate `{want}` here"))?;
             if !crew_queue::has_free_lane(&inner, &id) {
                 return Err(format!("{label} isn't free"));
@@ -487,7 +494,9 @@ impl Core {
                  Do the whole task yourself as far as you can, and hand on only what needs \
                  another mate."
             );
-            self.give_queued(&mut inner, &row, &role, &id, Some(&note))
+            // Work of its own stage needs no excuse.
+            let note = (!own).then_some(note.as_str());
+            self.give_queued(&mut inner, &row, &role, &id, note)
                 .map_err(|e| e.to_string())?;
             router_chat::close_proposals(&inner.db, n);
             Self::audit(&inner, "captain_give", Some(&id), task);
