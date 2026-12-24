@@ -189,8 +189,10 @@ function word(ctx: Ctx, node: React.ReactNode): React.ReactNode {
 
 // ttyl: a name in backticks that the surface can open (refs.code) is a link;
 // every other one is plain code, which is what a box always gets.
-function CodeRef({ ctx, text, published = true }: { ctx: Ctx; text: string; published?: boolean }) {
-    const target = ctx.refs?.code?.(text, published) ?? null
+function CodeRef({ ctx, text, published = true, linked = true }: { ctx: Ctx; text: string; published?: boolean; linked?: boolean }) {
+    // ttyl: never inside a link. A nested anchor would open both targets on
+    // one click, and text nodes already skip refs there (renderNode).
+    const target = linked ? ctx.refs?.code?.(text, published) ?? null : null
     const code = <code className={CODE}>{text}</code>
     return target ? <RefLink target={target}>{code}</RefLink> : code
 }
@@ -451,7 +453,7 @@ function renderElement(el: Element, w: Walk, key: string): React.ReactNode {
     }
     switch (tag) {
         case 'code':
-            return <React.Fragment key={key}>{word(ctx, <CodeRef ctx={ctx} text={el.textContent ?? ''} />)}</React.Fragment>
+            return <React.Fragment key={key}>{word(ctx, <CodeRef ctx={ctx} text={el.textContent ?? ''} linked={!w.inLink} />)}</React.Fragment>
         case 'a': {
             const raw = el.getAttribute('href') ?? ''
             const children = renderChildren(el, { ...w, inLink: true })

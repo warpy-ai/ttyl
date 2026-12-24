@@ -1054,3 +1054,29 @@ test('a pinned artifact the workspace list hasn’t got stays plain text, not an
   expect(opened).toEqual([])
   await done()
 })
+
+test('the work strip counts this workspace only, not another project’s mates and approvals', async () => {
+  // Window hands every workspace's mates and helpers down, and the daemon's
+  // approvals are app-wide; the strip must narrow both or workspace 2's
+  // Captain reports workspace 3's work as its own.
+  const bridge = { api: () => Promise.resolve({ workspace: 2, messages: [] }), onEvent: () => () => {} } as unknown as Shell
+  const { RouterPanel } = await import('./RouterChat.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  const here = { id: 'c_here', number: 4, name: 'eng', status: 'waiting', slot: 1, unread: 0, workspace: 2 }
+  const away = { id: 'c_away', number: 9, name: 'other', status: 'error', status_note: 'Hit a problem', slot: 2, unread: 0, workspace: 3 }
+  const state = {
+    mates: [here, away],
+    helpers: [],
+    approvals: [{ id: 'ap_away', mate_id: 'c_away', tool_name: 'Write', description: 'Edit a file', created_at: 1 }],
+  }
+  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, mates: [here, away], state } as never)))
+  await tick()
+  // Nothing from workspace 3: no "needs you" count, and no row naming it.
+  const strip = el.querySelector('.captain-work')
+  expect(strip?.textContent ?? '').not.toContain('other')
+  expect(strip?.textContent ?? '').not.toContain('needs you')
+  expect(strip?.textContent ?? '').not.toContain('need you')
+  await act(async () => (root.unmount(), el.remove()))
+})

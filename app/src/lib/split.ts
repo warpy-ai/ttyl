@@ -31,3 +31,14 @@ export function saveWidth(key: string, w: number): void {
     localStorage.setItem(key, String(w))
   } catch {}
 }
+
+/**
+ * Forgets the width the owner dragged to, so the column goes back to whatever
+ * its caller works out for the window it is in. Keeping a number here instead
+ * would pin that width and the column would stop following the window.
+ */
+export function clearWidth(key: string): void {
+  try {
+    localStorage.removeItem(key)
+  } catch {}
+}

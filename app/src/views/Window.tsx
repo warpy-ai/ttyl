@@ -20,7 +20,7 @@ import { GROUPS, groupMates, rowLine } from '../lib/inbox.ts'
 import { isOpen, loadGroupOpen, saveGroupOpen, type GroupOpen } from '../lib/groupOpen.ts'
 import { askSummary } from '../lib/panel-status.ts'
 import { MIN_W, PANEL_W, SPACING, Tiling, type Edge, type Rect } from '../lib/tiling.ts'
-import { clampWidth, loadWidth, saveWidth, splitStep } from '../lib/split.ts'
+import { clampWidth, clearWidth, loadWidth, saveWidth, splitStep } from '../lib/split.ts'
 import { setAppearance, useAppearance } from '../lib/appearance.ts'
 import type { Appearance } from '../lib/theme.ts'
 import { useWindowShortcuts } from '../lib/shortcuts.ts'
@@ -366,6 +366,12 @@ export function Window({ shell, sheet }: Props) {
     setCaptainW(w)
     saveWidth(CAPTAIN_KEY, w)
   }
+  // Reset forgets the drag rather than writing 452 back: `captainBase` then
+  // picks the width for the window again, which on a narrow one is less.
+  const resetCaptain = () => {
+    setCaptainW(0)
+    clearWidth(CAPTAIN_KEY)
+  }
   const clampCaptain = (w: number) => clampWidth(w, splitRoom, CAPTAIN_MIN, MIN_W)
   const startCaptainSplit = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
@@ -631,7 +637,7 @@ export function Window({ shell, sheet }: Props) {
           title={t('Drag to resize. Double-click to reset.')}
           style={{ position: 'absolute', left: routerX + routerW, top: area.y, width: Math.max(gap, 6), height: area.h, zIndex: 7 }}
           onPointerDown={startCaptainSplit}
-          onDoubleClick={() => saveCaptain(clampCaptain(ROUTER_W))}
+          onDoubleClick={resetCaptain}
           onKeyDown={captainSplitKey}
         />
       )}

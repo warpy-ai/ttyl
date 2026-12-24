@@ -1019,6 +1019,9 @@ export function RouterPanel({
   const said = routerHistory(lines)
   const contextMates = mates.filter((m) => (m.workspace ?? 1) === workspace)
   const matesByNumber = new Map(contextMates.map((m) => [m.number, m]))
+  // An approval belongs to this workspace when the mate waiting on it does.
+  const contextIds = new Set(contextMates.map((m) => m.id))
+  const contextApprovals = (state?.approvals ?? []).filter((a) => contextIds.has(a.mate_id))
 
   const [moreOpen, setMoreOpen] = useState(false)
   // Router only gives the chat the whole window already: nothing to expand over.
@@ -1151,7 +1154,10 @@ export function RouterPanel({
         </span>
       </header>
       {crewBounds.view?.bounds && <BoundsBar bounds={crewBounds.view.bounds} />}
-      <CaptainWork board={board} mates={mates} approvals={state?.approvals ?? []} merges={merges} onOpen={onPeek} />
+      {/* This workspace's crew only: `mates` is every workspace's, and the
+          daemon's approvals are app-wide, so both are narrowed here or the
+          strip counts another project's work as this Captain's. */}
+      <CaptainWork board={board} mates={contextMates} approvals={contextApprovals} merges={merges} onOpen={onPeek} />
       {lines === null ? (
         <p className="dim router-empty">{error ? t("Can't reach ttyld.") : ''}</p>
       ) : (
