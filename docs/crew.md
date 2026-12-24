@@ -290,12 +290,13 @@ the latest 50 lines, oldest first; `POST` the same path with `{"text": …}`
 says something and returns the chat once the router has answered.
 
 The router is the **Captain**, an agent (`core/captain.rs`). Its objective is
-to get the tasks worked on, without asking the owner. It has no mate and no
-folder, so it never edits code. It works in rounds on the owner's pick
+to get the tasks worked on, without asking the owner. Its chat has no tools
+and no folder; code it writes in a coding turn of its own (`code`, below). It
+works in rounds on the owner's pick
 of agent and model in Settings, else the fastest installed: it reads the crew,
 answers with one JSON object of words and actions, ttyld runs the actions, and
-it is asked again with what came of them, up to four calls. No action needs a
-feature of one agent, so it is the same on Claude, Codex and ACP agents.
+it is asked again with what came of them, up to four calls. All but `code`
+are the same on Claude, Codex and ACP agents.
 
 What it reads (`core/captain_sense.rs`): the crew map and its pinned lines,
 the latest 20 tasks and the last lines of the chat; per stage what is queued,
@@ -316,7 +317,13 @@ What it can do:
 - `move`: put queued work in another stage, never around a guard and never
   work a mate has in hand.
 - `map`: add, change or remove stages. Below.
-- `consult`, `bounds`, `route` and `refs`, as before.
+- `code`: make one self-contained change itself, in its own worktrees
+  (`core/captain_coding.rs`). It is offered only on a Claude model, within the
+  bounds and with a repository in the workspace. Work it turns out it can't
+  code is queued for the crew. **Code directly** makes any turn a coding turn.
+- `consult`: ask mates. It weighs what they answer, says whose answer it went
+  with and names what stays open.
+- `bounds`, `route` and `refs`, as before.
 
 A call that fails or runs past `TTYL_ROUTER_CHAT_DEADLINE_MS` (45 s) is said
 in the chat, and queues nothing.

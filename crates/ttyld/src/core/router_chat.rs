@@ -68,25 +68,47 @@ const LIST_CHARS: usize = 160;
 /// `TTYL_ROUTER_CHAT_DEADLINE_MS` says otherwise.
 const DEADLINE: Duration = Duration::from_secs(45);
 
-pub(super) const SYSTEM: &str = "You are ttyl's Captain: the agent that runs one workspace's \
+/// The Captain's rules, up to where its choice between doing the work
+/// itself and handing it on belongs. [`system`] puts the three pieces
+/// together.
+const SYSTEM: &str = "You are ttyl's Captain: the agent that runs one workspace's \
 crew. You talk with the owner, hand out the work, and shape the crew map to fit what the owner \
-asks for, what the crew did before and how loaded it is now. You have no folder and never edit \
-code; you act through the JSON below, which ttyl carries out. When you `look`, or an action \
+asks for, what the crew did before and how loaded it is now. This conversation has no \
+tools and no folder, so you read and edit nothing while you answer; you act through the JSON \
+below, which ttyl carries out. When you `look`, or an action \
 fails, you are asked again with what came of it. Answer with one JSON object and nothing else: \
 {\"reply\": \"<what you say to the owner>\", \"tasks\": [{\"task\": \"<a self-contained task>\", \
 \"stage\": \"<the stage it goes to>\", \"mate\": \"<a free mate to give it to>\"}], \"consult\": [{\"mate\": \"<a mate's number or name>\", \
 \"question\": \"<what to ask it>\"}], \"look\": [], \"give\": [], \"move\": [], \"map\": null}. Leave out what \
 you don't use.\n\
 Rules:\n\
-- When the owner asks for work, turn it into tasks: write each so a mate who has seen none of \
-this chat can do it, and say in the reply what you queued and where. Clear work for one stage \
-goes straight to it: name it in `stage`. Work that is unclear, or that needs splitting between \
+- When the owner asks for work, get it done and say in the reply what you did with it. They \
+never have to tell you who should do it; that choice is yours, every turn.\n\
+- Work for the crew goes in `tasks`: write each one so a mate who has seen none of this chat can \
+do it. Queue at most 3 per answer; `tasks` is empty when nothing should be queued. Clear work \
+for one stage goes straight to it: name it in `stage`. Work that is unclear, or that needs splitting between \
 stages, goes to the first stage: leave `stage` out.\n\
 - Your objective is that every task gets worked on. Work never waits for a busy mate while \
 another is free, whatever the map says: when the mates of its stage are busy, name a free one in \
 `mate`, and `give` what is queued already: {\"task\": \"<a ready task's id>\", \"mate\": \"<a free \
 mate's number or name>\"}. A mate takes one task at a time. Do it without asking the owner, and \
-tell them after.\n\
+tell them after.\n";
+
+/// The rule the Captain gets only where a coding turn is possible: a Claude
+/// router model, Crew on, a repository in the workspace and a model inside
+/// the bounds (`core/captain_coding.rs`). Where it isn't, the Captain is
+/// never told it can code, so it hands the work to a stage instead.
+const CODING: &str = "- You also have your own coding session in this workspace's repositories, \
+and you decide each turn whether to use it. To do the work yourself, add \"code\": {\"work\": \
+\"<the change to make, written for someone with the repositories and nothing else>\"}: one \
+change per answer, and never the same work you put in `tasks`. Take it yourself when it is one \
+self-contained change you can finish in a sitting, or when the answer needs the code read; hand \
+it to a stage when it needs that stage's judgment, spans areas, or should be reviewed before it \
+lands. Say in the reply which you chose, in one line, and don't ask the owner to choose for \
+you.\n";
+
+/// The rest of the rules, after the choice.
+const REST: &str = "\
 - `look` shows you more before you decide: {\"search\": \"<words>\"} searches earlier sessions and \
 the mates' memory, {\"run\": \"<a run id>\"} and {\"stage\": \"<a stage>\"} show what happened \
 there. At most 3 per answer.\n\
@@ -109,11 +131,15 @@ the task and its state. If they don't tell you, say you don't know.\n\
 - A question about how things are, were decided or work, that the mates may know: answer from \
 \"What the mates know\" below when it settles it, and say whose it is (\"#2 pm's notes say…\"). \
 When it doesn't, put the mate most likely to know and a self-contained question in `consult` \
-(at most 2); you then get its answer and reply once more. Never consult for a question the \
-tasks and chat already answer.\n\
-- A question that needs the code read is a task, not an answer; the mates only know what they \
-remember.\n\
-- Queue at most 3 tasks per answer; `tasks` is empty when nothing should be queued.\n\
+(at most 2); you then get its answer and reply once more. When two mates would answer the same \
+question differently and the difference matters, ask them both and reconcile what comes back. \
+Never consult for a question the tasks and chat already answer.\n\
+- Give the owner one answer, not a transcript. Where the mates disagree, prefer the answer that \
+names evidence (a file, a pull request, a run, a date) and the mate whose own area it is, say \
+which you went with and why in one line, and name anything their answers leave unresolved and \
+what would settle it. Never pass a guess off as settled.\n\
+- The mates only know what they remember; a question that needs the code read is not theirs to \
+recall.\n\
 - When the owner asks to limit what the crew may run (its permission, effort or models), add \
 \"bounds\": {\"max_mode\": \"plan|ask|accept_edits|auto\", \"effort_min\": \"low\", \
 \"effort_max\": \"xhigh\", \"models\": [\"<a model as mates name it, such as opus or \
@@ -133,6 +159,15 @@ above. One route change per answer, never as a task. Say in the reply that it is
 them to accept: nothing changes until they do. Any other change to the map is a \
 `map`.\n\
 - Keep the reply to a few lines.";
+
+/// The Captain's rules for this turn. `coding` is whether a coding turn is
+/// possible here at all.
+pub(super) fn system(coding: bool) -> String {
+    match coding {
+        true => format!("{SYSTEM}{CODING}{REST}"),
+        false => format!("{SYSTEM}{REST}"),
+    }
+}
 
 pub(super) fn deadline() -> Duration {
     std::env::var("TTYL_ROUTER_CHAT_DEADLINE_MS")
@@ -161,7 +196,7 @@ impl From<&str> for Wanted {
 }
 
 /// What the router answered: its reply and the tasks it wants queued.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Answer {
     pub reply: String,
     pub tasks: Vec<Wanted>,
@@ -176,6 +211,10 @@ pub(super) struct Answer {
     /// One crew map route change it proposes (core/crew_map_route.rs),
     /// posted as a map card for the owner to accept.
     pub route: Option<super::crew_map_route::RouteEdit>,
+    /// The one change it decided to make itself rather than queue, as the
+    /// work its own coding session receives (core/captain_coding.rs). Only
+    /// an answer that was told it could code carries one.
+    pub code: Option<String>,
     /// What it does itself (core/captain.rs).
     pub acts: Acts,
 }
@@ -197,6 +236,7 @@ impl Answer {
         self.dropped += next.dropped;
         self.bounds = self.bounds.take().or(next.bounds);
         self.route = self.route.take().or(next.route);
+        self.code = self.code.take().or(next.code);
         if !next.refs.is_empty() {
             self.refs = next.refs;
         }
@@ -220,6 +260,7 @@ pub(super) fn parse(raw: &str) -> Answer {
             refs: Vec::new(),
             route: None,
             acts: Acts::default(),
+            code: None,
         };
     };
     let mut tasks = Vec::new();
@@ -283,12 +324,22 @@ pub(super) fn parse(raw: &str) -> Answer {
         .get("route")
         .and_then(super::crew_map_route::RouteEdit::from_value);
     let acts = Acts::from_object(&obj);
+    // `{"code": {"work": "…"}}`, or the work as a bare string.
+    let code = obj
+        .get("code")
+        .map(|c| match c {
+            Value::String(s) => s.trim().to_owned(),
+            other => text(other.get("work")),
+        })
+        .filter(|work| !work.is_empty())
+        .map(|work| truncate(&work, TASK_CHARS));
     let mut reply = text(obj.get("reply"));
     if !obj.contains_key("reply")
         && tasks.is_empty()
         && consults.is_empty()
         && route.is_none()
         && acts.is_empty()
+        && code.is_none()
     {
         reply = truncate(raw.trim(), SAY_CHARS);
     }
@@ -301,6 +352,7 @@ pub(super) fn parse(raw: &str) -> Answer {
         refs,
         route,
         acts,
+        code,
     }
 }
 
@@ -751,27 +803,33 @@ pub(super) fn post_progress(
     Ok(true)
 }
 
+/// The card a coding turn runs under. `echo` posts the owner's words above
+/// it with the files they sent, which an owner-asked turn needs and a turn
+/// the Captain decided on its own does not: there the owner's message and
+/// the Captain's reply are already the two lines above the card.
 pub(super) fn post_coding(
     db: &Connection,
     n: u32,
     mate: &str,
     text: &str,
-    attachments: &[Attachment],
     at: i64,
+    echo: Option<&[Attachment]>,
 ) -> rusqlite::Result<String> {
-    store_as(
-        db,
-        n,
-        "owner",
-        text,
-        &[],
-        at,
-        Extra {
-            kind: Some(RouterMessageKind::Coding),
-            attachments,
-            ..Default::default()
-        },
-    )?;
+    if let Some(attachments) = echo {
+        store_as(
+            db,
+            n,
+            "owner",
+            text,
+            &[],
+            at,
+            Extra {
+                kind: Some(RouterMessageKind::Coding),
+                attachments,
+                ..Default::default()
+            },
+        )?;
+    }
     store_as(
         db,
         n,
@@ -2333,7 +2391,7 @@ impl Core {
     ) -> Result<RouterChat> {
         let profile = crate::core::team::PROFILE;
         let pick = self.router_agent(None).await;
-        let prompt = {
+        let (prompt, can_code) = {
             let inner = self.lock();
             let after_hold: bool = inner.db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM router_chat WHERE workspace = ?1 AND role = 'owner'
@@ -2376,10 +2434,16 @@ impl Core {
                     tracing::warn!("couldn't post the recall chip: {e}");
                 }
             }
-            prompt(&inner.db, &inner.data_dir, n, say, &attachments, &known)?
+            (
+                prompt(&inner.db, &inner.data_dir, n, say, &attachments, &known)?,
+                // The Captain hears about its coding session only where one
+                // is possible, so it never offers the owner work it can't do.
+                super::captain_coding::why_not(&inner, n, pick.as_ref()).is_none(),
+            )
         };
         self.flush_router_chat();
         let asked_prompt = prompt.clone();
+        let rules = system(can_code);
         let answer = match &pick {
             Some(pick) => {
                 self.quick_ask(
@@ -2387,7 +2451,7 @@ impl Core {
                     n,
                     Ask {
                         prompt,
-                        system: SYSTEM.to_owned(),
+                        system: rules.clone(),
                         model: Some(model_of(pick)),
                         deadline: deadline(),
                         warm: true,
@@ -2397,32 +2461,67 @@ impl Core {
             }
             None => Err(CoreError::Conflict("no router agent is available".into())),
         };
-        let (reply, wanted, dropped, proposed, named, route) = match answer {
+        let answered = match answer {
             Ok(raw) => {
                 let pick = pick.as_ref().expect("an answer ran a call");
-                let a = self
-                    .captain_rounds(n, pick, &asked_prompt, parse(&raw), true, client_turn)
-                    .await;
-                (a.reply, a.tasks, a.dropped, a.bounds, a.refs, a.route)
+                self.captain_rounds(
+                    n,
+                    pick,
+                    &rules,
+                    &asked_prompt,
+                    parse(&raw),
+                    true,
+                    client_turn,
+                )
+                .await
             }
             Err(CoreError::ModelAccess(reason)) => return self.hold_router_say(n, said, &reason),
-            Err(e) if e.is_timeout() => (
-                "I didn't answer in time. Nothing was queued; say it again.".to_owned(),
-                Vec::new(),
-                0,
-                None,
-                Vec::new(),
-                None,
-            ),
-            Err(e) => (
-                format!("I couldn't answer: {e}. Nothing was queued."),
-                Vec::new(),
-                0,
-                None,
-                Vec::new(),
-                None,
-            ),
+            Err(e) if e.is_timeout() => Answer {
+                reply: "I didn't answer in time. Nothing was queued; say it again.".to_owned(),
+                ..Answer::default()
+            },
+            Err(e) => Answer {
+                reply: format!("I couldn't answer: {e}. Nothing was queued."),
+                ..Answer::default()
+            },
         };
+        let Answer {
+            mut reply,
+            tasks: mut wanted,
+            mut dropped,
+            bounds: proposed,
+            refs: named,
+            route,
+            code,
+            ..
+        } = answered;
+        // Work the Captain kept for itself. Between its answer and here the
+        // workspace can change under it, so the choice is checked once more:
+        // what it can no longer code goes to the crew instead, because the
+        // owner asked for the work, not for a particular pair of hands.
+        let mut coding = None;
+        if let Some(work) = code {
+            let why_not = {
+                let inner = self.lock();
+                super::captain_coding::why_not(&inner, n, pick.as_ref())
+            };
+            match why_not {
+                None => coding = Some(work),
+                Some(why) if wanted.iter().any(|w| w.task == work) => {
+                    reply.push_str(&format!("\n(I can't code it here: {why}.)"));
+                }
+                Some(why) if wanted.len() < MAX_TASKS => {
+                    wanted.push(Wanted::from(work.as_str()));
+                    reply.push_str(&format!(
+                        "\n(I can't code it here: {why}, so I queued it for the crew.)"
+                    ));
+                }
+                Some(why) => {
+                    dropped += 1;
+                    reply.push_str(&format!("\n(I can't code it here: {why}.)"));
+                }
+            }
+        }
         // A route change is ttyld's to check and post: its outcome is the
         // reply, whatever the model said it would be.
         let reply = match &route {
@@ -2530,7 +2629,59 @@ impl Core {
         }
         // Its moves and map changes may have found the queues a mate too.
         self.drain_queues();
+        if let Some(work) = coding {
+            // The owner reads the reply now. Opening the Captain's own
+            // worktree can take seconds, so the card joins the chat on the
+            // stream when the worker has it, not before the POST returns.
+            let model = pick.as_ref().map(model_of).unwrap_or_default();
+            if let Some(core) = self.me.get().and_then(std::sync::Weak::upgrade) {
+                tokio::spawn(core.code_from_chat(n, work, attachments, model));
+            }
+        }
         self.router_chat_reply(n, reply_id)
+    }
+
+    /// Opens the coding turn the Captain decided on in its answer, under the
+    /// reply the owner is already reading. The card is the Captain's own
+    /// line, so a turn that can't start says so in the chat rather than
+    /// leaving a card that never moves.
+    async fn code_from_chat(
+        self: Arc<Self>,
+        n: u32,
+        work: String,
+        attachments: Vec<Attachment>,
+        model: String,
+    ) {
+        use super::captain_coding::Asked;
+        let core = Arc::clone(&self);
+        let started = tokio::task::spawn_blocking(move || {
+            core.run_captain_turn(n, &work, attachments, &[], &model, Asked::Captain)
+        })
+        .await
+        .map_err(|e| CoreError::Internal(e.into()))
+        .and_then(|r| r);
+        let Err(e) = started else {
+            return;
+        };
+        tracing::warn!("the Captain couldn't start its own coding turn in {n}: {e}");
+        let said = format!(
+            "I meant to do that myself, but couldn't start: {e}. Nothing is running; \
+             say it again or tell me to queue it."
+        );
+        let inner = self.lock();
+        if let Err(e) = store_as(
+            &inner.db,
+            n,
+            "router",
+            &said,
+            &[],
+            now_ms(),
+            Extra::default(),
+        ) {
+            tracing::warn!("couldn't post the Captain's coding failure in {n}: {e}");
+        }
+        drop(inner);
+        self.flush_router_chat();
     }
 
     /// What the mates know about `say`, for the router's prompt: the

@@ -44,6 +44,18 @@ use super::{
     factory, new_id, now_ms, router, truncate, workspaces, Core, CoreError, Inner,
 };
 
+/// How the Captain reads what the mates it asked say back.
+const WEIGH: &str = "Reply to the owner with one answer, and consult no one else.\n\
+- Weigh what came back before you answer. An answer that names evidence (a file, a pull request, \
+a run, a date) beats one that doesn't, and a mate's own area beats its guess about someone \
+else's.\n\
+- Where they disagree and the evidence settles it, give the settled answer and say in one line \
+which mate you went with and why.\n\
+- Where the evidence doesn't settle it, say so plainly: give both positions and whose they are, \
+and name what would settle it (the file to read, the run to check). Do the same for anything no \
+mate could answer.\n\
+- Never present a guess as settled, and don't hand the owner the disagreement to resolve.\n";
+
 /// Times one answer may go back to the Captain with what its actions found.
 const MAX_ROUNDS: usize = 3;
 const MAX_LOOKS: usize = 3;
@@ -670,10 +682,12 @@ impl Core {
     /// Runs the actions of answer `a` and gives the Captain what came of
     /// them, until it has nothing more to see. The answer returned is what
     /// is left for the caller: words for the owner, and work to queue.
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn captain_rounds(
         &self,
         n: u32,
         pick: &RouterPick,
+        rules: &str,
         prompt: &str,
         mut a: Answer,
         asked: bool,
@@ -693,8 +707,7 @@ impl Core {
                 again = true;
                 heard = self.consult_mates(n, &consults, client_turn).await;
                 told.push_str(&format!(
-                    "\nYou asked the mates; they answered:\n{heard}Say whose answer it is and \
-                     what a mate could not answer, and consult no one else.\n"
+                    "\nYou asked the mates; they answered:\n{heard}{WEIGH}"
                 ));
             }
             if more {
@@ -778,12 +791,20 @@ impl Core {
                         .join("\n")
                 )
             };
+            let own = a.code.as_ref().map_or(String::new(), |work| {
+                format!(
+                    "\nYou already took this on yourself; don't repeat it in `code` or `tasks`:\n\
+                     - {}\n",
+                    truncate(&factory::first_line(work), 160)
+                )
+            });
             let next = self
                 .captain_ask(
                     n,
                     pick,
+                    rules,
                     format!(
-                        "{prompt}\n\nWhat your actions came to so far:\n{told}{queued}\nGo on: \
+                        "{prompt}\n\nWhat your actions came to so far:\n{told}{queued}{own}\nGo on: \
                          answer again with the whole JSON object. Leave out what is done.\n"
                     ),
                 )
@@ -824,6 +845,7 @@ impl Core {
         &self,
         n: u32,
         pick: &RouterPick,
+        rules: &str,
         prompt: String,
     ) -> super::Result<String> {
         self.quick_ask(
@@ -831,7 +853,7 @@ impl Core {
             n,
             Ask {
                 prompt,
-                system: router_chat::SYSTEM.to_owned(),
+                system: rules.to_owned(),
                 model: Some(router::model_of(pick)),
                 deadline: router_chat::deadline(),
                 warm: true,
@@ -973,9 +995,12 @@ impl Core {
             ));
             p
         };
-        let first = router_chat::parse(&self.captain_ask(n, &pick, prompt.clone()).await?);
+        // A look of its own starts no new work, a coding turn included.
+        let rules = router_chat::system(false);
+        let first = self.captain_ask(n, &pick, &rules, prompt.clone()).await?;
+        let first = router_chat::parse(&first);
         let mut a = self
-            .captain_rounds(n, &pick, &prompt, first, false, None)
+            .captain_rounds(n, &pick, &rules, &prompt, first, false, None)
             .await;
         // Work it left waiting beside a free mate goes back to it once.
         let left = {
@@ -997,10 +1022,18 @@ impl Core {
                 a.reply,
                 bullets(&left)
             );
-            if let Ok(raw) = self.captain_ask(n, &pick, again.clone()).await {
+            if let Ok(raw) = self.captain_ask(n, &pick, &rules, again.clone()).await {
                 let said = std::mem::take(&mut a.reply);
                 a = self
-                    .captain_rounds(n, &pick, &again, router_chat::parse(&raw), false, None)
+                    .captain_rounds(
+                        n,
+                        &pick,
+                        &rules,
+                        &again,
+                        router_chat::parse(&raw),
+                        false,
+                        None,
+                    )
                     .await;
                 if a.reply.trim().is_empty() {
                     a.reply = said;

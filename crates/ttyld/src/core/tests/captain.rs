@@ -5,7 +5,7 @@
 
 use super::crew_queue::{queued, team_on};
 use super::router::{calls, routed_fixture};
-use super::router_chat::sequence;
+use super::router_chat::{coding_card, coding_fixture, sequence};
 use super::*;
 use crate::core::captain::{EdgeEdit, MapEdit, Shaped, StageEdit};
 use ttyl_api::api::{MapMode, MapProposalAnswer, PutCrewMapSettings};
@@ -634,4 +634,86 @@ async fn a_new_mate_calls_the_captain_back_to_a_map_it_shaped() {
     assert!(heard(&f, 1).contains("A mate was added, removed or renamed."));
     assert!(heard(&f, 1).contains("in no stage of the map"));
     assert!(one::<Option<String>>(&f, "SELECT captain_due FROM workspaces").is_none());
+}
+
+#[tokio::test]
+async fn it_codes_one_thing_itself_and_hands_the_rest_to_a_free_mate_in_one_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = coding_fixture(dir.path());
+    named(&f.core, "eng", None);
+    sequence(
+        &f,
+        &[
+            r##"{"reply": "", "look": [{"search": "flag"}], "code": {"work": "Add the flag"},
+                "tasks": [{"task": "Write the guide", "mate": "eng"}]}"##,
+            r##"{"reply": "I add the flag, eng writes the guide."}"##,
+        ],
+    );
+    let chat = f
+        .core
+        .router_say(1, "flag and guide, please")
+        .await
+        .unwrap();
+    assert!(chat
+        .messages
+        .iter()
+        .any(|m| m.text.starts_with("I add the flag, eng writes")));
+    // What it kept for itself outlives the look, and it isn't told to again.
+    let second = heard(&f, 2);
+    assert!(
+        second.contains("You already took this on yourself")
+            && second.contains("- Add the flag")
+            && second.contains("- Write the guide"),
+        "{second}"
+    );
+    let who: String = one(
+        &f,
+        "SELECT m.name FROM crew_claims c JOIN mates m ON m.id = c.mate_id
+         WHERE c.task = 'Write the guide' AND c.state = 'claimed'",
+    );
+    assert_eq!(who, "eng");
+    let card = coding_card(&f.core, 1).await;
+    assert_eq!(card.state.as_deref(), Some("running"));
+    assert_eq!(
+        one::<u32>(
+            &f,
+            "SELECT COUNT(*) FROM crew_tasks WHERE task = 'Add the flag'"
+        ),
+        0
+    );
+    // Its own coding mate is no pair of hands for the crew.
+    let inner = f.core.lock();
+    let coder = card.mate_id.unwrap();
+    let label = inner.live[&coder].label();
+    assert!(!crate::core::captain_sense::free(&inner, 1).contains(&label));
+}
+
+#[tokio::test]
+async fn a_look_of_its_own_starts_no_coding_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = coding_fixture(dir.path());
+    for name in ["lead", "eng", "review"] {
+        named(&f.core, name, None);
+    }
+    let now = lead_is_busy(&f);
+    sequence(
+        &f,
+        &[
+            r##"{"reply": "Handed on.", "code": {"work": "Do t1"}, "give": [{"task": "t1", "mate": "eng"},
+                {"task": "t2", "mate": "review"}]}"##,
+            r##"{"reply": "Handed on."}"##,
+        ],
+    );
+    watch(&f, now).await;
+    assert_eq!(holder(&f, "t1").as_deref(), Some("eng"));
+    let q: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(f.core.config().data_dir.join("quick/question.1.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(!q["system"]
+        .as_str()
+        .unwrap()
+        .contains("your own coding session"));
+    let chat = f.core.router_chat(1).unwrap().messages;
+    assert!(chat.iter().all(|m| m.coding_turn.is_none()));
 }

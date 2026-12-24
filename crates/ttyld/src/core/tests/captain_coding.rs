@@ -1,7 +1,7 @@
 use super::*;
 use ttyl_api::api::{PatchRouter, RouterArtifactIn, RouterChatMessage, RouterChatSay, RouterPick};
 
-fn git(dir: &Path, args: &[&str]) {
+pub(super) fn git(dir: &Path, args: &[&str]) {
     let output = factory::git_in(
         dir,
         &[
@@ -23,7 +23,7 @@ fn git(dir: &Path, args: &[&str]) {
     );
 }
 
-fn init_repo(root: &Path, name: &str) -> PathBuf {
+pub(super) fn init_repo(root: &Path, name: &str) -> PathBuf {
     let repo = root.join(name);
     std::fs::create_dir(&repo).unwrap();
     git(&repo, &["init", "-q"]);
@@ -33,7 +33,7 @@ fn init_repo(root: &Path, name: &str) -> PathBuf {
     repo
 }
 
-fn pick(core: &Core, agent: &str, model: &str) {
+pub(super) fn pick(core: &Core, agent: &str, model: &str) {
     core.set_router(PatchRouter {
         pick: Some(Some(RouterPick {
             agent: agent.into(),
@@ -53,7 +53,7 @@ fn say(text: &str) -> RouterChatSay {
     }
 }
 
-fn last_turn(core: &Core, workspace: u32) -> RouterChatMessage {
+pub(super) fn last_turn(core: &Core, workspace: u32) -> RouterChatMessage {
     core.router_chat(workspace)
         .unwrap()
         .messages
@@ -63,7 +63,7 @@ fn last_turn(core: &Core, workspace: u32) -> RouterChatMessage {
         .unwrap()
 }
 
-fn activity(core: &Arc<Core>, mate: &str, conn: u64, turn: &str, done: bool) {
+pub(super) fn activity(core: &Arc<Core>, mate: &str, conn: u64, turn: &str, done: bool) {
     core.channel_frame(
         mate,
         conn,
@@ -80,7 +80,7 @@ fn activity(core: &Arc<Core>, mate: &str, conn: u64, turn: &str, done: bool) {
     );
 }
 
-fn reply(core: &Arc<Core>, mate: &str, conn: u64, turn: &str, text: &str) {
+pub(super) fn reply(core: &Arc<Core>, mate: &str, conn: u64, turn: &str, text: &str) {
     let ack = core.channel_frame(
         mate,
         conn,

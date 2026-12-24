@@ -1129,7 +1129,7 @@ export function RouterPanel({
           className="btn router-code"
           aria-pressed={coding}
           disabled={codingActive && !coding}
-          title={t('Ask the Captain to code in this workspace')}
+          title={t('Make this a coding turn, whichever the Captain would have chosen')}
           onClick={() => {
             setCodingWorkspace(coding ? null : workspace)
             field()?.focus()
@@ -1151,7 +1151,7 @@ export function RouterPanel({
         <div className="router-scroll" ref={list}>
         {!routerOnly && <Roster bridge={bridge} workspace={workspace} mates={mates} lines={lines ?? []} onOpen={(id) => onPeek?.(id)} />}
         <ol className="router-lines" aria-live="polite" ref={inner}>
-          {lines.length === 0 && <li className="dim router-empty">{t('Ask the Captain for work or an update. Select Code directly to give it a coding turn.')}</li>}
+          {lines.length === 0 && <li className="dim router-empty">{t('Ask the Captain for work or an update. It codes what it can in this workspace itself and hands the rest to the crew.')}</li>}
           {withMerges(rows, merges).map((r) =>
             r.kind === 'merge' ? (
               <li key={r.id} className="router-merge">
