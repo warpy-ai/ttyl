@@ -578,6 +578,49 @@ export function createDemoBridge(): Shell {
    * `?team` too, where the Captain seeds below do not apply and the transcript
    * has no two adjacent wrapping paragraphs for a drag to span.
    */
+  /**
+   * `?seed=markdown`: a Captain transcript whose replies carry every piece of
+   * markdown the panel renders (components/Reply.tsx) — a heading, a list, a
+   * table, a fenced diff, bold and inline code, a link and an artifact name —
+   * so a run can see that each lands and nothing overflows the panel's width.
+   * Works with `?team` too.
+   */
+  const markdownSeeded = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('seed') === 'markdown'
+  const captainMarkdown = (): RouterChatLine[] => {
+    const t = now()
+    const line = (ago: number, id: string, role: RouterChatLine['role'], text: string): RouterChatLine => ({ id, role, text, tasks: [], created_at: t - ago * 1000 })
+    return [
+      line(600, 'md1', 'owner', 'Where did the queued writes fix land, and what is still open on it?'),
+      line(540, 'md2', 'router', [
+        '## Where it landed',
+        '',
+        'In the **share endpoint**, not the writer. The queue drains on a timer now, so a slow disk stops blocking the reply.',
+        '',
+        '- `drainQueue` runs every 200 ms, or on close',
+        '- the rate limit shares its timeout',
+        '- CI has been green since Tuesday',
+        '',
+        '| Run | Stage | State |',
+        '| --- | --- | --- |',
+        '| LIN-73 | implement | working |',
+        '| LIN-77 | implement | sent back |',
+        '| #613 | review | green |',
+      ].join('\n')),
+      line(420, 'md3', 'owner', 'And the retry? Show me the change.'),
+      line(360, 'md4', 'router', [
+        'A drain that fails mid-batch retries the whole batch rather than the rest of it:',
+        '',
+        '```diff',
+        '-  for (const row of batch) await write(row)',
+        '+  for (const row of batch.slice(done)) await write(row)',
+        '```',
+        '',
+        '> Only reachable when the disk is already refusing writes, so it reads as a follow-up.',
+        '',
+        'The measurements are in `evidence.md`, and the run is at https://github.com/warpy-ai/ttyl/pull/1046.',
+      ].join('\n')),
+    ]
+  }
   const proseSeeded = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('seed') === 'prose'
   const captainProse = (): RouterChatLine[] => {
     const t = now()
@@ -2737,6 +2780,8 @@ export function createDemoBridge(): Shell {
       const seeded = (): RouterChatLine[] => {
         // `?seed=prose`: a prose-only transcript for selection and clipboard checks, in `?team` too.
         if (n === 1 && proseSeeded()) return captainProse()
+        // `?seed=markdown`: every markdown piece the panel renders, in `?team` too.
+        if (n === 1 && markdownSeeded()) return captainMarkdown()
         // `?crew` alone: C7's bounce card, LIN-57 back in implement with code, perf free to take it.
         if (!team && n === 1 && (steerStory() === 's3' || steerStory() === 's6')) return demoBounds.story(now())
         if (!team && n === 1 && steerStory() === 's4') return demoBounds.steers(now())

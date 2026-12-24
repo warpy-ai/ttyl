@@ -29,6 +29,7 @@ fn an_answer_is_a_reply_and_up_to_three_tasks() {
             bounds: None,
             refs: Vec::new(),
             route: None,
+            acts: Default::default(),
             code: None,
         }
     );
@@ -150,7 +151,7 @@ async fn an_ask_becomes_a_task_in_the_first_stage_and_a_question_queues_nothing(
         "lists the task: {prompt}"
     );
     assert!(
-        prompt.contains("Router: On it."),
+        prompt.contains("Captain: On it."),
         "quotes the chat: {prompt}"
     );
 }
@@ -672,7 +673,7 @@ async fn a_mates_question_with_options_is_relayed_and_the_answer_goes_back_to_it
 /// Answers the router's first call with `first`, then every later call
 /// (a mate's consult, the router's second call) from `answer.N`.
 #[cfg(unix)]
-fn sequence(f: &Fixture, answers: &[&str]) {
+pub(super) fn sequence(f: &Fixture, answers: &[&str]) {
     let dir = f.core.config().data_dir.join("quick");
     for (i, a) in answers.iter().enumerate() {
         let line = serde_json::json!({ "text": a }).to_string();
@@ -1861,7 +1862,7 @@ async fn router_holds_the_owner_message_and_replays_it_once_after_access_changes
 /// and a Claude model picked, which is every condition the Captain needs
 /// before it is told it has a coding session at all.
 #[cfg(unix)]
-fn coding_fixture(dir: &Path) -> Fixture {
+pub(super) fn coding_fixture(dir: &Path) -> Fixture {
     let repo = super::captain_coding::init_repo(dir, "repo");
     let f = routed_fixture();
     f.core
@@ -1939,7 +1940,10 @@ async fn the_captain_opens_its_own_coding_turn_from_a_chat_answer() {
 
 /// The Captain's coding card in `workspace`, once its worker has it.
 #[cfg(unix)]
-async fn coding_card(core: &Arc<Core>, workspace: u32) -> ttyl_api::api::RouterChatMessage {
+pub(super) async fn coding_card(
+    core: &Arc<Core>,
+    workspace: u32,
+) -> ttyl_api::api::RouterChatMessage {
     for _ in 0..200 {
         let card = core
             .router_chat(workspace)

@@ -1,6 +1,6 @@
 /target
 **/target
-node_modules/
+node_modules
 dist/
 *.db
 *.db-*

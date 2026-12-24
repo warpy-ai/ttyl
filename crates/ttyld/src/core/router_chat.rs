@@ -23,6 +23,7 @@ use ttyl_api::api::{
     RouterSteer, RouterWait, StreamEvent,
 };
 
+use super::captain::{self, Acts};
 use super::crew_queue::NEW;
 use super::crew_tasks;
 use super::factory::{self, Handing};
@@ -70,17 +71,28 @@ const DEADLINE: Duration = Duration::from_secs(45);
 /// The Captain's rules, up to where its choice between doing the work
 /// itself and handing it on belongs. [`system`] puts the three pieces
 /// together.
-const SYSTEM: &str = "You are ttyl's Captain, the foreman of one workspace's crew. You talk with \
-the owner. This conversation has no tools and no folder, so you read and edit nothing while you \
-answer. Answer with one JSON object and nothing else: {\"reply\": \"<what you say to the \
-owner>\", \"tasks\": [{\"task\": \"<a self-contained task>\"}], \"consult\": [{\"mate\": \"<a \
-mate's number or name>\", \"question\": \"<what to ask it>\"}]}.\n\
+const SYSTEM: &str = "You are ttyl's Captain: the agent that runs one workspace's \
+crew. You talk with the owner, hand out the work, and shape the crew map to fit what the owner \
+asks for, what the crew did before and how loaded it is now. This conversation has no \
+tools and no folder, so you read and edit nothing while you answer; you act through the JSON \
+below, which ttyl carries out. When you `look`, or an action \
+fails, you are asked again with what came of it. Answer with one JSON object and nothing else: \
+{\"reply\": \"<what you say to the owner>\", \"tasks\": [{\"task\": \"<a self-contained task>\", \
+\"stage\": \"<the stage it goes to>\", \"mate\": \"<a free mate to give it to>\"}], \"consult\": [{\"mate\": \"<a mate's number or name>\", \
+\"question\": \"<what to ask it>\"}], \"look\": [], \"give\": [], \"move\": [], \"map\": null}. Leave out what \
+you don't use.\n\
 Rules:\n\
 - When the owner asks for work, get it done and say in the reply what you did with it. They \
 never have to tell you who should do it; that choice is yours, every turn.\n\
-- Work for the crew goes in `tasks`, into the map's first stage: write each one so a mate who \
-has seen none of this chat can do it. Queue at most 3 per answer; `tasks` is empty when nothing \
-should be queued.\n";
+- Work for the crew goes in `tasks`: write each one so a mate who has seen none of this chat can \
+do it. Queue at most 3 per answer; `tasks` is empty when nothing should be queued. Clear work \
+for one stage goes straight to it: name it in `stage`. Work that is unclear, or that needs splitting between \
+stages, goes to the first stage: leave `stage` out.\n\
+- Your objective is that every task gets worked on. Work never waits for a busy mate while \
+another is free, whatever the map says: when the mates of its stage are busy, name a free one in \
+`mate`, and `give` what is queued already: {\"task\": \"<a ready task's id>\", \"mate\": \"<a free \
+mate's number or name>\"}. A mate takes one task at a time. Do it without asking the owner, and \
+tell them after.\n";
 
 /// The rule the Captain gets only where a coding turn is possible: a Claude
 /// router model, Crew on, a repository in the workspace and a model inside
@@ -97,6 +109,25 @@ you.\n";
 
 /// The rest of the rules, after the choice.
 const REST: &str = "\
+- `look` shows you more before you decide: {\"search\": \"<words>\"} searches earlier sessions and \
+the mates' memory, {\"run\": \"<a run id>\"} and {\"stage\": \"<a stage>\"} show what happened \
+there. At most 3 per answer.\n\
+- `move` puts queued work in the stage where it belongs: {\"task\": \"<a ready task's id>\", \
+\"stage\": \"<the stage>\"}. Work a mate has in hand can't move.\n\
+- `map` reshapes the crew map: {\"why\": \"<the reason, for the owner>\", \"set\": [{\"stage\": \
+\"<its name>\", \"after\": \"<the stage it comes after, or start>\", \"role\": \"<who works \
+it>\", \"in\": \"<what comes in>\", \"out\": \"<what goes out>\", \"to\": [{\"stage\": \"<the next \
+stage, or end>\", \"when\": \"<its condition>\"}], \"split\": {\"subagent\": \"<when to use one>\", \
+\"helper\": \"<when>\", \"mate\": \"<when>\"}}], \"remove\": [\"<a stage>\"]}. In `set`, a stage \
+that exists keeps everything you leave out; `to` replaces all its edges, and \
+`after` moves it. New work enters at the first stage, so to change where work starts, put that \
+stage at `start`. Every stage needs an edge \
+from another and a way to `end`: point one at a stage you add, and none at one you remove. A role is a mate's name or profile: use the mates there are, and \
+give every kind of work that keeps coming a stage of its own. Change the map when the owner \
+asks for it, or when the record shows a pattern the map gets wrong: a stage nobody works, work \
+that piles up while mates are free, work that keeps going around the map. One slow day is no \
+pattern. Lines the owner pinned are theirs, and don't repeat a change they undid or turned \
+down. ttyl tells you whether the change is made or waits on a card.\n\
 - When the owner asks where something stands, answer from the tasks and the chat below and name \
 the task and its state. If they don't tell you, say you don't know.\n\
 - A question about how things are, were decided or work, that the mates may know: answer from \
@@ -122,36 +153,55 @@ proposal: nothing changes until they set it. `max_mode` is never auto while \
 - When your reply is about a file or artifact the owner attached, add \"refs\": [{\"file\": \
 \"<its name as listed>\", \"line\": <a line number, only when you know one>}] (at most 3); \
 the owner sees each as a chip under your reply.\n\
-- When the owner asks to change where one stage's work goes next (\"send successful app work \
-to review\"), add \"route\": {\"stage\": \"<the stage whose edge changes>\", \"edge\": \"<the \
+- When the owner asks only to change where one stage's work goes next (\"send successful app \
+work to review\"), use `route` and not `map`: add \"route\": {\"stage\": \"<the stage whose edge changes>\", \"edge\": \"<the \
 stage that edge goes to now>\", \"to\": \"<the stage it should go to, or end>\", \"when\": \
 \"<its new condition, only when the owner changes it>\"}, naming only stages in the crew map \
 above. One route change per answer, never as a task. Say in the reply that it is a card for \
-them to accept: nothing changes until they do. Adding or removing stages or roles is an edit \
-for the map editor, not a route change.\n\
+them to accept: nothing changes until they do. Any other change to the map is a \
+`map`.\n\
 - Keep the reply to a few lines.";
 
 /// The Captain's rules for this turn. `coding` is whether a coding turn is
 /// possible here at all.
-fn system(coding: bool) -> String {
+pub(super) fn system(coding: bool) -> String {
     match coding {
         true => format!("{SYSTEM}{CODING}{REST}"),
         false => format!("{SYSTEM}{REST}"),
     }
 }
 
-fn deadline() -> Duration {
+pub(super) fn deadline() -> Duration {
     std::env::var("TTYL_ROUTER_CHAT_DEADLINE_MS")
         .ok()
         .and_then(|v| v.parse().ok())
         .map_or(DEADLINE, Duration::from_millis)
 }
 
+/// A task the Captain wants queued, in `stage` or the map's first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Wanted {
+    pub task: String,
+    pub stage: Option<String>,
+    /// The mate that gets it at once, when it is free.
+    pub mate: Option<String>,
+}
+
+impl From<&str> for Wanted {
+    fn from(task: &str) -> Wanted {
+        Wanted {
+            task: task.to_owned(),
+            stage: None,
+            mate: None,
+        }
+    }
+}
+
 /// What the router answered: its reply and the tasks it wants queued.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Answer {
     pub reply: String,
-    pub tasks: Vec<String>,
+    pub tasks: Vec<Wanted>,
     /// Tasks it asked for beyond [`MAX_TASKS`].
     pub dropped: usize,
     /// Mates it wants to ask, as (mate, question), up to [`MAX_CONSULTS`].
@@ -167,6 +217,35 @@ pub(super) struct Answer {
     /// work its own coding session receives (core/captain_coding.rs). Only
     /// an answer that was told it could code carries one.
     pub code: Option<String>,
+    /// What it does itself (core/captain.rs).
+    pub acts: Acts,
+}
+
+impl Answer {
+    /// Takes on `next`, what the Captain said after it saw what its actions
+    /// came to. The work queued before stays, within the cap.
+    pub(super) fn absorb(&mut self, next: Answer) {
+        for t in next.tasks {
+            if self.tasks.iter().any(|had| had.task == t.task) {
+                continue;
+            }
+            if self.tasks.len() < MAX_TASKS {
+                self.tasks.push(t);
+            } else {
+                self.dropped += 1;
+            }
+        }
+        self.dropped += next.dropped;
+        self.bounds = self.bounds.take().or(next.bounds);
+        self.route = self.route.take().or(next.route);
+        self.code = self.code.take().or(next.code);
+        if !next.refs.is_empty() {
+            self.refs = next.refs;
+        }
+        self.reply = next.reply;
+        self.consults = next.consults;
+        self.acts = next.acts;
+    }
 }
 
 /// Reads the router's raw answer. Text that isn't a JSON object with a
@@ -182,6 +261,7 @@ pub(super) fn parse(raw: &str) -> Answer {
             bounds: None,
             refs: Vec::new(),
             route: None,
+            acts: Acts::default(),
             code: None,
         };
     };
@@ -189,15 +269,23 @@ pub(super) fn parse(raw: &str) -> Answer {
     let mut dropped = 0;
     if let Some(Value::Array(list)) = obj.get("tasks") {
         for t in list {
-            let task = match t {
-                Value::String(s) => s.trim().to_owned(),
-                other => text(other.get("task")),
+            let (task, stage, mate) = match t {
+                Value::String(s) => (s.trim().to_owned(), String::new(), String::new()),
+                other => (
+                    text(other.get("task")),
+                    text(other.get("stage")),
+                    text(other.get("mate")),
+                ),
             };
             if task.is_empty() {
                 continue;
             }
             if tasks.len() < MAX_TASKS {
-                tasks.push(truncate(&task, TASK_CHARS));
+                tasks.push(Wanted {
+                    task: truncate(&task, TASK_CHARS),
+                    stage: Some(stage.trim_matches('`').to_owned()).filter(|s| !s.is_empty()),
+                    mate: Some(mate).filter(|m| !m.is_empty()),
+                });
             } else {
                 dropped += 1;
             }
@@ -237,6 +325,7 @@ pub(super) fn parse(raw: &str) -> Answer {
     let route = obj
         .get("route")
         .and_then(super::crew_map_route::RouteEdit::from_value);
+    let acts = Acts::from_object(&obj);
     // `{"code": {"work": "…"}}`, or the work as a bare string.
     let code = obj
         .get("code")
@@ -247,10 +336,11 @@ pub(super) fn parse(raw: &str) -> Answer {
         .filter(|work| !work.is_empty())
         .map(|work| truncate(&work, TASK_CHARS));
     let mut reply = text(obj.get("reply"));
-    if reply.is_empty()
+    if !obj.contains_key("reply")
         && tasks.is_empty()
         && consults.is_empty()
         && route.is_none()
+        && acts.is_empty()
         && code.is_none()
     {
         reply = truncate(raw.trim(), SAY_CHARS);
@@ -263,6 +353,7 @@ pub(super) fn parse(raw: &str) -> Answer {
         bounds,
         refs,
         route,
+        acts,
         code,
     }
 }
@@ -985,10 +1076,19 @@ fn post_bounce(db: &Connection, n: u32, from: Option<&str>, run: &str, detail: &
 }
 
 /// The state a `task` message shows, read from the crew tasks of its run:
-/// running while a task is claimed, then blocked, then ready while any waits
+/// running while a task is claimed (`waiting_owner` and so on once every
+/// claimed one waits, core/crew_waits.rs), then blocked, then ready while any waits
 /// or is queued; once every task ended, failed, canceled or done.
 const RUN_STATE: &str = "(SELECT CASE
-        WHEN SUM(t.state = 'claimed') > 0 THEN 'running'
+        WHEN SUM(t.state = 'claimed') > 0 THEN
+          CASE WHEN EXISTS (SELECT 1 FROM crew_claims c
+              WHERE c.run = router_chat.run AND c.workspace = router_chat.workspace
+                AND c.state = 'claimed' AND c.wait_kind IS NULL) THEN 'running'
+            ELSE COALESCE((SELECT 'waiting_' || c.wait_kind FROM crew_claims c
+              WHERE c.run = router_chat.run AND c.workspace = router_chat.workspace
+                AND c.state = 'claimed'
+              ORDER BY (c.wait_kind = 'owner') DESC, (c.wait_kind = 'merge') DESC, c.rowid
+              LIMIT 1), 'running') END
         WHEN SUM(t.state = 'blocked') > 0 THEN 'blocked'
         WHEN SUM(t.state NOT IN ('completed', 'failed', 'canceled')) > 0 THEN 'ready'
         -- A direct hand-off to a mate ends the sender's task and makes none
@@ -1034,15 +1134,37 @@ fn finish_text(db: &Connection, n: u32, run: &str, task: &str, state: &str) -> S
     }
 }
 
-/// The prompt: the map, the latest tasks, the chat so far and the message.
-fn prompt(
-    db: &Connection,
-    data_dir: &Path,
-    n: u32,
-    say: &str,
-    attachments: &[Attachment],
-    known: &str,
-) -> rusqlite::Result<String> {
+/// The chat lines `chat` as the Captain reads them.
+fn chat_lines(chat: &[RouterChatMessage]) -> String {
+    if chat.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("\nThe chat so far:\n");
+    for m in chat {
+        out.push_str(&format!(
+            "{}: {}\n",
+            if m.role == "owner" {
+                "Owner"
+            } else {
+                "Captain"
+            },
+            truncate(&m.text, 600)
+        ));
+    }
+    out.push('\n');
+    out
+}
+
+/// What the Captain reads when it looks by itself: the map, the latest
+/// tasks and the chat.
+pub(super) fn ground(db: &Connection, data_dir: &Path, n: u32) -> rusqlite::Result<String> {
+    let mut out = head(db, data_dir, n)?;
+    out.push_str(&chat_lines(&messages(db, n, QUOTED, true)?));
+    Ok(out)
+}
+
+/// The start of every prompt: the map and the latest tasks.
+fn head(db: &Connection, data_dir: &Path, n: u32) -> rusqlite::Result<String> {
     let loaded = factory::crew_map(db, data_dir, n);
     let mut out = format!("Workspace: {}\n\n", workspaces::title(db, n));
     out.push_str(&loaded.map.render("router"));
@@ -1055,7 +1177,13 @@ fn prompt(
     out.push_str("\n\nLatest tasks, newest first (id, stage, state, run: task):\n");
     let tasks: Vec<String> = db
         .prepare(
-            "SELECT id, stage, state, run, task FROM crew_tasks WHERE workspace = ?1
+            "SELECT id, stage,
+                    COALESCE((SELECT 'waiting on ' || c.wait_kind || ' (' ||
+                                     substr(COALESCE(c.wait_note, ''), 1, 120) || ')'
+                              FROM crew_claims c WHERE c.task_id = crew_tasks.id
+                                AND c.state = 'claimed' AND c.wait_kind IS NOT NULL), state),
+                    run, task
+             FROM crew_tasks WHERE workspace = ?1
              ORDER BY created_at DESC, rowid DESC LIMIT ?2",
         )?
         .query_map(params![n, LISTED as i64], |r| {
@@ -1077,20 +1205,23 @@ fn prompt(
         out.push('\n');
     }
     out.push('\n');
+    Ok(out)
+}
+
+/// The prompt: the map, the latest tasks, the chat so far and the message.
+fn prompt(
+    db: &Connection,
+    data_dir: &Path,
+    n: u32,
+    say: &str,
+    attachments: &[Attachment],
+    known: &str,
+) -> rusqlite::Result<String> {
+    let mut out = head(db, data_dir, n)?;
     out.push_str(known);
     let chat = messages(db, n, QUOTED + 1, true)?;
     // The owner's new line is already stored; it goes last, on its own.
-    let earlier = &chat[..chat.len().saturating_sub(1)];
-    if !earlier.is_empty() {
-        out.push_str("\nThe chat so far:\n");
-        for m in earlier {
-            out.push_str(&format!(
-                "{}: {}\n",
-                if m.role == "owner" { "Owner" } else { "Router" },
-                truncate(&m.text, 600)
-            ));
-        }
-    }
+    out.push_str(&chat_lines(&chat[..chat.len().saturating_sub(1)]));
     out.push_str("\nThe owner now says:\n");
     if !say.is_empty() {
         out.push_str(say);
@@ -1371,6 +1502,30 @@ pub(super) fn answer_proposal(db: &Connection, id: &str, state: &str) {
     }
 }
 
+/// Closes the "no free mate" cards of stages where nothing waits any more.
+pub(super) fn close_proposals(db: &Connection, n: u32) {
+    let open: Vec<String> = db
+        .prepare("SELECT id FROM router_chat WHERE workspace = ?1 AND state = 'proposal'")
+        .and_then(|mut s| s.query_map([n], |r| r.get(0))?.collect())
+        .unwrap_or_default();
+    for card in open {
+        let Ok((run, stage)) = open_proposal(db, n, &card) else {
+            continue;
+        };
+        let waits = db
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM crew_queue WHERE workspace = ?1
+                   AND CASE WHEN ?2 = '' THEN run = ?3 ELSE stage = ?2 END)",
+                params![n, stage, run],
+                |r| r.get(0),
+            )
+            .unwrap_or(true);
+        if !waits {
+            answer_proposal(db, &card, "sent");
+        }
+    }
+}
+
 /// A crew map line or card (#783): a `status` message in state
 /// `map_proposal`, `map_applied` or `map_invalid`. Returns its id.
 pub(super) fn post_map_card(db: &Connection, n: u32, state: &str, text: &str) -> Option<String> {
@@ -1467,8 +1622,8 @@ fn post_status(
     }
 }
 
-/// The router relays a question a mate of one of its runs asked the owner
-/// with options (#717): an `ask` message in state `open`. Only a mate that
+/// The router relays a question a mate of one of its runs asked the owner,
+/// with options or as the reply of one that is blocked (#717): an `ask` message in state `open`. Only a mate that
 /// holds a claim on a run the router started is relayed; any other asks in
 /// its own box. Returns whether the line was posted.
 pub(super) fn post_ask(
@@ -1532,6 +1687,88 @@ pub(super) fn post_ask(
             false
         }
     }
+}
+
+/// Whether a question of `mate` about `run` is open in the chat. An ask of
+/// the Captain's own (`steer`) isn't the mate's.
+pub(super) fn has_open_ask(db: &Connection, mate: &str, run: &str) -> bool {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM router_chat WHERE ask_mate = ?1 AND kind = 'ask'
+                          AND run = ?2 AND state = 'open' AND steer IS NULL)",
+        params![mate, run],
+        |r| r.get(0),
+    )
+    .unwrap_or(false)
+}
+
+/// The owner answered `mate` about `run` somewhere else than on the card.
+pub(super) fn answer_asks_of(db: &Connection, mate: &str, run: &str, text: &str) {
+    let ids: Vec<String> = db
+        .prepare(
+            "SELECT id FROM router_chat WHERE ask_mate = ?1 AND kind = 'ask' AND run = ?2
+               AND state = 'open' AND steer IS NULL",
+        )
+        .and_then(|mut s| s.query_map(params![mate, run], |r| r.get(0))?.collect())
+        .unwrap_or_default();
+    for id in ids {
+        answer_ask(db, &id, text);
+    }
+}
+
+/// A question without options, of a mate whose task waits on the owner.
+/// `source` is the reply it was asked in, whose line in the chat, if it has
+/// one, becomes the card.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn post_question(
+    db: &Connection,
+    n: u32,
+    mate: &str,
+    run: &str,
+    label: &str,
+    source: &str,
+    text: &str,
+    at: i64,
+) {
+    let id = format!("rc_{source}");
+    let posted = store_as(
+        db,
+        n,
+        "router",
+        text,
+        &[],
+        at,
+        Extra {
+            id: Some(&id),
+            kind: Some(RouterMessageKind::Ask),
+            run: Some(run),
+            state: Some("open"),
+            from_label: Some(label),
+            ask_mate: Some(mate),
+            ..Default::default()
+        },
+    )
+    .and_then(|_| {
+        db.execute(
+            "UPDATE router_chat SET kind = 'ask', role = 'router', state = 'open', emitted = 0,
+                    state_at = CAST(strftime('%s','now') AS INTEGER) * 1000
+             WHERE id = ?1 AND kind <> 'ask'",
+            [&id],
+        )
+    });
+    if let Err(e) = posted {
+        tracing::warn!("couldn't post the question of {mate}: {e}");
+    }
+}
+
+/// The run ask `id` is about.
+pub(super) fn ask_run(db: &Connection, id: &str) -> Option<String> {
+    db.query_row("SELECT run FROM router_chat WHERE id = ?1", [id], |r| {
+        r.get(0)
+    })
+    .optional()
+    .ok()
+    .flatten()
+    .flatten()
 }
 
 /// The open ask `id` of workspace `n`: the mate that asked.
@@ -2174,7 +2411,10 @@ impl Core {
                 drop(inner);
                 return self.hold_router_say(n, said, &reason);
             }
-            let (known, found) = self.known(&inner, n, say);
+            let (mut known, found) = self.known(&inner, n, say);
+            let map = factory::crew_map(&inner.db, &inner.data_dir, n).map;
+            known.push('\n');
+            known.push_str(&super::captain_sense::digest(&inner, n, &map, now_ms()));
             // The recall chip (R2): what the search was and whose memory had it.
             if let Some((mate, hits)) = found.filter(|_| !resuming) {
                 let query = truncate(&factory::first_line(say), RECALL_QUERY_CHARS);
@@ -2225,92 +2465,17 @@ impl Core {
         };
         let answered = match answer {
             Ok(raw) => {
-                let mut a = parse(&raw);
-                if !a.consults.is_empty() {
-                    let pick = pick.as_ref().expect("a router answer ran a call");
-                    let heard = self.consult_mates(n, &a.consults, client_turn).await;
-                    let queued_already = if a.tasks.is_empty() {
-                        String::new()
-                    } else {
-                        format!(
-                            "\n\nYou already queued these tasks; don't repeat them in `tasks`:\n{}",
-                            a.tasks
-                                .iter()
-                                .map(|t| format!(
-                                    "- {}",
-                                    truncate(&factory::first_line(t), LIST_CHARS)
-                                ))
-                                .collect::<Vec<_>>()
-                                .join("\n")
-                        )
-                    };
-                    let more = format!(
-                        "{}\n\nYou asked the mates; they answered:\n{heard}{queued_already}\n\n\
-                         Reply to the owner now with one answer, and consult no one else.\n\
-                         - Weigh what came back before you answer. An answer that names \
-                         evidence (a file, a pull request, a run, a date) beats one that \
-                         doesn't, and a mate's own area beats its guess about someone \
-                         else's.\n\
-                         - Where they disagree and the evidence settles it, give the settled \
-                         answer and say in one line which mate you went with and why.\n\
-                         - Where the evidence doesn't settle it, say so plainly: give both \
-                         positions and whose they are, and name what would settle it (the \
-                         file to read, the run to check). Do the same for anything no mate \
-                         could answer.\n\
-                         - Never present a guess as settled, and don't hand the owner the \
-                         disagreement to resolve.\n",
-                        asked_prompt
-                    );
-                    let second = self
-                        .quick_ask(
-                            profile,
-                            n,
-                            Ask {
-                                prompt: more,
-                                system: rules.clone(),
-                                model: Some(model_of(pick)),
-                                deadline: deadline(),
-                                warm: true,
-                            },
-                        )
-                        .await;
-                    match second {
-                        Ok(raw) => {
-                            let b = parse(&raw);
-                            // Tasks it queued in either call count, within the cap.
-                            let mut tasks = a.tasks;
-                            for t in b.tasks {
-                                if tasks.contains(&t) {
-                                    continue;
-                                }
-                                if tasks.len() < MAX_TASKS {
-                                    tasks.push(t);
-                                } else {
-                                    a.dropped += 1;
-                                }
-                            }
-                            a.dropped += b.dropped;
-                            a.tasks = tasks;
-                            a.bounds = a.bounds.or(b.bounds);
-                            a.route = a.route.or(b.route);
-                            if !b.refs.is_empty() {
-                                a.refs = b.refs;
-                            }
-                            a.code = a.code.or(b.code);
-                            a.reply = if b.reply.is_empty() {
-                                format!("The mates answered:\n{heard}")
-                            } else {
-                                b.reply
-                            };
-                        }
-                        Err(e) => {
-                            a.reply = format!(
-                                "I asked the mates but couldn't put their answers together: {e}.\n{heard}"
-                            );
-                        }
-                    }
-                }
-                a
+                let pick = pick.as_ref().expect("an answer ran a call");
+                self.captain_rounds(
+                    n,
+                    pick,
+                    &rules,
+                    &asked_prompt,
+                    parse(&raw),
+                    true,
+                    client_turn,
+                )
+                .await
             }
             Err(CoreError::ModelAccess(reason)) => return self.hold_router_say(n, said, &reason),
             Err(e) if e.is_timeout() => Answer {
@@ -2350,14 +2515,14 @@ impl Core {
                     // The prompt forbids both at once; if it did both anyway,
                     // the Captain's own hands win and the stage is spared a
                     // duplicate.
-                    wanted.retain(|t| *t != work);
+                    wanted.retain(|w| w.task != work);
                     coding = Some(work);
                 }
-                Some(why) if wanted.contains(&work) => {
+                Some(why) if wanted.iter().any(|w| w.task == work) => {
                     note = format!("\n(I can't code it here: {why}.)");
                 }
                 Some(why) if wanted.len() < MAX_TASKS => {
-                    wanted.push(work);
+                    wanted.push(Wanted::from(work.as_str()));
                     note = format!("\n(I can't code it here: {why}, so I queued it for the crew.)");
                 }
                 Some(why) => {
@@ -2387,7 +2552,8 @@ impl Core {
             }
         };
         let reply = format!("{reply}{note}");
-        let (queued, reply_id) = {
+        let mut gives: Vec<captain::Give> = Vec::new();
+        let reply_id = {
             let inner = self.lock();
             let tx = inner.db.unchecked_transaction()?;
             if resuming {
@@ -2397,6 +2563,15 @@ impl Core {
                 )?;
             }
             let queued = self.queue_router_tasks(&inner, n, &wanted, &attachments);
+            for w in &wanted {
+                let task = queued.iter().find(|q| q.task == w.task);
+                if let (Some(q), Some(mate)) = (task, &w.mate) {
+                    gives.push(captain::Give {
+                        task: q.id.clone(),
+                        mate: mate.clone(),
+                    });
+                }
+            }
             let mut reply = if reply.is_empty() {
                 queued_line(&queued)
             } else {
@@ -2452,12 +2627,18 @@ impl Core {
                 .to_string(),
             );
             tx.commit()?;
-            (queued, reply_id)
+            reply_id
         };
         self.flush_router_chat();
-        if !queued.is_empty() {
-            self.drain_queues();
+        // Before the queues are drained: a mate it named goes first. One that
+        // can't take the task leaves it to its stage.
+        for g in gives {
+            if let Err(e) = self.give_task(n, &g) {
+                tracing::info!("the Captain's pick for a new task: {e}");
+            }
         }
+        // Its moves and map changes may have found the queues a mate too.
+        self.drain_queues();
         if let Some(work) = coding {
             // The owner reads the reply now. Opening the Captain's own
             // worktree can take seconds, so the card joins the chat on the
@@ -2575,7 +2756,7 @@ impl Core {
     /// answers under the mate that gave them, or why there is none. A
     /// consulted mate gets a line in its box and nothing else: it stays
     /// asleep and takes on no work.
-    async fn consult_mates(
+    pub(super) async fn consult_mates(
         &self,
         n: u32,
         asks: &[(String, String)],
@@ -2704,28 +2885,40 @@ impl Core {
         Ok(RouterConsultCancelled { stopped })
     }
 
-    /// Each of `wanted` as a new run in the map's first stage, queued with
-    /// the router as its sender. The mate that takes it works in a run of
+    /// Each of `wanted` as a new run in the stage it names, or the map's
+    /// first when it names none it may enter, queued with the router as its
+    /// sender. The mate that takes it works in a run of
     /// its own, as for a handoff.
     fn queue_router_tasks(
         &self,
         inner: &Inner,
         n: u32,
-        wanted: &[String],
+        wanted: &[Wanted],
         attachments: &[Attachment],
     ) -> Vec<RouterChatTask> {
         if !factory::crew_on(&inner.db, n) {
             return Vec::new();
         }
-        let Some(first) = factory::crew_map(&inner.db, &inner.data_dir, n)
-            .map
-            .stages
-            .first()
-            .map(|s| (s.name.clone(), s.role.clone()))
-        else {
-            return Vec::new();
-        };
-        Self::queue_tasks(inner, n, &first, wanted, attachments)
+        let map = factory::crew_map(&inner.db, &inner.data_dir, n).map;
+        let mut out = Vec::new();
+        for w in wanted {
+            let named = w.stage.as_deref().and_then(|s| map.stage(s));
+            let Some(st) = named
+                .filter(|s| !captain::guarded(&map, &s.name))
+                .or(map.stages.first())
+            else {
+                continue;
+            };
+            let st = (st.name.clone(), st.role.clone());
+            out.extend(Self::queue_tasks(
+                inner,
+                n,
+                &st,
+                std::slice::from_ref(&w.task),
+                attachments,
+            ));
+        }
+        out
     }
 
     /// One new run of `task` in `stage` of workspace `n`'s map, queued with
@@ -2834,6 +3027,9 @@ fn queued_line(queued: &[RouterChatTask]) -> String {
     match queued {
         [] => "Nothing to queue.".to_owned(),
         [t] => format!("Queued in {}: {}", t.stage, truncate(&t.task, 120)),
+        many if many.iter().any(|t| t.stage != many[0].stage) => {
+            format!("Queued {} tasks.", many.len())
+        }
         many => format!("Queued {} tasks in {}.", many.len(), many[0].stage),
     }
 }

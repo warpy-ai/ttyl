@@ -33,6 +33,7 @@ building a harness in `/tmp` that no later task could reuse.
 | `drive.mjs` | The Chromium driver: launch, clipboard grants, fixture load, `probe`, `reveal`, `charRect`, `dragCopy`. Import it; don't fork it. |
 | `probe.mjs` | The call that comes first. Prints per selector: count, text, rect, on-screen, computed `user-select`, whether it has a text node to range over. |
 | `select.mjs` | Selection, Copy and paste over the Captain's reading surfaces, with a pass/fail exit. `SURFACE=home` for Project Home. |
+| `captain-panel.mjs` | The Captain panel's inner edge, its markdown and its work strip, with a pass/fail exit and PNGs in `$OUT`. |
 | `wk.swift` | The WKWebView driver: synthesized drag, the web view's own `copy:`, the real `NSPasteboard`, and PNGs of the highlight. |
 | `before-after.sh` | Runs any of the above against a baseline and against your tree, in one command. |
 | `fixtures.md` | Which `?` flags produce which surfaces. |
@@ -47,6 +48,7 @@ scripts/demo.sh &                                   # the demo on :5199
 node scripts/verify/probe.mjs '.router-lines .router-text'
 node scripts/verify/select.mjs                      # exits non-zero on a failure
 SURFACE=home node scripts/verify/select.mjs
+OUT=$out node scripts/verify/captain-panel.mjs      # PNGs and captain-panel.json in $out
 
 mkdir -p "$out"
 swiftc -O scripts/verify/wk.swift -o "$out/wk"      # ~100 s, once

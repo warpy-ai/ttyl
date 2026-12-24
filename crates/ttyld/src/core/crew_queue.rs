@@ -19,11 +19,15 @@ use rusqlite::{params, OptionalExtension};
 
 use ttyl_api::api::{
     CrewDebug, CrewEvent, CrewLease, CrewQueued, CrewStageEdge, CrewStageMate, CrewStageView,
+    CrewWait,
 };
 
+use super::captain;
+use super::captain_sense;
 use super::crew_claims;
 use super::crew_guard;
 use super::crew_tasks::{self, Deps};
+use super::crew_waits;
 use super::factory::{self, first_line, Handing};
 use super::*;
 
@@ -155,6 +159,19 @@ pub(super) fn role_mates<'a>(inner: &'a Inner, n: u32, role: &str) -> Vec<&'a Li
     v
 }
 
+/// What another mate of `role` beside `mates` would be called: the role's own
+/// name when nobody has the role, else the first free `{role}-N`.
+pub(super) fn next_name(mates: &[&Live], role: &str) -> String {
+    if mates.is_empty() {
+        return role.to_owned();
+    }
+    let taken: HashSet<&str> = mates.iter().filter_map(|l| l.rec.name.as_deref()).collect();
+    (mates.len() + 1..)
+        .map(|k| format!("{role}-{k}"))
+        .find(|name| !taken.contains(name.as_str()))
+        .unwrap_or_default()
+}
+
 /// Rework when `run` already went to a mate of `role`; then that mate is who
 /// the run prefers. Otherwise new work.
 pub(super) fn classify(inner: &Inner, run: &str, role: &str) -> (i64, Option<String>) {
@@ -202,15 +219,18 @@ pub(super) fn held(db: &rusqlite::Connection, n: u32, stage: &str, run: &str) ->
             .is_ok()
 }
 
-/// Whether `id` is open and has a free lane: waiting, not budget-paused,
-/// holding no claim.
-fn has_free_lane(inner: &Inner, id: &str) -> bool {
-    inner.live.get(id).is_some_and(|l| {
-        !l.closing && l.derived.status == Status::Waiting && !inner.is_mate_budget_paused(l)
-    }) && !crew_claims::holds_stage(&inner.db, id)
+/// Whether `id` is open and has a free lane: idle, not budget-paused, and
+/// holding no claim it could be working on.
+pub(super) fn has_free_lane(inner: &Inner, id: &str) -> bool {
+    inner
+        .live
+        .get(id)
+        .is_some_and(|l| crew_waits::idle(inner, l))
+        && !crew_claims::holds_stage(&inner.db, id)
 }
 
-/// The mate to take work of `role`: a free one, not `exclude` or in `taken`.
+/// The mate to take work of `role` in `run`: a free one, not `exclude` or in
+/// `taken`, and without a task that waits in that run.
 /// Until `prefer_until` only `prefer` may, while it has a free lane; a busy
 /// preferred mate doesn't hold the run back from idle mates of the role.
 #[allow(clippy::too_many_arguments)]
@@ -218,6 +238,7 @@ fn pick_free(
     inner: &Inner,
     n: u32,
     role: &str,
+    run: &str,
     exclude: &str,
     prefer: Option<&str>,
     prefer_until: i64,
@@ -229,13 +250,15 @@ fn pick_free(
         .filter(|l| {
             l.rec.id != exclude
                 && !taken.contains(&l.rec.id)
-                && l.derived.status == Status::Waiting
-                && !inner.is_mate_budget_paused(l)
-                && !crew_claims::holds_stage(&inner.db, &l.rec.id)
+                && has_free_lane(inner, &l.rec.id)
+                && !crew_waits::parked_on(&inner.db, &l.rec.id, run)
         })
         .collect();
     if let Some(p) = prefer.filter(|p| *p != exclude) {
-        if now < prefer_until && has_free_lane(inner, p) {
+        if now < prefer_until
+            && has_free_lane(inner, p)
+            && !crew_waits::parked_on(&inner.db, p, run)
+        {
             return free
                 .iter()
                 .find(|l| l.rec.id == p)
@@ -256,22 +279,25 @@ pub(super) fn claim(
 ) {
     // A claim on this stage that `take` supersedes is lost: its holder hears
     // it now, not at its next fenced call (#657).
-    let replaced: Vec<(String, i64)> = inner
+    let replaced: Vec<(String, i64, Option<String>)> = inner
         .db
         .prepare(
-            "SELECT mate_id, epoch FROM crew_claims
+            "SELECT mate_id, epoch, session_id FROM crew_claims
              WHERE workspace = ?1 AND run = ?2 AND stage = ?3 AND state = 'claimed'
                AND mate_id <> ?4 AND (task_id IS NULL OR ?5 IS NULL OR task_id = ?5)",
         )
         .and_then(|mut s| {
             s.query_map(params![h.workspace, h.run, stage, mate_id, task], |r| {
-                Ok((r.get(0)?, r.get(1)?))
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
             })
             .map(|rows| rows.flatten().collect())
         })
         .unwrap_or_default();
     crew_claims::take(&inner.db, h, stage, role, mate_id, task);
-    for (old, epoch) in replaced {
+    for (old, epoch, session) in replaced {
+        if !crew_claims::in_session(&inner.db, &old, session.as_deref()) {
+            continue;
+        }
         if let Some(l) = inner.live.get(&old) {
             l.claim_lost(Some(epoch));
         }
@@ -358,14 +384,16 @@ pub(super) fn queue_lines(inner: &Inner, n: u32) -> String {
 
 impl Core {
     /// `h` goes to stage `st`: to a free mate of its role now, else into the
-    /// queue. The sender's side is done either way. The caller runs
-    /// `switch_due` for a mate that took it, without the lock.
+    /// queue. The sender's side is done either way, unless it keeps its own
+    /// task (`keep`) to go on after this one. The caller runs `switch_due` for
+    /// a mate that took it, without the lock.
     pub(super) fn hand_to_stage(
         &self,
         inner: &mut Inner,
         h: &Handing,
         st: &StageTarget,
         needs: &[String],
+        keep: bool,
     ) -> Result<Routed> {
         let task_id = new_id("t");
         let deps = if needs.is_empty() {
@@ -383,6 +411,7 @@ impl Core {
                 inner,
                 h,
                 &format!("Waiting on {} task(s) for {}", needs.len(), st.stage),
+                keep,
             )?;
             crew_events::record_for(
                 &inner.db,
@@ -425,6 +454,7 @@ impl Core {
                 inner,
                 h.workspace,
                 &st.role,
+                &h.run,
                 &h.from,
                 prefer.as_deref(),
                 until,
@@ -434,7 +464,7 @@ impl Core {
         };
         if let Some(to) = free {
             let label = inner.live.get(&to).map(Live::label).unwrap_or_default();
-            self.hand_over_from(inner, h, &format!("Handed to {label} ({})", st.stage))?;
+            self.hand_over_from(inner, h, &format!("Handed to {label} ({})", st.stage), keep)?;
             // The claim comes first: the event that delivers the work carries
             // its epoch, so the worker can be fenced by it.
             claim(inner, &to, h, &st.stage, &st.role, Some(&task_id));
@@ -452,7 +482,7 @@ impl Core {
             crew_claims::bind_session(&inner.db, &to, &h.run);
             return Ok(Routed::Taken(to, task_id));
         }
-        self.hand_over_from(inner, h, &format!("Queued for {}", st.stage))?;
+        self.hand_over_from(inner, h, &format!("Queued for {}", st.stage), keep)?;
         crew_tasks::supersede_queued(&inner.db, h.workspace, &st.stage, &h.task, Some(&task_id));
         inner.db.execute(
             "INSERT INTO crew_queue (id, workspace, stage, role, run, from_id, from_label, task,
@@ -499,8 +529,8 @@ impl Core {
     /// router posts one card offering another mate (`Review has no free
     /// mate… Start review-2?`). A stage whose mates are all busy once its
     /// oldest task has waited [`PROPOSE_AFTER_MS`]; asked again only when
-    /// that wait has doubled since the last card. A stage with no mate at all
-    /// is the handoff's own proposal (`factory.rs`), not this one.
+    /// that wait has doubled since the last card. A role nobody fills gets its
+    /// card at once: no wait ends that.
     pub(super) fn propose_mates(&self, now: i64) {
         let inner = self.lock();
         type Row = (u32, String, String, String, i64, i64);
@@ -534,11 +564,6 @@ impl Core {
                 continue;
             }
             let mates = role_mates(&inner, n, &role);
-            // CI-gated handoffs enter the stage queue after verification,
-            // even when a reviewer hasn't been started yet.
-            if mates.is_empty() && !crew_review_ci::has_ready_review(&inner.db, n, &stage) {
-                continue;
-            }
             if mates.iter().any(|l| has_free_lane(&inner, &l.rec.id)) {
                 continue;
             }
@@ -551,7 +576,15 @@ impl Core {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(0);
-            let due = if asked == 0 {
+            // The Captain gives the work to a mate that is free elsewhere. The
+            // owner is asked only when it had the time and couldn't.
+            let elsewhere = !captain_sense::free(&inner, n).is_empty();
+            if elsewhere && captain::looked(&inner.db, n, oldest, false) {
+                continue;
+            }
+            let due = if asked == 0 && mates.is_empty() && !elsewhere {
+                0
+            } else if asked == 0 {
                 PROPOSE_AFTER_MS
             } else {
                 asked * 2
@@ -562,13 +595,12 @@ impl Core {
             let _ = inner.db.execute(
                 "INSERT INTO meta (key, value) VALUES (?1, ?2)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                params![key, wait.to_string()],
+                params![key, wait.max(PROPOSE_AFTER_MS).to_string()],
             );
             let text = format!(
-                "{} has no free mate: {count} waiting, the oldest for {} min. Start {role}-{}?",
-                stage,
+                "{stage} has no free mate: {count} waiting, the oldest for {} min. Start {}?",
                 wait / 60_000,
-                mates.len() + 1
+                next_name(&mates, &role)
             );
             router_chat::post_proposal(&inner.db, n, &run, &stage, &text, now);
         }
@@ -657,6 +689,7 @@ impl Core {
                     &inner,
                     h.workspace,
                     &role,
+                    &h.run,
                     &h.from,
                     prefer.as_deref(),
                     until,
@@ -704,10 +737,10 @@ impl Core {
             return Err("Crew is off in this workspace: there are no stage queues".into());
         }
         // Taking new work would end the claim as done: say so instead.
-        if let Some((_, held_run, stage)) = crew_claims::held_on(&inner.db, mate_id, None) {
+        if let Some((held_run, stage)) = crew_claims::working(&inner.db, mate_id) {
             return Err(format!(
-                "you still hold stage `{stage}` of run {held_run}: hand it off or `complete` \
-                 it (done, failed or blocked) before you call `next`"
+                "you still hold stage `{stage}` of run {held_run}: hand it off, `complete` it \
+                 (done, failed or blocked) or `wait` before you call `next`"
             ));
         }
         let map = factory::crew_map(&inner.db, &inner.data_dir, n).map;
@@ -778,6 +811,7 @@ impl Core {
                 served.contains(stage)
                     && !held(&inner.db, n, stage, &h.run)
                     && h.from != mate_id
+                    && !crew_waits::parked_on(&inner.db, mate_id, &h.run)
                     && !(avoid.as_deref() == Some(mate_id) && now < enq + AFFINITY_MS)
                     && match prefer.as_deref() {
                         Some(p) if p != mate_id && now < *until => !has_free_lane(&inner, p),
@@ -1071,7 +1105,7 @@ impl Core {
                                 .query_row(
                                     "SELECT run FROM crew_claims
                                      WHERE mate_id = ?1 AND workspace = ?2 AND state = 'claimed'
-                                     ORDER BY (stage = ?3) DESC, (stage = 'direct'),
+                                     ORDER BY (wait_kind IS NOT NULL), (stage = ?3) DESC, (stage = 'direct'),
                                               claimed_at DESC, rowid DESC LIMIT 1",
                                     params![l.rec.id, n, s.name],
                                     |r| r.get(0),
@@ -1133,7 +1167,8 @@ impl Core {
         out.leases = inner
             .db
             .prepare(
-                "SELECT stage, run, mate_id, epoch, lease_until, task, claimed_at FROM crew_claims
+                "SELECT stage, run, mate_id, epoch, lease_until, task, claimed_at, wait_kind,
+                        wait_note, wait_since, wait_until FROM crew_claims
                  WHERE workspace = ?1 AND state = 'claimed' ORDER BY claimed_at, rowid",
             )?
             .query_map([n], |r| {
@@ -1146,6 +1181,17 @@ impl Core {
                     lease_until: r.get(4)?,
                     task: r.get(5)?,
                     claimed_at: r.get(6)?,
+                    wait: r
+                        .get::<_, Option<String>>(7)?
+                        .map(|on| {
+                            Ok::<_, rusqlite::Error>(CrewWait {
+                                on,
+                                note: r.get::<_, Option<String>>(8)?.unwrap_or_default(),
+                                since: r.get::<_, Option<i64>>(9)?.unwrap_or(0),
+                                until: r.get(10)?,
+                            })
+                        })
+                        .transpose()?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;

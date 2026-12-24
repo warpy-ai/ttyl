@@ -7,7 +7,7 @@
 use rusqlite::{params, OptionalExtension};
 use ttyl_api::api::{CreateMate, ProposalAnswer, ProposalAnswered};
 
-use super::crew_queue::{claim, role_mates};
+use super::crew_queue::{claim, next_name, role_mates};
 use super::factory::{self, Handing};
 use super::*;
 
@@ -97,8 +97,8 @@ impl Core {
             let inner = self.lock();
             let (_, role) = self.proposal_stage(&inner, n, card, false)?;
             let mates = role_mates(&inner, n, &role);
-            // The new mate is named `{role}-N`, which serves the role under
-            // any profile. Default to its siblings' profile, else the role's
+            // The new mate is named for the role or `{role}-N`, which serves
+            // the role under any profile. Default to its siblings' profile, else the role's
             // own, else `default` (roles are often mate names, not profiles).
             let profile = profile
                 .or_else(|| mates.first().map(|l| l.rec.profile.clone()))
@@ -109,13 +109,14 @@ impl Core {
                         "default".into()
                     }
                 });
-            (role.clone(), mates.len() + 1, profile)
+            let first = next_name(&mates, &role);
+            (role.clone(), first, profile)
         };
         let mut started = None;
-        for k in first..first + 20 {
+        for name in std::iter::once(first).chain((2..22).map(|k| format!("{role}-{k}"))) {
             match self.create(CreateMate {
                 profile: Some(profile.clone()),
-                name: Some(format!("{role}-{k}")),
+                name: Some(name),
                 workspace: Some(n),
                 model: model.clone(),
                 ..Default::default()
@@ -152,51 +153,27 @@ impl Core {
             )));
         }
         let label = l.label();
-        if crew_claims::held(&inner.db, mate_id).is_some() {
+        if crew_claims::working(&inner.db, mate_id).is_some() {
             return Err(CoreError::Conflict(format!(
                 "{label} holds a claim: pick a mate with none"
             )));
         }
         // The run on the card, else the oldest waiting in the stage.
-        type Row = (String, Handing, Option<String>);
-        let row: Option<Row> = inner
+        let row: Option<String> = inner
             .db
             .query_row(
-                "SELECT id, workspace, run, from_id, from_label, task, context, handed_at, task_id
-                 FROM crew_queue WHERE workspace = ?1 AND stage = ?2
+                "SELECT id FROM crew_queue WHERE workspace = ?1 AND stage = ?2
                  ORDER BY (run = ?3) DESC, priority DESC, enqueued_at, rowid LIMIT 1",
                 params![n, stage, run],
-                |r| {
-                    Ok((
-                        r.get(0)?,
-                        Handing {
-                            workspace: r.get(1)?,
-                            run: r.get(2)?,
-                            from: r.get(3)?,
-                            from_label: r.get(4)?,
-                            task: r.get(5)?,
-                            context: r.get(6)?,
-                            at: r.get(7)?,
-                        },
-                        r.get(8)?,
-                    ))
-                },
+                |r| r.get(0),
             )
             .optional()?;
-        let Some((qid, h, task_id)) = row else {
+        let Some(row) = row else {
             return Err(CoreError::Conflict(format!(
                 "nothing waits in `{stage}` any more"
             )));
         };
-        claim(&inner, mate_id, &h, &stage, &role, task_id.as_deref());
-        if let Err(e) = self.receive_handoff(&mut inner, &h, mate_id, None, Some(&stage)) {
-            crew_claims::cancel(&inner.db, mate_id, &h.run, "the handoff was not delivered");
-            return Err(e);
-        }
-        crew_claims::bind_session(&inner.db, mate_id, &h.run);
-        inner
-            .db
-            .execute("DELETE FROM crew_queue WHERE id = ?1", [&qid])?;
+        self.give_queued(&mut inner, &row, &role, mate_id, None)?;
         router_chat::answer_proposal(&inner.db, card, "sent");
         Self::audit(&inner, "proposal_send", Some(mate_id), card);
         drop(inner);
@@ -206,5 +183,54 @@ impl Core {
             mate_id: Some(mate_id.to_owned()),
             label: Some(label),
         })
+    }
+
+    /// Hands queue row `row` to `mate_id`, whatever stages it works, with
+    /// `note` for it to read. The caller checked the mate, and runs
+    /// `switch_due` for it without the lock.
+    pub(super) fn give_queued(
+        &self,
+        inner: &mut Inner,
+        row: &str,
+        role: &str,
+        mate_id: &str,
+        note: Option<&str>,
+    ) -> Result<()> {
+        let (mut h, stage, task_id): (Handing, String, Option<String>) = inner.db.query_row(
+            "SELECT workspace, run, from_id, from_label, task, context, handed_at, stage, task_id
+             FROM crew_queue WHERE id = ?1",
+            [row],
+            |r| {
+                Ok((
+                    Handing {
+                        workspace: r.get(0)?,
+                        run: r.get(1)?,
+                        from: r.get(2)?,
+                        from_label: r.get(3)?,
+                        task: r.get(4)?,
+                        context: r.get(5)?,
+                        at: r.get(6)?,
+                    },
+                    r.get(7)?,
+                    r.get(8)?,
+                ))
+            },
+        )?;
+        if let Some(note) = note {
+            h.context = Some(match h.context.take() {
+                Some(c) => format!("{note}\n\n{c}"),
+                None => note.to_owned(),
+            });
+        }
+        claim(inner, mate_id, &h, &stage, role, task_id.as_deref());
+        if let Err(e) = self.receive_handoff(inner, &h, mate_id, None, Some(&stage)) {
+            crew_claims::cancel(&inner.db, mate_id, &h.run, "the handoff was not delivered");
+            return Err(e);
+        }
+        crew_claims::bind_session(&inner.db, mate_id, &h.run);
+        inner
+            .db
+            .execute("DELETE FROM crew_queue WHERE id = ?1", [row])?;
+        Ok(())
     }
 }

@@ -111,7 +111,7 @@ This comes after the sessions backend (#582), which gives it the data to draft f
 - **`crew` tool:** the map plus, per stage, its mates (busy or idle, and their run).
 - **Handoff to a stage:** `handoff(to: "review")` goes to the stage's queue, or straight to a free mate. Names still work, and go through the same guards.
 - **`next` tool:** a free mate pulls the oldest, highest-priority task from a stage its role serves. Refused while it still holds a stage; it hands off or calls `complete` first.
-- **`complete` tool:** ends the mate's claim on a stage without handing off.
+- **`complete` tool:** ends the mate's claim on a stage without handing off. An answer alone leaves the stage with the mate: the message that brings the work says so, and a mate that stops with it open is asked once, 20 seconds later, to close it. After 10 idle minutes the work goes back to the queue.
 - **Limits stay:** 12 handoffs a run, 30 an hour, merges only by card. In code these are "limits"; `guard` only means a condition on an edge.
 
 ### Switching it on, and the owner's tools

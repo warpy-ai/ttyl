@@ -95,7 +95,7 @@ export interface CrewFilter {
 
 /** The kind the filter and the tag go by: a claim that ended, was lost or went back to its queue is still a claim. */
 export function kindFamily(kind: string): string {
-  return kind.startsWith('claim') || kind === 'requeue' ? 'claim' : kind
+  return kind.startsWith('claim') || kind.startsWith('wait') || kind === 'requeue' ? 'claim' : kind
 }
 
 /** Newest first, narrowed to a mate, a kind and a run. */
@@ -331,6 +331,33 @@ export interface CrewLease {
   /** The task held, and when the claim was taken (ms); an older ttyld leaves them out. */
   task?: string
   claimed_at?: number
+  /** What the task waits on; its mate is free meanwhile and the lease doesn't run out. */
+  wait?: CrewWait
+}
+
+export interface CrewWait {
+  /** `owner`, `merge`, `ci`, `tasks` or `time`. */
+  on: string
+  note: string
+  since: number
+  /** When it goes on whatever happens (ms), for `tasks` and `time`. */
+  until?: number
+}
+
+/** What a waiting task waits on, in words; `on` is a lease's `wait.on` or a run's `waiting_…` state without its prefix. */
+export function waitWords(on: string): string {
+  switch (on) {
+    case 'owner':
+      return t('Waiting on you')
+    case 'merge':
+      return t('Waiting on a merge')
+    case 'ci':
+      return t('Waiting on CI')
+    case 'tasks':
+      return t('Waiting on other tasks')
+    default:
+      return t('Waiting for a set time')
+  }
 }
 
 /** A task of a stage handoff (`tasks` of `GET /v1/crew/debug`): one that waits on others, is blocked, or is one of those they need. */

@@ -24,11 +24,14 @@ import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 import { steerSound } from '../lib/sound.ts'
 import { MergeCard } from './MergeCard.tsx'
+import { Reply } from './Reply.tsx'
 import { RouterMark, TalkChip, TalkIcon, type TalkState } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
-import { CaptainArtifacts, CaptainReply, CaptainText, captainReplyArtifacts, useCaptainArtifacts, type ReplyArtifacts } from './CaptainReferences.tsx'
+import { CaptainArtifacts, CaptainText, captainRefs, captainReplyArtifacts, useCaptainArtifacts, type ReplyArtifacts } from './CaptainReferences.tsx'
 import { InlineComposer, PanelCorner } from '../views/InlineComposer.tsx'
 import { useCrewBounds } from '../lib/crewBounds.ts'
+import { useCrewBoard } from '../lib/crew.ts'
+import { CaptainWork } from './CaptainWork.tsx'
 import { MODES } from '../lib/commands-builtin.ts'
 import { BoundsBar, BoundsCard, BoundsLine, STEER_CARD_MS, SteerCard } from './CrewBounds.tsx'
 import { RouterSide, type SideTab } from './RouterSide.tsx'
@@ -38,6 +41,7 @@ import { HeaderMenu } from '../views/HeaderMenu.tsx'
 import { ApprovalCard } from '../views/Box.tsx'
 import { ChangesTab } from './ChangesTab.tsx'
 import { followBottom, newBelow, type Follow } from '../lib/follow.ts'
+import { waitWords } from '../lib/crew.ts'
 
 const two = (n: number) => String(n).padStart(2, '0')
 const hm = (ms: number) => {
@@ -72,6 +76,7 @@ export function talkState(state?: string): TalkState {
 /** The words after a delegation row's dot; `tagOf` reads a needed run as people do (R2, R3: "After LIN-73", "Needs 74, 75"). */
 export function stateWords(line: RouterChatLine, now: number, tagOf: (run: string) => string = (r) => runTagOf(r)): string {
   const since = line.since ?? line.created_at
+  if (line.state?.startsWith('waiting_')) return waitWords(line.state.slice('waiting_'.length))
   switch (line.state) {
     case 'running':
       return t('Working · {time}', { time: lasted(now - since) })
@@ -666,11 +671,15 @@ function Words({ line, bridge, worked, mates, who, replyArtifacts, onOpen }: {
           <span className="router-time mono dim" title={new Date(line.created_at).toLocaleString()}>{hm(line.created_at)}</span>
         </p>
       )}
-      {line.text && (
+      {line.text && (owner ? (
         <p className="router-text">
-          {owner ? <CaptainText bridge={bridge} text={line.text} /> : <CaptainReply bridge={bridge} text={line.text} mates={mates} artifacts={replyArtifacts} refs={line.refs} onOpen={onOpen} />}
+          <CaptainText bridge={bridge} text={line.text} />
         </p>
-      )}
+      ) : (
+        <div className="router-text router-text-md">
+          <Reply text={line.text} fresh={false} refs={captainRefs({ bridge, mates, artifacts: replyArtifacts, refs: line.refs, onOpen })} className="router-md" />
+        </div>
+      ))}
       {owner && line.state === 'model_held' && (
         <p className="router-held" role="alert">
           {line.answer || t("This model isn't available on the current login.")}{' '}
@@ -710,7 +719,7 @@ function CodingTurn({ bridge, workspace, line, approvals, onOpen, reply }: {
   }
   return (
     <li id={lineId(line.id)} className="router-line router">
-      {line.text && <p className="router-text">{reply}</p>}
+      {line.text && <div className="router-text router-text-md">{reply}</div>}
       <div className="router-tools-row">
         {active && <span className="dim">{t('The Captain is coding…')}</span>}
         {active && <button className="btn" disabled={stopping} onClick={() => void stop()}>{t('Stop')}</button>}
@@ -885,6 +894,8 @@ export function RouterPanel({
   const workspaceArtifacts = useCaptainArtifacts(bridge, workspace)
   const replyArtifacts = useMemo(() => captainReplyArtifacts(workspaceArtifacts?.values() ?? []), [workspaceArtifacts])
   const crewBounds = useCrewBounds(bridge, workspace)
+  // The crew board behind the work strip: the same poll the Crew tab uses.
+  const { board } = useCrewBoard(bridge, workspace)
   // Undo sits on the newest set, while ttyld can still put the previous bounds back.
   // Each mate's newest Captain change: it alone is a card, while it is new.
   const newestSteer = new Map((lines ?? []).filter((l) => l.kind === 'steer' && l.mate_id).map((l) => [l.mate_id!, l.id]))
@@ -1010,6 +1021,9 @@ export function RouterPanel({
   const said = routerHistory(lines)
   const contextMates = mates.filter((m) => (m.workspace ?? 1) === workspace)
   const matesByNumber = new Map(contextMates.map((m) => [m.number, m]))
+  // An approval belongs to this workspace when the mate waiting on it does.
+  const contextIds = new Set(contextMates.map((m) => m.id))
+  const contextApprovals = (state?.approvals ?? []).filter((a) => contextIds.has(a.mate_id))
 
   const [moreOpen, setMoreOpen] = useState(false)
   // Router only gives the chat the whole window already: nothing to expand over.
@@ -1142,6 +1156,10 @@ export function RouterPanel({
         </span>
       </header>
       {crewBounds.view?.bounds && <BoundsBar bounds={crewBounds.view.bounds} />}
+      {/* This workspace's crew only: `mates` is every workspace's, and the
+          daemon's approvals are app-wide, so both are narrowed here or the
+          strip counts another project's work as this Captain's. */}
+      <CaptainWork board={board} mates={contextMates} approvals={contextApprovals} merges={merges} onOpen={onPeek} />
       {lines === null ? (
         <p className="dim router-empty">{error ? t("Can't reach ttyld.") : ''}</p>
       ) : (
@@ -1189,7 +1207,7 @@ export function RouterPanel({
                 line={r.line}
                 approvals={state?.approvals ?? []}
                 onOpen={onPeek}
-                reply={<CaptainReply bridge={bridge} text={r.line.text} mates={matesByNumber} artifacts={replyArtifacts} onOpen={onPeek} />}
+                reply={<Reply text={r.line.text} fresh={false} refs={captainRefs({ bridge, mates: matesByNumber, artifacts: replyArtifacts, refs: r.line.refs, onOpen: onPeek })} className="router-md" />}
               />
             ) : (
               <Words worked={worked.get(r.line.id)} key={r.line.id} line={r.line} bridge={bridge} mates={matesByNumber} who={r.line.mate_id ? byId.get(r.line.mate_id) : undefined} replyArtifacts={replyArtifacts} onOpen={onPeek} />

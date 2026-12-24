@@ -58,6 +58,7 @@ fn handoff_needs(t: &Team, to: &str, task: &str, needs: &[&str]) -> Result<Strin
             needs: needs.iter().map(|n| n.to_string()).collect(),
             epoch: None,
             cwd: None,
+            keep: false,
         },
     ) {
         Some(DaemonFrame::Answer { text, .. }) => Ok(text),
@@ -313,6 +314,67 @@ async fn a_leaf_task_that_failed_can_be_retried_or_canceled() {
     // The record of the failure stays; nothing is queued.
     assert_eq!(state(&t, "slice A").0, "failed");
     assert!(queue_tasks(&t).is_empty());
+}
+
+#[tokio::test]
+async fn the_owner_cancels_a_task_nobody_started_and_only_that_one() {
+    let t = team();
+    fanout(&t);
+    // Both slices are with a mate; the merge waits for them.
+    let (a, m) = (task_id(&t, "slice A"), task_id(&t, "merge"));
+    let e = t.f.core.crew_decide(&a, CrewDecision::Cancel).unwrap_err();
+    assert!(e.to_string().contains("is claimed"), "{e}");
+    assert!(t.f.core.crew_decide(&m, CrewDecision::Retry).is_err());
+    t.f.core.crew_decide(&m, CrewDecision::Cancel).unwrap();
+    assert_eq!(state(&t, "merge").0, "canceled");
+    assert_eq!(state(&t, "slice A").0, "claimed");
+    assert_eq!(state(&t, "slice B").0, "claimed");
+
+    // One in the queue, in a run the owner paused.
+    handoff_needs(&t, "review", "slice C", &[]).unwrap();
+    let c = task_id(&t, "slice C");
+    assert_eq!(state(&t, "slice C").0, "ready");
+    let run: String =
+        t.f.core
+            .lock()
+            .db
+            .query_row("SELECT run FROM crew_tasks WHERE id = ?1", [&c], |r| {
+                r.get(0)
+            })
+            .unwrap();
+    {
+        let inner = t.f.core.lock();
+        inner
+            .db
+            .execute(
+                "INSERT OR IGNORE INTO crew_run_holds (workspace, run, held_at) VALUES (1, ?1, 0)",
+                [&run],
+            )
+            .unwrap();
+    }
+    let holds = |t: &Team| -> u32 {
+        t.f.core
+            .lock()
+            .db
+            .query_row("SELECT COUNT(*) FROM crew_run_holds", [], |r| r.get(0))
+            .unwrap()
+    };
+    let others: u32 =
+        t.f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM crew_tasks WHERE run = ?1 AND id <> ?2 AND state = 'claimed'",
+                [&run, &c],
+                |r| r.get(0),
+            )
+            .unwrap();
+    t.f.core.crew_decide(&c, CrewDecision::Cancel).unwrap();
+    assert_eq!(state(&t, "slice C").0, "canceled");
+    assert!(queue_tasks(&t).is_empty());
+    // The pause stays only while the run has other work.
+    assert_eq!(holds(&t), u32::from(others > 0));
+    assert!(t.f.core.crew_decide(&c, CrewDecision::Cancel).is_err());
 }
 
 #[tokio::test]
@@ -870,7 +932,7 @@ async fn a_settled_review_stays_terminal_through_idle_expiry_and_restarts() {
     for start in [t0, t0 + grace + 30 * 60_000] {
         let mut at = start;
         while at <= start + grace + 2 * 60_000 {
-            t.f.core.tick_claims(at);
+            super::crew_claims::idle_tick(&t.f, at);
             at += 60_000;
         }
     }
@@ -966,6 +1028,7 @@ fn handoff_ctx(t: &Team, to: &str, task: &str, context: &str, needs: &[&str]) ->
             needs: needs.iter().map(|n| n.to_string()).collect(),
             epoch: None,
             cwd: None,
+            keep: false,
         },
     ) {
         Some(DaemonFrame::Answer { text, .. }) => text,

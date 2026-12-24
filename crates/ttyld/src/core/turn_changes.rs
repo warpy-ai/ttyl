@@ -114,6 +114,17 @@ fn git(root: &Path, index: Option<&Path>, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// Copies the index `real` to `to` with its modification time. Git compares
+/// that time with a file's to tell an edit made in the same tick, one that
+/// leaves size and time as recorded; a copy dated now hides such an edit.
+fn copy_index(real: &Path, to: &Path) -> std::io::Result<()> {
+    let mut from = std::fs::File::open(real)?;
+    let at = from.metadata()?.modified()?;
+    let mut out = std::fs::File::create(to)?;
+    std::io::copy(&mut from, &mut out)?;
+    out.set_modified(at)
+}
+
 /// The tree of `root`'s working files now: tracked and untracked, ignored
 /// ones left out. `None` when git can't say.
 fn tree_of(root: &Path) -> Option<String> {
@@ -129,7 +140,7 @@ fn tree_of(root: &Path) -> Option<String> {
     // again; a repository with no index yet starts from HEAD, or from nothing.
     let seeded = git(root, None, &["rev-parse", "--git-path", "index"])
         .map(|p| root.join(p.trim()))
-        .is_some_and(|real| std::fs::copy(real, &index).is_ok());
+        .is_some_and(|real| copy_index(&real, &index).is_ok());
     if !seeded {
         let _ = git(root, Some(&index), &["read-tree", "HEAD"]);
     }
@@ -657,6 +668,28 @@ mod tests {
         run(d.path(), &["add", "-A"]);
         run(d.path(), &["commit", "-q", "-m", "init"]);
         d
+    }
+
+    #[test]
+    fn a_snapshot_sees_a_same_size_edit_made_as_the_index_was_written() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("a.txt");
+        let tick = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        let date = |p: &Path| {
+            let f = std::fs::File::options().write(true).open(p).unwrap();
+            f.set_modified(tick).unwrap();
+        };
+        run(d.path(), &["init", "-q"]);
+        // The edit's change time would give it away; one tick has one of those too.
+        run(d.path(), &["config", "core.trustctime", "false"]);
+        std::fs::write(&file, "one\n").unwrap();
+        date(&file);
+        run(d.path(), &["add", "-A"]);
+        date(&d.path().join(".git/index"));
+        let before = tree_of(d.path()).unwrap();
+        std::fs::write(&file, "two\n").unwrap();
+        date(&file);
+        assert_ne!(before, tree_of(d.path()).unwrap());
     }
 
     #[test]
