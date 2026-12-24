@@ -115,11 +115,13 @@ there. At most 3 per answer.\n\
 - `move` puts queued work in the stage where it belongs: {\"task\": \"<a ready task's id>\", \
 \"stage\": \"<the stage>\"}. Work a mate has in hand can't move.\n\
 - `map` reshapes the crew map: {\"why\": \"<the reason, for the owner>\", \"set\": [{\"stage\": \
-\"<its name>\", \"after\": \"<the stage a new one comes after, or start>\", \"role\": \"<who works \
+\"<its name>\", \"after\": \"<the stage it comes after, or start>\", \"role\": \"<who works \
 it>\", \"in\": \"<what comes in>\", \"out\": \"<what goes out>\", \"to\": [{\"stage\": \"<the next \
 stage, or end>\", \"when\": \"<its condition>\"}], \"split\": {\"subagent\": \"<when to use one>\", \
 \"helper\": \"<when>\", \"mate\": \"<when>\"}}], \"remove\": [\"<a stage>\"]}. In `set`, a stage \
-that exists keeps everything you leave out; `to` replaces all its edges. Every stage needs an edge \
+that exists keeps everything you leave out; `to` replaces all its edges, and \
+`after` moves it. New work enters at the first stage, so to change where work starts, put that \
+stage at `start`. Every stage needs an edge \
 from another and a way to `end`: point one at a stage you add, and none at one you remove. A role is a mate's name or profile: use the mates there are, and \
 give every kind of work that keeps coming a stage of its own. Change the map when the owner \
 asks for it, or when the record shows a pattern the map gets wrong: a stage nobody works, work \
