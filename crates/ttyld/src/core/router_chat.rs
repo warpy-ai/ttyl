@@ -2587,6 +2587,7 @@ impl Core {
         let mut out = Vec::new();
         for task in wanted {
             let h = Handing {
+                source_claim_id: Some(String::new()),
                 from: SENDER.into(),
                 from_label: SENDER_LABEL.into(),
                 workspace: n,

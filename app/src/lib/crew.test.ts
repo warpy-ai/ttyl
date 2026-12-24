@@ -962,3 +962,18 @@ test('layoutFlow keeps every card\'s own text whole: the narrow Captain widens t
   expect(layoutFlow(mates, lanes, 1000, { fit: (id) => (id === CAPTAIN ? 260 : 100) }).wide).toBe(false)
   expect(layoutFlow(mates, lanes, 1000, { fit }).wide).toBe(true)
 })
+
+test('the open lane takes its title from the matching active claim epoch', () => {
+  const events = [
+    at(1, 1, 'status', 'Working: Review #1027', 'reviewer'),
+    at(2, 2, 'claim', 'took stage direct, epoch 3', 'reviewer', 'run'),
+    at(3, 3, 'claim', 'took stage review, epoch 4', 'reviewer', 'run'),
+    at(4, 4, 'claim_done', 'epoch 3: the merge card is asked', 'reviewer', 'run'),
+  ]
+  const leases = [{ mate_id: 'reviewer', run: 'run', stage: 'review', epoch: 4, task: 'Review #1028\nContext' }]
+  const [lane] = buildLanes(events, ['reviewer'], 0, 5 * 60_000, undefined, leases)
+  expect(lane?.segs.map(({ epoch, label, state }) => [epoch, label, state])).toEqual([
+    [3, 'Review #1027', 'done'],
+    [4, 'Review #1028', 'running'],
+  ])
+})

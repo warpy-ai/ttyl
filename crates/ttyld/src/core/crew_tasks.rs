@@ -18,6 +18,8 @@ use super::crew_queue::{NEEDS, NEW, REWORK};
 use super::factory::Handing;
 use super::{crew_events, new_id, now_ms, truncate, Core, CoreError, Result};
 
+pub(super) const PR_SETTLED: &str = "its pull request is settled";
+
 /// How a worker settled its task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Outcome {
@@ -128,8 +130,8 @@ pub(super) fn create(
     let _ = db.execute(
         "INSERT INTO crew_tasks (id, workspace, run, stage, role, state, needs, block_kind,
                                  block_reason, from_id, from_label, task, context, handed_at,
-                                 created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                                 created_at, source_claim_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         params![
             id,
             h.workspace,
@@ -145,7 +147,8 @@ pub(super) fn create(
             h.task,
             h.context,
             h.at,
-            now_ms()
+            now_ms(),
+            h.source_claim_id
         ],
     );
 }
@@ -321,7 +324,7 @@ pub(super) fn ended(db: &Connection, workspace: u32, id: &str, state: &str, why:
 
 /// The pull requests a task's text names, as `(repo, number)`: `#12`,
 /// `owner/name#12`, `.../owner/name/pull/12` and `PR 12`.
-fn pr_refs(text: &str) -> Vec<(Option<String>, u64)> {
+fn pr_refs(text: &str, bare_mate_mention: impl Fn(&str) -> bool) -> Vec<(Option<String>, u64)> {
     let b = text.as_bytes();
     let is_name = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.');
     let digits = |from: usize| -> Option<(u64, usize)> {
@@ -348,7 +351,9 @@ fn pr_refs(text: &str) -> Vec<(Option<String>, u64)> {
         if b[i] == b'#' {
             if let Some((n, _)) = digits(i + 1) {
                 let repo = repo_before(i).filter(|r| !r.contains("//"));
-                out.push((repo, n));
+                if repo.is_some() || !bare_mate_mention(&text[..i]) {
+                    out.push((repo, n));
+                }
             }
         } else if b[i..].starts_with(b"/pull/") {
             if let Some((n, _)) = digits(i + 6) {
@@ -387,8 +392,27 @@ pub(super) fn names_only_in(
     number: u64,
     closes: &[u64],
 ) -> bool {
-    let from_context = context.map(pr_refs).unwrap_or_default();
-    let refs = pr_refs(text);
+    refs_name_only(
+        &pr_refs(text, |_| false),
+        context,
+        bare_ok,
+        repo,
+        number,
+        closes,
+    )
+}
+
+fn refs_name_only(
+    refs: &[(Option<String>, u64)],
+    context: Option<&str>,
+    bare_ok: bool,
+    repo: &str,
+    number: u64,
+    closes: &[u64],
+) -> bool {
+    let from_context = context
+        .map(|text| pr_refs(text, |_| false))
+        .unwrap_or_default();
     !refs.is_empty()
         && refs.iter().all(|(r, n)| {
             if !(*n == number || closes.contains(n)) {
@@ -409,6 +433,22 @@ pub(super) fn names_only_in(
                 _ => false,
             }
         })
+}
+
+/// A bare number immediately after a coordination phrase addresses a mate.
+/// A repository qualifier or a PR marker still identifies work.
+fn review_mate_mention(before: &str) -> bool {
+    let mut words = before
+        .trim_end_matches([' ', '\t', '`'])
+        .split_whitespace()
+        .rev();
+    let (Some(last), Some(verb)) = (words.next(), words.next()) else {
+        return false;
+    };
+    last.eq_ignore_ascii_case("with")
+        && ["coordinate", "check", "sync"]
+            .iter()
+            .any(|word| verb.eq_ignore_ascii_case(word))
 }
 
 /// Whether the workspace's merge cards hold `number` in a repository other
@@ -464,12 +504,185 @@ pub(super) fn closing_issues(body: &str) -> Vec<u64> {
     out
 }
 
+/// Replay persisted merge evidence before an idle sweep can requeue a review.
+pub(super) fn reconcile_merged(db: &Connection) {
+    let merged: Vec<(u32, String, u64)> = db
+        .prepare(
+            "WITH active(workspace) AS (
+                 SELECT workspace FROM crew_queue
+                 UNION SELECT workspace FROM crew_claims WHERE state = 'claimed'
+             ), facts(mate_id, repo, number) AS (
+                 SELECT mate_id, repo, number FROM mate_prs WHERE state = 'merged'
+                 UNION
+                 SELECT m.mate_id, m.repo, m.number FROM merges m WHERE m.state = 'merged'
+                   AND NOT EXISTS (
+                     SELECT 1 FROM mate_prs p WHERE p.mate_id = m.mate_id
+                       AND p.repo = m.repo AND p.number = m.number AND p.state = 'closed'
+                   )
+             )
+             SELECT DISTINCT a.workspace, f.repo, f.number FROM facts f
+             JOIN mates m ON m.id = f.mate_id
+             LEFT JOIN sessions s ON s.id = m.session_id
+             JOIN active a ON a.workspace = COALESCE(s.workspace, m.workspace)",
+        )
+        .and_then(|mut s| {
+            s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    for (workspace, repo, number) in merged {
+        if super::factory::crew_on(db, workspace) {
+            drop_for_pr(
+                db,
+                workspace,
+                &repo,
+                number,
+                &closes_of(db, &repo, number),
+                true,
+            );
+        }
+    }
+}
+
+/// Correlate a merge request, PR reply or outgoing review to its source slice.
+fn tasks_for_merge(
+    db: &Connection,
+    workspace: u32,
+    repo: &str,
+    number: u64,
+    closes: &[u64],
+    bare_ok: bool,
+) -> Vec<String> {
+    type Correlation = (String, Option<String>, Option<String>, Option<String>);
+    let rows: Vec<Correlation> = db
+        .prepare(
+            "WITH outgoing(run, sender, task, at, stage, context, source_claim_id) AS (
+                 SELECT run, from_id, task, handed_at, stage, context, source_claim_id FROM crew_tasks
+                 WHERE workspace = ?1 AND stage = 'review' AND instr(task, ?3) > 0
+                 UNION
+                 SELECT h.run, h.from_id, h.task, h.created_at, 'direct', m.text, h.source_claim_id
+                 FROM handoffs h LEFT JOIN messages m ON m.id = h.msg_id
+                 WHERE instr(h.task, ?3) > 0
+             )
+             SELECT c.task_id, NULL, NULL, NULL FROM merges m JOIN crew_claims c
+               ON c.run = m.run AND c.mate_id = m.mate_id
+              AND m.created_at >= c.claimed_at AND (c.ended_at IS NULL OR m.created_at < c.ended_at)
+             WHERE m.repo = ?2 AND m.number = ?3 AND m.state = 'merged'
+               AND c.workspace = ?1 AND c.task_id IS NOT NULL
+             UNION
+             SELECT c.task_id, r.text, NULL, NULL FROM mate_prs p
+             JOIN messages r ON r.mate_id = p.mate_id AND r.role = 'mate'
+               AND r.created_at <= p.created_at
+             JOIN handoffs h ON h.msg_id = r.reply_to AND h.to_id = r.mate_id
+             JOIN crew_claims c ON c.run = h.run AND c.mate_id = h.to_id
+               AND c.task = h.task AND c.handed_at = h.created_at
+             WHERE p.repo = ?2 AND p.number = ?3 AND p.state = 'merged'
+               AND c.workspace = ?1 AND c.task_id IS NOT NULL
+               AND instr(r.text, '/pull/' || ?3) > 0
+             UNION
+             SELECT c.task_id, h.task, h.stage, h.context FROM outgoing h JOIN crew_claims c ON c.id = COALESCE(h.source_claim_id, (
+                 SELECT src.id FROM crew_claims src
+                 WHERE src.workspace = ?1 AND src.run = h.run AND src.mate_id = h.sender
+                   AND src.claimed_at <= h.at
+                   AND (src.ended_at IS NULL OR h.at < src.ended_at)
+                   AND NOT EXISTS (
+                     SELECT 1 FROM crew_claims boundary
+                     WHERE boundary.workspace = ?1 AND boundary.run = h.run
+                       AND boundary.mate_id = h.sender AND boundary.ended_at = h.at
+                   )
+                 ORDER BY src.claimed_at DESC, src.rowid DESC LIMIT 1
+             ))
+             WHERE c.workspace = ?1 AND c.run = h.run AND c.mate_id = h.sender
+               AND c.task_id IS NOT NULL AND c.stage <> 'review'",
+        )
+        .and_then(|mut s| {
+            s.query_map(params![workspace, repo, number], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
+            .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    rows.into_iter()
+        .filter_map(|(id, text, stage, context)| {
+            let matched = match (text, stage) {
+                (Some(task), Some(stage)) => settled_task_in(&stage, &task, context.as_deref(), bare_ok, repo, number, closes),
+                (Some(reply), None) => {
+                    let links = super::prs::pr_urls(&reply);
+                    matches!(links.as_slice(), [(r, n)] if r.eq_ignore_ascii_case(repo) && *n == number)
+                }
+                (None, _) => true,
+            };
+            matched.then_some(id)
+        })
+        .collect()
+}
+
+pub(super) fn is_review_task(stage: &str, task: &str) -> bool {
+    stage == "review"
+        || (stage == super::crew_claims::DIRECT && {
+            let title = task.trim_start().to_ascii_lowercase();
+            title.starts_with("review ") || title.starts_with("re-review ")
+        })
+}
+
+#[cfg(test)]
+pub(super) fn settled_task(
+    stage: &str,
+    task: &str,
+    repo: &str,
+    number: u64,
+    closes: &[u64],
+) -> bool {
+    settled_task_in(stage, task, None, true, repo, number, closes)
+}
+
+pub(super) fn settled_task_in(
+    stage: &str,
+    task: &str,
+    context: Option<&str>,
+    bare_ok: bool,
+    repo: &str,
+    number: u64,
+    closes: &[u64],
+) -> bool {
+    if !is_review_task(stage, task) {
+        return false;
+    }
+    let title = task.lines().next().unwrap_or_default().trim();
+
+    // A review can carry its closing issue in the title even if no card
+    // recorded the PR body. Require the title to identify the PR itself
+    // before using those annotations.
+    let mut issues = closes.to_vec();
+    let annotated: Vec<_> = title
+        .split('(')
+        .skip(1)
+        .filter_map(|part| part.split_once(')'))
+        .flat_map(|(annotation, _)| closing_issues(annotation))
+        .collect();
+    if pr_refs(title, review_mate_mention).iter().any(|(r, n)| {
+        *n == number
+            && !annotated.contains(n)
+            && r.as_deref().is_none_or(|r| r.eq_ignore_ascii_case(repo))
+    }) {
+        issues.extend(annotated);
+    }
+    // A continuation can assign another PR, even when the title names one.
+    refs_name_only(
+        &pr_refs(task, review_mate_mention),
+        context,
+        bare_ok,
+        repo,
+        number,
+        &issues,
+    )
+}
+
 /// The pull request `repo#number` merged or closed: queued tasks in
 /// `workspace` whose text names only it (or only the issues it closes) are
 /// dropped from the queue and marked done (their dependents go on), and live
 /// claims on such tasks end as completed, so a reviewer who never calls
-/// `complete` doesn't hold the stage. Each is in the crew log. Returns how
-/// many.
+/// `complete` doesn't hold the stage. Returns the mates whose claims ended.
 pub(super) fn drop_for_pr(
     db: &Connection,
     workspace: u32,
@@ -481,6 +694,22 @@ pub(super) fn drop_for_pr(
     // A pull request closed without merging only takes the queued tasks that
     // name it: its issues stay open, and a mate's claim is its own to end.
     let closes: &[u64] = if merged { closes } else { &[] };
+    let bare_ok = !number_collides(db, workspace, repo, number);
+    let correlated = if merged {
+        tasks_for_merge(db, workspace, repo, number, closes, bare_ok)
+    } else {
+        Vec::new()
+    };
+    let matches = |id: Option<&String>, stage: &str, task: &str, context: Option<&str>| {
+        if !merged {
+            return names_only_in(task, context, bare_ok, repo, number, closes);
+        }
+        if is_review_task(stage, task) {
+            settled_task_in(stage, task, context, bare_ok, repo, number, closes)
+        } else {
+            id.is_some_and(|id| correlated.contains(id))
+        }
+    };
     let queued: Vec<QueueRow> = db
         .prepare(
             "SELECT id, task_id, task, run, stage, context FROM crew_queue WHERE workspace = ?1",
@@ -499,10 +728,9 @@ pub(super) fn drop_for_pr(
             .map(|rows| rows.flatten().collect())
         })
         .unwrap_or_default();
-    let bare_ok = !number_collides(db, workspace, repo, number);
     let mut ended_mates = Vec::new();
     for (qid, task_id, task, run, stage, context) in queued {
-        if !names_only_in(&task, context.as_deref(), bare_ok, repo, number, closes) {
+        if !matches(task_id.as_ref(), &stage, &task, context.as_deref()) {
             continue;
         }
         if db
@@ -513,7 +741,7 @@ pub(super) fn drop_for_pr(
             continue;
         }
         if let Some(t) = &task_id {
-            ended(db, workspace, t, "completed", "its pull request is settled");
+            ended(db, workspace, t, "completed", PR_SETTLED);
         }
         crew_events::record(
             db,
@@ -551,10 +779,10 @@ pub(super) fn drop_for_pr(
         })
         .unwrap_or_default();
     for (cid, task_id, task, run, stage, mate, context) in claimed {
-        if !names_only_in(&task, context.as_deref(), bare_ok, repo, number, closes) {
+        if !matches(task_id.as_ref(), &stage, &task, context.as_deref()) {
             continue;
         }
-        let why = "its pull request is settled";
+        let why = PR_SETTLED;
         let ended_now = db
             .execute(
                 "UPDATE crew_claims SET state = 'completed', ended_at = ?2, reason = ?3
@@ -565,7 +793,8 @@ pub(super) fn drop_for_pr(
         if ended_now == 0 {
             continue;
         }
-        ended_mates.push(mate);
+        ended_mates.push(mate.clone());
+        crew_events::record(db, workspace, "claim_done", Some(&mate), Some(&run), why);
         if let Some(t) = &task_id {
             ended(db, workspace, t, "completed", why);
         }
@@ -597,7 +826,7 @@ pub(super) fn settled_pr(
     task: &str,
     context: Option<&str>,
 ) -> Option<(String, u64)> {
-    for (repo, number) in pr_refs(task) {
+    for (repo, number) in pr_refs(task, review_mate_mention) {
         let rows: Vec<(String, String)> = db
             .prepare(
                 "SELECT DISTINCT repo, mate_id FROM merges
@@ -621,64 +850,14 @@ pub(super) fn settled_pr(
                 continue;
             }
             let r = r.clone();
-            let mut closes = closes_of(db, &r, number);
-            closes.extend(closing_issues(task));
+            let closes = closes_of(db, &r, number);
             let bare_ok = !number_collides(db, workspace, &r, number);
-            if names_only_in(task, context, bare_ok, &r, number, &closes) {
+            if settled_task_in("review", task, context, bare_ok, &r, number, &closes) {
                 return Some((r, number));
             }
         }
     }
     None
-}
-
-/// Queued tasks whose pull request already merged are dropped as done. A
-/// claim that lapsed after the merge put its task back, and the merge's own
-/// `drop_for_pr` had already run.
-pub(super) fn drop_settled_queued(db: &Connection) {
-    let queued: Vec<SweepRow> = db
-        .prepare("SELECT id, task_id, task, run, stage, workspace, context FROM crew_queue")
-        .and_then(|mut s| {
-            s.query_map([], |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                    r.get(6)?,
-                ))
-            })
-            .map(|rows| rows.flatten().collect())
-        })
-        .unwrap_or_default();
-    for (qid, task_id, task, run, stage, ws, context) in queued {
-        let Some((repo, number)) = settled_pr(db, ws, &task, context.as_deref()) else {
-            continue;
-        };
-        if db
-            .execute("DELETE FROM crew_queue WHERE id = ?1", [&qid])
-            .unwrap_or(0)
-            == 0
-        {
-            continue;
-        }
-        if let Some(t) = &task_id {
-            ended(db, ws, t, "completed", "its pull request is settled");
-        }
-        crew_events::record(
-            db,
-            ws,
-            "task_dropped",
-            None,
-            Some(&run),
-            &format!(
-                "dropped queued task ({stage}): {repo}#{number} is settled: {}",
-                truncate(&task, 120)
-            ),
-        );
-    }
 }
 
 /// The issues a pull request's body closes, as recorded with its merge card.
@@ -713,15 +892,6 @@ type ClaimRow = (
     String,
     Option<String>,
 );
-type SweepRow = (
-    String,
-    Option<String>,
-    String,
-    String,
-    String,
-    u32,
-    Option<String>,
-);
 
 /// A new task for a pull request replaces the review tasks queued for the
 /// same one in its stage (older heads): they are canceled as `superseded`.
@@ -744,7 +914,7 @@ pub(super) fn supersede_queued(
         }
         // `Review PR #942 (closes #920)` is about #942 alone.
         let closing = closing_issues(text);
-        let mut nums: Vec<u64> = pr_refs(text)
+        let mut nums: Vec<u64> = pr_refs(text, review_mate_mention)
             .into_iter()
             .map(|(_, n)| n)
             .filter(|n| !closing.contains(n))

@@ -793,6 +793,44 @@ async fn request_merge_ends_the_review_claim() {
     assert_eq!(state(&t, "review o/r#7").0, "completed");
 }
 
+#[tokio::test]
+async fn request_merge_keeps_a_direct_claim_on_the_same_run() {
+    let t = team();
+    let review = "Review o/r#7";
+    handoff_needs(&t, "review", review, &[]).unwrap();
+    let (reviewer, epoch, run): (String, i64, String) =
+        t.f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT mate_id, epoch, run FROM crew_claims WHERE task = ?1",
+                [review],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+    let direct_epoch = epoch + 1;
+    claim_row(&t, &reviewer, &run, direct_epoch);
+    {
+        let mut inner = t.f.core.lock();
+        inner
+            .db
+            .execute(
+                "UPDATE crew_claims SET stage = 'direct', task = 'Verify the native app'
+             WHERE mate_id = ?1 AND run = ?2 AND epoch = ?3",
+                params![reviewer, run, direct_epoch],
+            )
+            .unwrap();
+        t.f.core
+            .on_request_merge(&mut inner, &reviewer, "o/r#7", "ready")
+            .unwrap();
+        assert_eq!(
+            crew_claims::held_on(&inner.db, &reviewer, Some(&run)),
+            Some((direct_epoch, run, "direct".into()))
+        );
+    }
+    assert_eq!(state(&t, review).0, "completed");
+}
+
 /// The crew's own task format names an issue too; with no `closes` row yet
 /// (a first card), the claim still ends.
 #[tokio::test]
@@ -813,6 +851,344 @@ async fn request_merge_ends_a_claim_whose_task_names_the_closing_issue() {
     }
     assert!(crew_claims::held(&t.f.core.lock().db, &mate).is_none());
     assert_eq!(state(&t, task).0, "completed");
+}
+
+#[tokio::test]
+async fn the_first_merge_keeps_a_multiline_review_claim_live() {
+    let t = team();
+    let task = "Review o/r#7 at aaa (closes #6). Coordinate with #3\nThen re-review o/r#8 at bbb";
+    handoff_needs(&t, "review", task, &[]).unwrap();
+    let card: String = {
+        let mut inner = t.f.core.lock();
+        let db = &inner.db;
+        let (mate, claimed_at): (String, i64) = db
+            .query_row(
+                "SELECT mate_id, claimed_at FROM crew_claims WHERE task = ?1",
+                [task],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        t.f.core
+            .on_request_merge(&mut inner, &mate, "o/r#7", "ready")
+            .unwrap();
+        // Keep the card inside the claim's lifetime so settlement can correlate it.
+        inner
+            .db
+            .execute(
+                "UPDATE merges SET created_at = ?1 WHERE repo = 'o/r' AND number = 7",
+                [claimed_at],
+            )
+            .unwrap();
+        inner
+            .db
+            .query_row("SELECT id FROM merges WHERE number = 7", [], |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!(state(&t, task).0, "claimed");
+
+    t.f.core.finish_merge(&card, Ok("abc".into())).unwrap();
+    crate::core::crew_tasks::reconcile_merged(&t.f.core.lock().db);
+
+    assert_eq!(state(&t, task).0, "claimed");
+    let board = t.f.core.crew_debug(1, 10).unwrap();
+    assert!(board.leases.iter().any(|lease| lease.task == task));
+}
+
+#[test]
+fn review_matching_ignores_bare_mate_mentions_and_preserves_pr_references() {
+    use crate::core::crew_tasks::settled_task;
+
+    assert!(settled_task(
+        "review",
+        "Review PR #7. Coordinate with #3",
+        "o/r",
+        7,
+        &[],
+    ));
+    for task in [
+        "Review PR #7. Coordinate with #3 and review #8",
+        "Review PR #7. Coordinate with PR #8",
+        "Review PR #7. Coordinate with o/r#8",
+    ] {
+        assert!(!settled_task("review", task, "o/r", 7, &[]), "{task}");
+    }
+}
+
+#[tokio::test]
+async fn merged_reviews_stay_terminal_across_restarts_and_idle_sweeps() {
+    use crate::core::factory::Handing;
+
+    let mut t = team();
+    let now = now_ms();
+    let handoff = |task: &str| Handing {
+        source_claim_id: None,
+        workspace: 1,
+        run: "shared-run".into(),
+        from: t.pm.id.clone(),
+        from_label: "pm".into(),
+        task: task.into(),
+        context: None,
+        at: now,
+    };
+    let active = "Review o/r#1027 (closes #1007). Coordinate with #3.";
+    let ready = "Implement Captain artifact references";
+    let revised = "Re-review o/r#1028 at revised head";
+    let next = "Review o/r#1029";
+    let follow_up = "Update the release notes for o/r#1027";
+    {
+        let inner = t.f.core.lock();
+        let db = &inner.db;
+        crew_claims::take_direct(db, &handoff("Review o/r#1019"), "review", &t.rev1.id).unwrap();
+        for (id, task, task_state) in [
+            ("active", active, "ready"),
+            ("ready", ready, "ready"),
+            ("revised", revised, "ready"),
+            ("next", next, "ready"),
+            ("blocked", "Re-review o/r#1030 after fixes", "blocked"),
+        ] {
+            let (stage, role) = if id == "ready" {
+                ("app", "eng")
+            } else {
+                ("review", "review")
+            };
+            super::super::crew_tasks::create(
+                db,
+                id,
+                &handoff(task),
+                stage,
+                role,
+                &[],
+                task_state,
+                None,
+            );
+        }
+        crew_claims::take(
+            db,
+            &handoff(active),
+            "review",
+            "review",
+            &t.rev1.id,
+            Some("active"),
+        )
+        .unwrap();
+        crew_claims::take(db, &handoff(ready), "app", "eng", &t.eng.id, Some("ready")).unwrap();
+        db.execute(
+            "UPDATE crew_claims SET state = 'canceled', claimed_at = ?1, ended_at = ?2
+             WHERE task_id = 'ready'",
+            // Still held when the review goes out at now + 3.
+            params![now - 2, now + 5],
+        )
+        .unwrap();
+        let review_handoff = Handing {
+            from: t.eng.id.clone(),
+            at: now + 3,
+            ..handoff("Review o/r#1020")
+        };
+        super::super::crew_tasks::create(
+            db,
+            "old-review",
+            &review_handoff,
+            "review",
+            "review",
+            &[],
+            "completed",
+            None,
+        );
+        super::super::crew_tasks::set_state(db, "ready", "ready");
+        crew_claims::take_direct(db, &handoff(follow_up), "eng", &t.eng.id).unwrap();
+        db.execute(
+            "UPDATE crew_claims SET claimed_at = ?1 WHERE task = ?2",
+            params![now + 4, follow_up],
+        )
+        .unwrap();
+        for id in ["ready", "revised", "next"] {
+            assert!(super::super::crew_tasks::enqueue(db, id, 0, None));
+        }
+        let status = super::super::factory::crew_status(&inner, &t.pm.id).unwrap();
+        assert!(status.contains("shared-run: Review o/r#1027"), "{status}");
+        assert!(!status.contains("shared-run: Review o/r#1019"), "{status}");
+
+        // A linked PR polled from GitHub and an already-settled merge card.
+        // Persist both before restarting, as if the daemon stopped before cleanup.
+        db.execute(
+            "INSERT INTO mate_prs (mate_id, repo, number, state, created_at)
+             VALUES (?1, 'o/r', 1027, 'merged', ?2)",
+            params![t.pm.id, now],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO merges (id, mate_id, run, repo, number, summary, state, created_at)
+             VALUES ('merged', ?1, 'shared-run', 'o/r', 1020, 'merged', 'merged', ?2)",
+            params![t.rev2.id, now + 4],
+        )
+        .unwrap();
+        db.execute(
+            "UPDATE crew_claims SET renewed_at = 0, lease_until = 0 WHERE task_id = 'active'",
+            [],
+        )
+        .unwrap();
+    }
+    let cfg = t.f.core.config().clone();
+    let path = t.f._dir.path().join("restart.db");
+    t.f.core
+        .lock()
+        .db
+        .execute("VACUUM INTO ?1", [path.to_str().unwrap()])
+        .unwrap();
+    for offset in [0, 10_000] {
+        t.f.core = Core::new(
+            cfg.clone(),
+            Arc::new(ManualEngine),
+            crate::db::open(&path).unwrap(),
+        )
+        .unwrap();
+        t.f.core.tick_claims(now + offset);
+        t.f.core.tick_claims(now + offset + 5_000);
+        assert_eq!(state(&t, active).0, "completed");
+        assert_eq!(state(&t, ready).0, "completed");
+        assert_eq!(state(&t, "Re-review o/r#1030 after fixes").0, "blocked");
+        let board = t.f.core.crew_debug(1, 30).unwrap();
+        assert_eq!(board.leases.len(), 1);
+        assert_eq!(board.leases[0].task, follow_up);
+        assert_eq!(
+            board
+                .queue
+                .iter()
+                .map(|q| q.task.as_str())
+                .collect::<Vec<_>>(),
+            [revised, next]
+        );
+        assert!(!kinds(&t).iter().any(|kind| kind == "requeue"));
+    }
+    t.f.core
+        .set_hub_url("ws://127.0.0.1:1/channel".into())
+        .unwrap();
+    t.f.core
+        .set_secrets(Arc::new(crate::secrets::MemoryStore::default()));
+    t.f.core.drain_queues();
+    let board = t.f.core.crew_debug(1, 30).unwrap();
+    let reviews = board
+        .leases
+        .iter()
+        .filter(|l| l.stage == "review")
+        .collect::<Vec<_>>();
+    assert_eq!(reviews.len(), 2);
+    assert_ne!(reviews[0].mate_id, reviews[1].mate_id);
+    assert_eq!(
+        reviews.iter().map(|l| l.task.as_str()).collect::<Vec<_>>(),
+        [revised, next]
+    );
+}
+
+/// An outgoing review settles the slice its sender held when it was sent. A
+/// claim that ended earlier (and was requeued) is not that source.
+#[tokio::test]
+async fn an_outgoing_review_ignores_a_source_claim_that_ended_before_it() {
+    let t = team();
+    let db = &t.f.core.lock().db;
+    let mate = &t.rev1.id;
+    db.execute_batch(&format!(
+        "INSERT INTO crew_tasks (id, workspace, run, stage, role, state, from_id, from_label,
+                                 task, handed_at, created_at, context)
+         VALUES ('ta', 1, 'run-r', 'implement', 'eng', 'ready', 'pm', 'pm', 'Implement slice', 50, 50, NULL),
+                ('tb', 1, 'run-r', 'review', 'review', 'ready', '{mate}', 'r', 'Review #7 at aaa', 300, 300,
+                 'https://github.com/o/r/pull/7');
+         INSERT INTO crew_queue (id, workspace, stage, role, run, from_id, from_label, task,
+                                 priority, prefer_until, enqueued_at, handed_at, task_id)
+         VALUES ('qa', 1, 'implement', 'eng', 'run-r', 'pm', 'pm', 'Implement slice', 0, 0, 250, 50, 'ta');
+         INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                                  lease_until, claimed_at, renewed_at, ended_at, from_id,
+                                  from_label, task, handed_at, task_id)
+         VALUES ('ca', 1, 'run-r', 'implement', 'eng', '{mate}', 'lost', 1, 0, 100, 100, 200,
+                 'pm', 'pm', 'Implement slice', 50, 'ta');"
+    ))
+    .unwrap();
+    let live = |db: &rusqlite::Connection| -> i64 {
+        db.query_row("SELECT COUNT(*) FROM crew_queue WHERE id = 'qa'", [], |r| {
+            r.get(0)
+        })
+        .unwrap()
+    };
+    crate::core::crew_tasks::drop_for_pr(db, 1, "o/r", 7, &[], true);
+    assert_eq!(live(db), 1, "requeued slice stays live");
+    let state: String = db
+        .query_row("SELECT state FROM crew_tasks WHERE id = 'ta'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_ne!(state, "completed");
+
+    // A legacy handoff cannot prove which side of an exact boundary it was on.
+    db.execute("UPDATE crew_claims SET ended_at = 300 WHERE id = 'ca'", [])
+        .unwrap();
+    crate::core::crew_tasks::drop_for_pr(db, 1, "o/r", 7, &[], true);
+    assert_eq!(live(db), 1, "legacy expiry boundary stays live");
+
+    // A recorded source can disambiguate that same timestamp.
+    db.execute(
+        "UPDATE crew_tasks SET source_claim_id = 'ca' WHERE id = 'tb'",
+        [],
+    )
+    .unwrap();
+    crate::core::crew_tasks::drop_for_pr(db, 1, "other/repo", 7, &[], true);
+    assert_eq!(
+        live(db),
+        1,
+        "same-numbered PR in another repo leaves the slice live"
+    );
+    crate::core::crew_tasks::drop_for_pr(db, 1, "o/r", 7, &[], true);
+    assert_eq!(live(db), 0, "only the captured source slice settles");
+}
+
+#[tokio::test]
+async fn review_handoffs_record_the_source_before_completing_it() {
+    use crate::core::factory::Handing;
+
+    let t = team();
+    for (run, target, table) in [
+        ("staged", "review".to_string(), "crew_tasks"),
+        ("direct", format!("#{}", t.rev1.number), "handoffs"),
+    ] {
+        let task = format!("Review o/r#7 ({run})");
+        let source = {
+            let inner = t.f.core.lock();
+            crew_claims::take(
+                &inner.db,
+                &Handing {
+                    from: t.eng.id.clone(),
+                    from_label: "eng".into(),
+                    workspace: 1,
+                    run: run.into(),
+                    task: "Implement".into(),
+                    context: None,
+                    source_claim_id: None,
+                    at: now_ms(),
+                },
+                "triage",
+                "pm",
+                &t.pm.id,
+                None,
+            )
+            .unwrap();
+            inner
+                .db
+                .query_row("SELECT id FROM crew_claims WHERE run = ?1", [run], |r| {
+                    r.get::<_, String>(0)
+                })
+                .unwrap()
+        };
+        handoff_needs(&t, &target, &task, &[]).unwrap();
+        let inner = t.f.core.lock();
+        let recorded: Option<String> = inner
+            .db
+            .query_row(
+                &format!("SELECT source_claim_id FROM {table} WHERE task = ?1"),
+                [&task],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(recorded.as_deref(), Some(source.as_str()));
+    }
 }
 
 fn claims_of(t: &Team, state: &str) -> Vec<String> {

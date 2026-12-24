@@ -154,21 +154,23 @@ pub(super) fn crew_status(inner: &Inner, mate_id: &str) -> Result<String, String
                 l.label(),
                 if busy { "busy" } else { "idle" }
             ));
-            if busy {
-                let run: Option<(String, String)> = inner
-                    .db
-                    .query_row(
-                        "SELECT run, task FROM handoffs WHERE to_id = ?1
-                         ORDER BY created_at DESC LIMIT 1",
-                        [&l.rec.id],
-                        |r| Ok((r.get(0)?, r.get(1)?)),
-                    )
-                    .optional()
-                    .ok()
-                    .flatten();
-                if let Some((run, task)) = run {
-                    out.push_str(&format!(", run {run}: {}", truncate(&task, 80)));
-                }
+            let claim: Option<(String, String)> = inner
+                .db
+                .query_row(
+                    "SELECT run, task FROM crew_claims
+                     WHERE mate_id = ?1 AND workspace = ?2 AND state = 'claimed'
+                     ORDER BY (stage = ?3) DESC, (stage = ?4), claimed_at DESC, rowid DESC LIMIT 1",
+                    params![l.rec.id, n, s.name, super::crew_claims::DIRECT],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .ok()
+                .flatten();
+            if let Some((run, task)) = claim {
+                out.push_str(&format!(
+                    ", run {run}: {}",
+                    truncate(&first_line(&task), 80)
+                ));
             }
             out.push('\n');
         }
@@ -638,6 +640,7 @@ pub(super) struct Handing {
     pub run: String,
     pub task: String,
     pub context: Option<String>,
+    pub source_claim_id: Option<String>,
     /// When the sender handed it off.
     pub at: i64,
 }
@@ -649,7 +652,7 @@ pub(super) fn held_handoff(inner: &Inner, id: &str) -> rusqlite::Result<Option<H
         .db
         .query_row(
             "SELECT r.from_id, m.number, m.name, r.workspace, r.run, r.text, r.context,
-                    r.created_at
+                    r.created_at, r.source_claim_id
              FROM routes r LEFT JOIN mates m ON m.id = r.from_id
              WHERE r.id = ?1 AND r.from_id IS NOT NULL AND r.run IS NOT NULL",
             [id],
@@ -668,6 +671,7 @@ pub(super) fn held_handoff(inner: &Inner, id: &str) -> rusqlite::Result<Option<H
                     task: r.get(5)?,
                     context: r.get(6)?,
                     at: r.get(7)?,
+                    source_claim_id: r.get(8)?,
                 })
             },
         )
@@ -916,14 +920,32 @@ impl Core {
         if !live(&inner) {
             return None;
         }
+        let run = current_run(&inner, from);
+        if let Err(e) = crew_claims::fence(&inner.db, from, run.as_deref(), epoch, "handoff") {
+            return Some(Err(e));
+        }
+        let workspace = inner
+            .live
+            .get(from)
+            .map_or(1, |l| sessions::runs_in(&inner.db, &l.rec));
+        let source_claim_id = run
+            .as_ref()
+            .and_then(|run| {
+                inner.db.query_row(
+                "SELECT id FROM crew_claims WHERE workspace = ?1 AND run = ?2 AND mate_id = ?3
+                 AND state = 'claimed' AND (?4 IS NULL OR epoch = ?4)
+                 ORDER BY (stage = 'direct'), claimed_at DESC, rowid DESC LIMIT 1",
+                params![workspace, run, from, epoch],
+                |r| r.get(0),
+            ).optional().ok().flatten()
+            })
+            .unwrap_or_default();
         let h = Handing {
             from: from.to_owned(),
             from_label: inner.live.get(from).map(Live::label).unwrap_or_default(),
-            workspace: inner
-                .live
-                .get(from)
-                .map_or(1, |l| sessions::runs_in(&inner.db, &l.rec)),
-            run: current_run(&inner, from).unwrap_or_else(|| new_id("r")),
+            workspace,
+            run: run.unwrap_or_else(|| new_id("r")),
+            source_claim_id: Some(source_claim_id),
             task: truncate(task, MAX_TASK_CHARS),
             context: context
                 .map(str::trim)
@@ -1141,7 +1163,7 @@ impl Core {
         };
         inner.db.execute(
             &format!(
-                "INSERT INTO handoffs ({HANDOFF_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"
+                "INSERT INTO handoffs ({HANDOFF_COLUMNS}, source_claim_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
             ),
             params![
                 handoff.id,
@@ -1152,7 +1174,8 @@ impl Core {
                 handoff.to_label,
                 handoff.task,
                 handoff.msg_id,
-                handoff.created_at
+                handoff.created_at,
+                if stage.is_none() { h.source_claim_id.as_deref() } else { Some("") }
             ],
         )?;
         self.emit(StreamEvent::Message {
@@ -1206,8 +1229,8 @@ impl Core {
             };
             inner.db.execute(
                 "INSERT INTO routes (id, workspace, rule, decision, state, text, from_id, run,
-                                     context, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                                     context, created_at, source_claim_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     id,
                     h.workspace,
@@ -1218,7 +1241,8 @@ impl Core {
                     h.from,
                     h.run,
                     h.context,
-                    h.at
+                    h.at,
+                    h.source_claim_id
                 ],
             )?;
             self.hand_over_from(
@@ -1280,7 +1304,9 @@ impl Core {
             )
             .optional()
             .map_err(|e| e.to_string())?;
-        let run = current_run(inner, mate_id);
+        let run = Self::review_claim(inner, mate_id, &repo, number)
+            .map(|(_, run)| run)
+            .or_else(|| current_run(inner, mate_id));
         let id = match existing {
             Some(id) => {
                 inner
@@ -1341,41 +1367,51 @@ impl Core {
     /// End the review claim `mate_id` holds on `repo#number`. A claim on
     /// another pull request goes on.
     fn end_review_claim(inner: &Inner, mate_id: &str, repo: &str, number: u64, why: &str) {
-        // Every review claim the mate holds, not just its newest: another
-        // task, or a direct one on the same run, stays where it is.
-        let claims: Vec<(String, String, Option<String>)> = inner
+        if let Some((id, _)) = Self::review_claim(inner, mate_id, repo, number) {
+            super::crew_claims::complete_claim(&inner.db, &id, why);
+        }
+    }
+
+    fn review_claim(
+        inner: &Inner,
+        mate_id: &str,
+        repo: &str,
+        number: u64,
+    ) -> Option<(String, String)> {
+        let closes = super::crew_tasks::closes_of(&inner.db, repo, number);
+        let mut stmt = inner
             .db
             .prepare(
-                "SELECT id, task, context FROM crew_claims
-                 WHERE mate_id = ?1 AND state = 'claimed' AND stage = 'review'",
+                "SELECT id, run, task, context, workspace FROM crew_claims
+             WHERE mate_id = ?1 AND state = 'claimed' AND stage = 'review'
+             ORDER BY claimed_at DESC, rowid DESC",
             )
-            .and_then(|mut s| {
-                s.query_map([mate_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-                    .map(|rows| rows.flatten().collect())
+            .ok()?;
+        let mut rows = stmt
+            .query_map([mate_id], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get(4)?,
+                ))
             })
-            .unwrap_or_default();
-        let ws = super::sessions::workspace_of(&inner.db, mate_id)
-            .ok()
+            .ok()?
             .flatten();
-        let bare_ok =
-            ws.is_none_or(|w| !super::crew_tasks::number_collides(&inner.db, w, repo, number));
-        for (id, task, context) in claims {
-            // The facts row is empty on a first card (`fetch_merge_facts` runs
-            // after), so the task's own closing issues count too: `Review PR
-            // #942 (closes #920)` is about #942.
-            let mut closes = super::crew_tasks::closes_of(&inner.db, repo, number);
-            closes.extend(super::crew_tasks::closing_issues(&task));
-            if super::crew_tasks::names_only_in(
+        rows.find_map(|(id, run, task, context, workspace)| {
+            let bare_ok = !super::crew_tasks::number_collides(&inner.db, workspace, repo, number);
+            super::crew_tasks::settled_task_in(
+                "review",
                 &task,
                 context.as_deref(),
                 bare_ok,
                 repo,
                 number,
                 &closes,
-            ) {
-                super::crew_claims::complete_claim(&inner.db, &id, why);
-            }
-        }
+            )
+            .then_some((id, run))
+        })
     }
 
     pub(super) fn merge_row(inner: &Inner, id: &str) -> Option<MergeView> {

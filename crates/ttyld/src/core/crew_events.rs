@@ -140,10 +140,15 @@ impl Core {
                  COUNT(*) FILTER (WHERE kind = 'handoff' AND mate_id IS NULL
                                     AND detail LIKE 'router to stage %'),
                  COUNT(*) FILTER (WHERE kind = 'claim_done' AND run IS NOT NULL
-                                    AND detail != ?3),
+                                    AND detail NOT IN (?3, ?4)),
                  COUNT(*) FILTER (WHERE kind = 'merge' AND detail LIKE 'merged:%')
              FROM crew_events WHERE workspace = ?1 AND at >= ?2",
-            params![n, since, super::crew_claims::DIRECT_ENDED],
+            params![
+                n,
+                since,
+                super::crew_claims::DIRECT_ENDED,
+                super::crew_tasks::PR_SETTLED
+            ],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
         Ok(CrewToday {

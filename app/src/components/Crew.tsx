@@ -396,7 +396,7 @@ export function Lanes({
   }, [])
   const span = win * 60_000
   const since = now - span
-  const lanes = buildLanes(events, mates, since, now, idle)
+  const lanes = buildLanes(events, mates, since, now, idle, board?.leases)
   const drawn = lanes.length > 0
   useEffect(() => {
     const el = box.current

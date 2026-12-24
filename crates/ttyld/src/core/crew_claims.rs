@@ -542,37 +542,36 @@ pub(super) fn complete(
     n > 0
 }
 
-/// Ends one claim as completed, and the task it held. Other claims of the
-/// mate, even on the same run, go on.
-pub(super) fn complete_claim(db: &Connection, claim_id: &str, reason: &str) -> bool {
-    let row: Option<(u32, String, String, Option<String>)> = db
-        .query_row(
-            "SELECT workspace, mate_id, run, task_id FROM crew_claims
-             WHERE id = ?1 AND state = 'claimed'",
-            [claim_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )
-        .optional()
-        .ok()
-        .flatten();
-    let Some((ws, mate, run, task_id)) = row else {
-        return false;
-    };
-    let n = db
-        .execute(
-            "UPDATE crew_claims SET state = 'completed', ended_at = ?2, reason = ?3
-             WHERE id = ?1 AND state = 'claimed'",
-            params![claim_id, now_ms(), reason],
-        )
-        .unwrap_or(0);
-    if n == 0 {
-        return false;
+/// Complete one lease when the caller can identify the work it settled.
+pub(super) fn complete_claim(db: &Connection, id: &str, reason: &str) {
+    let updated = db.query_row(
+        "UPDATE crew_claims SET state = 'completed', ended_at = ?2, reason = ?3
+         WHERE id = ?1 AND state = 'claimed'
+         RETURNING workspace, task_id, mate_id, run, epoch",
+        params![id, now_ms(), reason],
+        |r| {
+            Ok((
+                r.get::<_, u32>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, i64>(4)?,
+            ))
+        },
+    );
+    if let Ok((ws, task, mate, run, epoch)) = updated {
+        if let Some(task) = task {
+            crew_tasks::ended(db, ws, &task, "completed", reason);
+        }
+        crew_events::record(
+            db,
+            ws,
+            "claim_done",
+            Some(&mate),
+            Some(&run),
+            &format!("epoch {epoch}: {reason}"),
+        );
     }
-    crew_events::record_for(db, &mate, "claim_done", Some(&run), reason);
-    if let Some(t) = task_id {
-        crew_tasks::ended(db, ws, &t, "completed", reason);
-    }
-    true
 }
 
 impl Core {
@@ -605,6 +604,7 @@ impl Core {
     /// the whole team's work change hands.
     pub(super) fn tick_claims(&self, now: i64) {
         let mut inner = self.lock();
+        crew_tasks::reconcile_merged(&inner.db);
         let last: Option<i64> = inner
             .db
             .query_row("SELECT value FROM meta WHERE key = ?1", [TICK_KEY], |r| {
@@ -617,7 +617,6 @@ impl Core {
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             params![TICK_KEY, now.to_string()],
         );
-        crew_tasks::drop_settled_queued(&inner.db);
         let live_claims: i64 = inner
             .db
             .query_row(
@@ -818,7 +817,9 @@ impl Core {
             .db
             .query_row(
                 "SELECT from_id, from_label, task, context, handed_at, task_id
-                 FROM crew_claims WHERE id = ?1",
+                 FROM crew_claims c WHERE c.id = ?1 AND NOT EXISTS (
+                     SELECT 1 FROM crew_tasks t WHERE t.id = c.task_id AND t.state <> 'claimed'
+                 )",
                 [id],
                 |r| {
                     Ok((
@@ -843,7 +844,9 @@ impl Core {
         );
         if let Some((from_id, from_label, task, context, handed_at, task_id)) = task {
             // Work whose pull request merged meanwhile is done, not rework.
-            if crew_tasks::settled_pr(&inner.db, ws, &task, context.as_deref()).is_some() {
+            if crew_tasks::is_review_task(stage, &task)
+                && crew_tasks::settled_pr(&inner.db, ws, &task, context.as_deref()).is_some()
+            {
                 if let Some(t) = &task_id {
                     crew_tasks::ended(&inner.db, ws, t, "completed", "its pull request is settled");
                 }
