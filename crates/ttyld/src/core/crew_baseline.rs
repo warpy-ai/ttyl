@@ -81,7 +81,7 @@ pub(super) fn window(db: &Connection, n: u32, from: i64, to: i64) -> CrewWindow 
         }
     }
     w.runs = first_of_run.len() as u32;
-    w.handoffs_per_run = (w.runs > 0).then(|| w.handoffs as f64 / w.runs as f64);
+    w.handoffs_per_run = (w.runs > 0).then_some(w.handoffs as f64 / w.runs as f64);
     w.reply_median_s = percentile(&mut replies.clone(), 0.5);
     w.reply_p90_s = percentile(&mut replies, 0.9);
     w.wait_median_s = percentile(&mut waits.clone(), 0.5);

@@ -315,6 +315,8 @@ struct Inner {
     feed_scoring: HashSet<u32>,
     /// Workspaces whose finished run is with the judge (core/crew_run_scores.rs).
     run_scoring: HashSet<u32>,
+    /// Workspaces the Captain looks at by itself right now (core/captain.rs).
+    captain_out: HashSet<u32>,
     /// Grouped merge cards still being processed by this daemon.
     active_set_merges: HashSet<String>,
     /// The heavy builds running now, machine-wide (core/builds.rs).
@@ -461,11 +463,15 @@ impl Idempotency {
 
 impl Core {
     pub fn new(cfg: Config, engine: Arc<dyn Engine>, db: Connection) -> Result<Arc<Self>> {
+        // A test never asks the agents installed on this machine: they are
+        // the owner's, and finding one is a new connection midway through.
+        // Those about asking bring their own (`new_with_agents`).
+        let ask = !cfg!(test) && std::env::var_os("TTYL_AGENT_MODELS").is_none_or(|v| v != "off");
         let agents = crate::agents::Catalog::new(
             &cfg.data_dir,
             crate::agents::search_dirs(&crate::paths::home()),
             std::env::var("TTYL_CLAUDE").unwrap_or_else(|_| "claude".into()),
-            std::env::var_os("TTYL_AGENT_MODELS").is_none_or(|v| v != "off"),
+            ask,
             crate::agents::skipped(&std::env::var("TTYL_SCAN_SKIP").unwrap_or_default()),
         );
         Self::new_with_catalog(cfg, engine, db, agents)
@@ -531,6 +537,7 @@ impl Core {
                 router_model_resuming: HashSet::new(),
                 feed_scoring: HashSet::new(),
                 run_scoring: HashSet::new(),
+                captain_out: HashSet::new(),
                 active_set_merges: HashSet::new(),
                 builds: Default::default(),
                 data_dir: cfg.data_dir.clone(),
@@ -665,9 +672,15 @@ impl Core {
         // not hold up the roster or the mates after it (#476).
         for (id, spec) in specs {
             if self.engine.alive(&id) == Some(false) {
-                if let Some(l) = self.lock().live.get_mut(&id) {
+                let mut inner = self.lock();
+                // Its worker went with the last ttyld, and what it had in hand
+                // with it: the mate would show as running on it, doing nothing,
+                // until it counted as stalled.
+                requeue_unanswered(&inner, &id)?;
+                if let Some(l) = inner.live.get_mut(&id) {
                     l.starting = true;
                 }
+                drop(inner);
                 self.start_later(spec, "could not restart");
             }
         }
@@ -2445,6 +2458,9 @@ impl Core {
             }
             None => {}
         }
+        if kind == EventKind::Chat && !text.trim_start().starts_with('/') {
+            crew_waits::answered(&inner.db, id, msg.session.as_deref(), text);
+        }
         let l = inner.live.get_mut(id).unwrap();
         l.last_user_msg_at = Some(now);
         l.last_activity_at = now;
@@ -3142,6 +3158,7 @@ impl Core {
             needs,
             epoch,
             cwd,
+            keep,
         } = frame
         {
             {
@@ -3168,6 +3185,7 @@ impl Core {
                 &needs,
                 epoch,
                 cwd.as_deref(),
+                keep,
             )?;
             return Some(match result {
                 // A proposal's answer: the task waits for the owner.
@@ -3506,6 +3524,20 @@ impl Core {
                     crew_claims::fence(&inner.db, mate_id, run.as_deref(), epoch, "request_merge")
                         .and_then(|()| self.on_request_merge(&mut inner, mate_id, &pr, &summary))
                 }),
+                ChannelFrame::Wait {
+                    req,
+                    needs,
+                    minutes,
+                    note,
+                    epoch,
+                } => {
+                    let waits =
+                        Self::on_wait(&inner, mate_id, &needs, minutes, note.as_deref(), epoch);
+                    match waits {
+                        Ok(text) => return Some(DaemonFrame::Answer { req, text }),
+                        Err(e) => (req, Err(e)),
+                    }
+                }
                 ChannelFrame::Complete {
                     req,
                     epoch,
@@ -3553,8 +3585,10 @@ impl Core {
                     // Anything but a single emoji is dropped; the channel
                     // already told the mate why.
                     l.reported_emoji = emoji.as_deref().and_then(sanitize_emoji);
-                    let said = format!("{state:?}: {}", l.reported_note.as_deref().unwrap_or(""));
+                    let note = l.reported_note.clone().unwrap_or_default();
+                    let said = format!("{state:?}: {note}");
                     crew_events::record_for(&inner.db, mate_id, "status", None, &said);
+                    crew_waits::on_status(&inner, mate_id, state, &note);
                     match router_chat::post_progress(
                         &inner.db,
                         mate_id,
@@ -4104,6 +4138,17 @@ impl Core {
                 return Ok(false);
             }
         }
+        // Leaving a session stops its worker as the wrap-up's answer lands, so
+        // the mate never sees it arrive, and sends it again when it is back
+        // there. Refused, its turn still answers the message it is for.
+        if let Some(m) = msg_id.as_deref() {
+            if wrap_up::over(&inner.db, mate_id, m).map_err(|e| e.to_string())? {
+                return Err(
+                    "that wrap-up is over and needs no reply; answer the message you got last"
+                        .into(),
+                );
+            }
+        }
         let live = &inner.live[mate_id];
         let active = live.turns.last().filter(|t| t.ended_at.is_none());
         let turn = router_chat::mate_turn(
@@ -4161,9 +4206,14 @@ impl Core {
                     params![msg.id, choices, speak],
                 )?;
             }
-            let asked = !options.is_empty()
-                && !closing
+            // A mate that is blocked asks with its reply, options or not.
+            let asked = !closing
+                && !msg.wrap_up
+                && (!options.is_empty() || crew_waits::wants_card(&inner.db, mate_id))
                 && router_chat::post_ask(&inner.db, &msg, &label, &options);
+            if asked {
+                crew_waits::asked(&inner.db, mate_id, &text);
+            }
             let mut posted = false;
             if let Some(turn) = turn.filter(|_| !asked && !closing && !msg.wrap_up) {
                 router_chat::post_mate_message(&inner.db, &turn, &msg, &label, &[])?;
@@ -4508,6 +4558,7 @@ impl Core {
         self.reassign_due();
         self.tick_claims(now);
         self.tick_review_ci(now);
+        self.tick_waits(now);
         self.propose_mates(now);
         self.tick_crew_maps(now);
         self.tick_crew_drift(now);
@@ -4516,6 +4567,8 @@ impl Core {
         self.tick_mem_caps(now);
         self.feed_tick();
         self.drain_queues();
+        // After the queues: what a free mate just took needs no look.
+        self.tick_captain(now);
         self.flush_router_chat();
         self.switch_due(None);
         self.restart_due();
@@ -4648,8 +4701,9 @@ impl Core {
     }
 }
 
-/// What a stalled session was given and never answered goes out again,
-/// to the session that replaces it, as it does when a channel drops.
+/// What a session that stalled, or ended with the last ttyld, was given and
+/// never answered goes out again, to the one that replaces it, as it does
+/// when a channel drops.
 fn requeue_unanswered(inner: &Inner, id: &str) -> rusqlite::Result<()> {
     inner.db.execute(
         "UPDATE messages SET delivered_at = NULL
@@ -5185,6 +5239,13 @@ impl Core {
                 if let Some((text, _, _)) = &digest {
                     content.push_str(text);
                 }
+            }
+            if let Some(note) = run
+                .as_deref()
+                .filter(|_| kind == EventKind::Handoff)
+                .and_then(|r| crew_claims::closing_note(&inner.db, mate_id, r))
+            {
+                content.push_str(&note);
             }
             let epoch = run
                 .as_deref()
@@ -5857,7 +5918,10 @@ mod budget;
 mod builds;
 mod call;
 mod cap;
+mod captain;
 mod captain_coding;
+mod captain_crew;
+mod captain_sense;
 mod cleanup;
 mod compact;
 mod consolidate;
@@ -5885,6 +5949,7 @@ mod crew_scan_collect;
 mod crew_scores;
 mod crew_tasks;
 pub mod crew_touches;
+mod crew_waits;
 mod defaults;
 mod factory;
 mod gh_routines;

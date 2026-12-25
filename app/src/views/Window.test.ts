@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { boxArea, routerLayout, routerWidth } from './Window.tsx'
+import { boxArea, captainBase, CAPTAIN_MIN, routerLayout, routerWidth } from './Window.tsx'
 
 const VIEW = { w: 1440, h: 900 }
 
@@ -47,5 +47,21 @@ describe('routerLayout: the router grows into the room the boxes leave (#915)', 
 
   test('a call or the Crew view keeps its own room beside the router', () => {
     expect(routerLayout(VIEW, 6, { ...o, boxes: 0, away: true })).toMatchObject({ w: 452, alone: false })
+  })
+})
+
+describe("captainBase: the Captain's inner edge, dragged over the boxes", () => {
+  test('never dragged, it keeps the brief\u2019s 452px, and 40% of a narrow window', () => {
+    expect(captainBase({ w: 1440 }, 6, 0, 6, 6)).toBe(452)
+    expect(captainBase({ w: 1000 }, 6, 0, 6, 6)).toBe(400)
+  })
+  test('a width the owner dragged to wins over the default, either way', () => {
+    expect(captainBase({ w: 1440 }, 6, 700, 6, 6)).toBe(700)
+    expect(captainBase({ w: 1440 }, 6, 320, 6, 6)).toBe(320)
+  })
+  test('it stops where a box keeps MIN_W, and never goes under its own minimum', () => {
+    // 1440 - 6 - 6 - 6 = 1422 to split; a box keeps 320.
+    expect(captainBase({ w: 1440 }, 6, 1400, 6, 6)).toBe(1102)
+    expect(captainBase({ w: 1440 }, 6, 10, 6, 6)).toBe(CAPTAIN_MIN)
   })
 })

@@ -383,6 +383,9 @@ impl Core {
             });
             self.snapshot_turn_end(l, mate_id, &turn);
         }
+        if done {
+            self.settle_replied(inner, mate_id, &turn, now);
+        }
         if first_output {
             // Content, not just activity: the same moment the turn's own
             // `first_output_at` mark takes.
@@ -499,6 +502,35 @@ impl Core {
             marks: a.marks,
             queued_at: None,
         });
+    }
+
+    /// A turn that ended with a reply is done with its message, whichever
+    /// message the reply named. A mate back in an earlier session may send
+    /// again the reply that the switch cut off, under that session's message:
+    /// its worker counts the turn as answered and sends nothing more, so the
+    /// turn's own message would stay open, and the mate would show as running
+    /// and get no work.
+    fn settle_replied(&self, inner: &mut Inner, mate_id: &str, turn: &str, now: i64) {
+        let replied = inner.live.get(mate_id).is_some_and(|l| {
+            l.turns
+                .last()
+                .is_some_and(|a| a.turn == turn && a.marks.replied_at.is_some())
+        });
+        if !replied {
+            return;
+        }
+        // A wrap-up has an end of its own (core/wrap_up.rs).
+        let settled = inner.db.execute(
+            "UPDATE messages SET answered_at = ?3
+             WHERE id = ?1 AND mate_id = ?2 AND role = 'user' AND kind != 'wrap_up'
+               AND delivered_at IS NOT NULL AND answered_at IS NULL",
+            params![turn, mate_id, now],
+        );
+        match settled {
+            Ok(0) => {}
+            Ok(_) => self.refresh(inner, mate_id, false),
+            Err(e) => tracing::warn!("couldn't settle {mate_id}'s turn: {e}"),
+        }
     }
 
     /// Ends the mate's open turn, if any: its worker went away or moved on.

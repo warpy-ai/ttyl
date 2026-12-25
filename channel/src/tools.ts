@@ -13,7 +13,8 @@ export const TOOL_RULES = [
   'If group is set, the same message went to every mate listed in recipients: answer only your part,',
   'or call pass with the msg_id when you have nothing to add.',
   'For work longer than a few seconds call set_status working with a short note; never reply just to report progress.',
-  'If you cannot continue without the person, call set_status blocked with the question, then reply with it.',
+  'If you cannot continue without the person, call set_status blocked with the question, then reply with it and end your turn.',
+  'A crew task then waits for the answer, which reaches you here; ttyl may give you other work until it does.',
   'Replies may be read aloud: when a reply has code, tables, links or more than two sentences, also pass speak,',
   'a one or two sentence plain-text version for the ear. A reply already notifies the person; use notify only',
   'for something time-sensitive that happens while you keep working, never for progress.',
@@ -375,7 +376,7 @@ export const TOOLS = [
   {
     name: 'handoff',
     description:
-      "Hand the next step to another mate in this workspace, by name (pm, eng, review, or a global mate invited in), by number, or, when the workspace has a crew, by stage name (implement, review): a free mate of that stage's role takes it, or it waits in the stage's queue. ttyl starts that mate if it isn't open. A name no mate has becomes a new mate the person is asked to start; it gets the task once they accept. The person sees the handoff in both boxes and in the team stand-up. Handing off finishes your part, so reply with one line afterwards.",
+      "Hand the next step to another mate in this workspace, by name (pm, eng, review, or a global mate invited in), by number, or, when the workspace has a crew, by stage name (implement, review): a free mate of that stage's role takes it, or it waits in the stage's queue. ttyl starts that mate if it isn't open. A name no mate has becomes a new mate the person is asked to start; it gets the task once they accept. The person sees the handoff in both boxes and in the team stand-up. Handing off finishes your part (unless you pass keep), so reply with one line afterwards.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -390,6 +391,11 @@ export const TOOLS = [
           items: { type: 'string' },
           description:
             'Crew stages only: ids of earlier tasks (each handoff to a stage answers with its task id) that must complete first. The task waits until they all do; if one fails or is blocked, this one is blocked and the person decides.',
+        },
+        keep: {
+          type: 'boolean',
+          description:
+            'Keep your own crew task after this handoff, to go on when the work you split off is done: hand out each part with keep, then call wait with their task ids. Leave it out when your part is finished.',
         },
       },
       required: ['to', 'task'],
@@ -464,6 +470,19 @@ export const TOOLS = [
     description:
       "Pull your next task from the crew's stage queues: the oldest, highest-priority one waiting in a stage your role serves, claimed for you. Call it when you are free (you handed off or completed what you held) instead of waiting. The task arrives as your next message once this turn ends, so end the turn after it answers. If nothing waits it says so: pause. Refused while you still hold a stage.",
     inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'wait',
+    description:
+      "Park the crew task you hold until other tasks end (needs: the task ids handoffs answered with) or for some minutes, whichever comes first. You are free meanwhile and may get other work. End your turn after it answers: ttyl messages you here, with how each task ended, when it's time to go on. Don't call it for the person's answer (set_status blocked), a merge (request_merge) or required CI: those park the task by themselves.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        needs: { type: 'array', items: { type: 'string' }, description: 'Ids of the tasks to wait for.' },
+        minutes: { type: 'number', description: 'How long to wait at most, 1 to 1440. With needs and no minutes, a day.' },
+        note: { type: 'string', description: 'One line on what you wait for, shown to the person.' },
+      },
+    },
   },
   {
     name: 'feed',
@@ -702,6 +721,12 @@ export const ArgsSchemas = {
     task: z.string().min(1),
     context: z.string().optional(),
     needs: z.array(z.string().min(1)).optional(),
+    keep: z.boolean().optional(),
+  }),
+  wait: z.object({
+    needs: z.array(z.string().min(1)).optional(),
+    minutes: z.number().int().min(1).max(1440).optional(),
+    note: z.string().optional(),
   }),
   request_merge: z.object({ pr: z.string().min(1), summary: z.string().min(1) }),
   next: z.object({}),
@@ -953,6 +978,7 @@ args: unknown,
         task: a.task,
         ...(a.context?.trim() ? { context: a.context } : {}),
         ...(a.needs?.length ? { needs: a.needs } : {}),
+        ...(a.keep ? { keep: true } : {}),
       })
       return text || `handed to ${a.to}; now reply to the person with one line`
     }
@@ -960,6 +986,17 @@ args: unknown,
       const a = ArgsSchemas.request_merge.parse(args)
       await hub.request({ type: 'request_merge', pr: a.pr, summary: a.summary })
       return 'the person has a merge card; ttyl merges it if they say yes and tells you'
+    }
+    case 'wait': {
+      const a = ArgsSchemas.wait.parse(args ?? {})
+      return (
+        (await hub.request({
+          type: 'wait',
+          ...(a.needs?.length ? { needs: a.needs } : {}),
+          ...(a.minutes ? { minutes: a.minutes } : {}),
+          ...(a.note?.trim() ? { note: a.note.trim() } : {}),
+        })) || 'your task waits; end your turn'
+      )
     }
     case 'next': {
       ArgsSchemas.next.parse(args)

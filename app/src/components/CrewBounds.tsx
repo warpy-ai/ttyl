@@ -207,6 +207,10 @@ export function BoundsLine({ line, time, undo }: { line: RouterChatLine; time: s
 
 /** A Captain change stays a card for an hour, while it is the mate's newest and stands; then it is a line. */
 export const STEER_CARD_MS = 60 * 60_000
+/** A mate the Captain started or closed: the owner may be away for that, so its undo stays a day. */
+const CREW_CARD_MS = 24 * STEER_CARD_MS
+/** How long this change is a card. */
+export const steerCardMs = (line: RouterChatLine) => (line.steer?.field === 'open' ? CREW_CARD_MS : STEER_CARD_MS)
 
 /** The model a timer change goes back to, by its picker name: `Gemini` in "Keep Gemini, wait". */
 const backTo = (agents: readonly AgentView[], from: string) => {
@@ -217,13 +221,16 @@ const backTo = (agents: readonly AgentView[], from: string) => {
 /**
  * One change the Captain made to a mate (`kind: steer`): the mate, from → to,
  * why, the time, and Undo with Pin {mate}, or Keep {model}, wait for a change
- * on a timer. Older, or undone, it is one quiet line.
+ * on a timer. Older, or undone, it is one quiet line. A mate it started or
+ * closed (`field: open`) reads "eng-2 started", and its undo says what it does.
  */
 export function SteerCard({ bridge, workspace, line, mate, card, time }: { bridge: Bridge; workspace: number; line: RouterChatLine; mate?: MateView; card: boolean; time: string }) {
   const agents = useAgents()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const name = mate?.name ?? line.to_label ?? ''
+  const crew = line.steer?.field === 'open'
+  const began = crew && line.steer!.to === 'open'
+  const name = crew ? (line.from_label ?? '') : (mate?.name ?? line.to_label ?? '')
   const undone = line.state === 'undone'
   const act = async (call: () => Promise<unknown>) => {
     setBusy(true)
@@ -250,7 +257,7 @@ export function SteerCard({ bridge, workspace, line, mate, card, time }: { bridg
       <li className={`steer-line${undone ? ' undone' : ''}${glide.current ? ' collapsed' : ''}`} title={line.text}>
         <SteerGlyph />
         <span className="steer-line-text">
-          <b>{name}</b> {line.from_label} → {line.to_label}
+          <b>{name}</b> {crew ? (began ? t('started') : t('closed')) : `${line.from_label} → ${line.to_label}`}
           {line.text && <span> · {line.text}</span>}
         </span>
         <span className="steer-line-time">{undone ? t('undone') : time}</span>
@@ -263,19 +270,25 @@ export function SteerCard({ bridge, workspace, line, mate, card, time }: { bridg
         <SteerGlyph />
         {mate && <Tile mate={mate} emoji={false} />}
         <b>{name}</b>
-        <span className="dim">{line.from_label}</span>
-        <span className="dim" aria-label={t('to')}>
-          →
-        </span>
-        <span className="steer-card-to">{line.to_label}</span>
+        {crew ? (
+          <span className="steer-card-to">{began ? t('started') : t('closed')}</span>
+        ) : (
+          <>
+            <span className="dim">{line.from_label}</span>
+            <span className="dim" aria-label={t('to')}>
+              →
+            </span>
+            <span className="steer-card-to">{line.to_label}</span>
+          </>
+        )}
         <span className="steer-card-time">{time}</span>
       </p>
       {line.text && <p className="steer-card-why">{line.text}</p>}
       <p className="router-actions">
         <button type="button" className="router-pill" disabled={busy} onClick={(e) => void undo(e.clientX)}>
-          {t('Undo')}
+          {crew ? (began ? t('Close it') : t('Bring it back')) : t('Undo')}
         </button>
-        {s.timer ? (
+        {crew ? null : s.timer ? (
           <button type="button" className="router-pill" disabled={busy} title={t('Back to it now; it waits for its budget to reset')} onClick={(e) => void undo(e.clientX)}>
             {t('Keep {model}, wait', { model: backTo(agents, s.from) })}
           </button>

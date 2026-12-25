@@ -55,7 +55,7 @@ export class HubClient {
   private pending = new Map<number, Pending>()
   /** Frames waiting for the connection, sent in order on welcome. */
   private outbox: ChannelFrame[] = []
-  /** The claim epoch ttyld last gave this worker (#561); sent with handoff, request_merge, complete and next. */
+  /** The claim epoch ttyld last gave this worker (#561); sent with handoff, request_merge, complete, next and wait. */
   private epoch: number | undefined
   private lost = false
   private catalogGeneration?: number
@@ -151,7 +151,7 @@ export class HubClient {
     // A handoff to a stage waits on the map's guard checks, which may run commands (#563).
     if (req.type === 'handoff') timeoutMs = Math.max(timeoutMs, GUARD_TIMEOUT_MS)
     const n = this.nextReq++
-    const fenced = req.type === 'handoff' || req.type === 'request_merge' || req.type === 'complete' || req.type === 'next'
+    const fenced = req.type === 'handoff' || req.type === 'request_merge' || req.type === 'complete' || req.type === 'next' || req.type === 'wait'
     // A handoff carries the worker's folder, where the map's guard checks run (#563).
     const sent = fenced ? this.epoch : undefined
     const frame = {
@@ -165,8 +165,8 @@ export class HubClient {
         this.pending.delete(n)
         reject(new Error('the ttyl app did not answer; it may not be running'))
       }, timeoutMs)
-      // A finished claim (complete or a handoff) is over: its epoch must not fence the next call (#906).
-      const ends = sent !== undefined && (req.type === 'complete' || req.type === 'handoff')
+      // A finished claim (complete, or a handoff that doesn't keep it) is over: its epoch must not fence the next call (#906).
+      const ends = sent !== undefined && (req.type === 'complete' || (req.type === 'handoff' && !req.keep))
       const done = (r: Reply) => {
         if (ends && this.epoch === sent) this.epoch = undefined
         resolve(r)

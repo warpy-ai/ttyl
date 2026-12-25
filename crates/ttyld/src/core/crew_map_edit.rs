@@ -7,7 +7,7 @@ use std::path::Path;
 
 use ttyl_api::api::{CrewMapFile, CrewMapStage, CrewSplit, CrewStageEdge, StreamEvent};
 
-use super::{crew, factory, sessions, workspaces, Core, CoreError, Result};
+use super::{captain, crew, factory, sessions, workspaces, Core, CoreError, Result};
 
 /// The longest map the editor saves.
 const MAX_TEXT: usize = 64 * 1024;
@@ -124,7 +124,11 @@ impl Core {
         base_card: Option<&str>,
     ) -> Result<CrewMapFile> {
         let base = match base_card {
-            Some(card) => self.proposal_text(n, card)?,
+            Some(card) => {
+                let draft = self.proposal_text(n, card)?;
+                captain::note_shaper(&self.lock().db, n, &draft);
+                draft
+            }
             None => {
                 let inner = self.lock();
                 std::fs::read_to_string(crew::map_path(&inner.data_dir, n))
@@ -210,6 +214,7 @@ impl Core {
             Err(e) => return Err(CoreError::Internal(e.into())),
         }
         super::crew_map_apply::settle_after_write(&inner.db, n);
+        captain::note_shaper(&inner.db, n, "");
         Self::audit(inner, "crew_map_reset", None, &n.to_string());
         Self::resend_context(inner, n);
         Ok(())

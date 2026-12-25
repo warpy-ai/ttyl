@@ -437,6 +437,23 @@ pub(super) fn git_in(dir: &Path, args: &[&str]) -> std::io::Result<std::process:
     Command::new("git").arg("-C").arg(dir).args(args).output()
 }
 
+/// `git worktree` in `repo`, one at a time per repository: git reads the
+/// entries of all worktrees, and dies on one another call has half written.
+pub(super) fn git_worktree(repo: &Path, args: &[&str]) -> std::io::Result<std::process::Output> {
+    type Turns = Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>;
+    static TURNS: std::sync::OnceLock<Turns> = std::sync::OnceLock::new();
+    let key = std::fs::canonicalize(repo).unwrap_or_else(|_| repo.to_owned());
+    let turn = {
+        let mut turns = TURNS
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        Arc::clone(turns.entry(key).or_default())
+    };
+    let _turn = turn.lock().unwrap_or_else(|e| e.into_inner());
+    git_in(repo, &[&["worktree"], args].concat())
+}
+
 /// Gives a mate a detached worktree of each of its profile's repositories,
 /// once, all repositories at the same time. The mate fetches and branches
 /// itself (see the eng persona).
@@ -448,10 +465,7 @@ pub fn ensure_worktrees(spec: &LaunchSpec) {
                 continue;
             }
             s.spawn(move || {
-                match git_in(
-                    repo,
-                    &["worktree", "add", "--detach", &dest.display().to_string()],
-                ) {
+                match git_worktree(repo, &["add", "--detach", &dest.display().to_string()]) {
                     Ok(out) if out.status.success() => super::set::init_submodules(&dest),
                     Ok(out) => tracing::warn!(
                         "git worktree add for {} failed: {}",
@@ -493,7 +507,7 @@ fn remove_worktrees_in(workspace: &Path, repos: &[PathBuf]) {
         let reachable = git_in(&dest, &["branch", "-a", "--contains", "HEAD"])
             .is_ok_and(|o| o.status.success() && !o.stdout.trim_ascii().is_empty());
         if clean && (on_branch || reachable) {
-            let _ = git_in(repo, &["worktree", "remove", &dest.display().to_string()]);
+            let _ = git_worktree(repo, &["remove", &dest.display().to_string()]);
         }
     }
 }
@@ -806,6 +820,7 @@ impl Core {
         needs: &[String],
         epoch: Option<i64>,
         cwd: Option<&str>,
+        keep: bool,
     ) -> Option<Result<Option<String>, String>> {
         let live = |inner: &Inner| {
             inner
@@ -850,7 +865,13 @@ impl Core {
         if let Some(result) =
             self.submit_review_ci(from, conn, to, task, context, needs, epoch, cwd)
         {
-            return Some(result.map(Some));
+            return Some(result.map(|text| {
+                Some(if keep {
+                    format!("{text} `keep` doesn't apply: your task ends once it passes.")
+                } else {
+                    text
+                })
+            }));
         }
         // A stage of the crew map goes to its queue or a free mate of its
         // role; a role with no mate at all starts one as a name would.
@@ -935,7 +956,12 @@ impl Core {
             if let Err(e) = crew_tasks::check_needs(&inner.db, h.workspace, needs) {
                 return Some(Err(e));
             }
-            let routed = self.hand_to_stage(&mut inner, &h, &st, needs);
+            let routed = self.hand_to_stage(&mut inner, &h, &st, needs, keep);
+            let done = if keep {
+                "your own task stays with you: `wait` on this one, or go on"
+            } else {
+                "you're done with this"
+            };
             return Some(match routed {
                 Ok(crew_queue::Routed::Taken(to, id)) => {
                     drop(inner);
@@ -950,18 +976,18 @@ impl Core {
                     self.drain_queues();
                     Ok(Some(format!(
                         "No {} mate is free: task {id} queued in stage `{}` at place {place}. A \
-                         free one pulls it; you're done with this.",
+                         free one pulls it; {done}.",
                         st.role, st.stage
                     )))
                 }
                 Ok(crew_queue::Routed::Waiting(id)) => Ok(Some(format!(
                     "Task {id} for stage `{}` waits on the tasks it needs and is queued when \
-                     they all complete; you're done with this.",
+                     they all complete; {done}.",
                     st.stage
                 ))),
                 Ok(crew_queue::Routed::Blocked(id, why)) => Ok(Some(format!(
                     "Task {id} for stage `{}` is blocked: {why}. The owner decides (retry, \
-                     continue without it, or cancel the run); you're done with this.",
+                     continue without it, or cancel the run); {done}.",
                     st.stage
                 ))),
                 Err(e) => Err(e.to_string()),
@@ -971,7 +997,7 @@ impl Core {
         let to_id = match receiver.expect("a mate target when no stage") {
             Receiver::Mate(id) => id,
             Receiver::Proposed(name) => {
-                return Some(self.propose_handoff(&mut inner, &h, &name).map(Some));
+                return Some(self.propose_handoff(&mut inner, &h, &name, keep).map(Some));
             }
         };
         let Some(to_label) = inner.live.get(&to_id).map(Live::label) else {
@@ -984,7 +1010,7 @@ impl Core {
             .filter(|l| l.derived.status == Status::Stalled)
             .map(|l| now - l.last_activity_at);
         let sent = self
-            .hand_over_from(&mut inner, &h, &format!("Handed to {to_label}"))
+            .hand_over_from(&mut inner, &h, &format!("Handed to {to_label}"), keep)
             .and_then(|()| self.receive_handoff(&mut inner, &h, &to_id, None, None));
         if let Err(e) = sent {
             return Some(Err(e.to_string()));
@@ -1001,18 +1027,27 @@ impl Core {
 
     /// The sender's side of handoff `h`: its work is answered and waits in
     /// the run, and its box notes `what` (`Handed to #2 eng`) with the task.
-    pub(super) fn hand_over_from(&self, inner: &mut Inner, h: &Handing, what: &str) -> Result<()> {
+    /// With `keep` the sender goes on with its own task after this one.
+    pub(super) fn hand_over_from(
+        &self,
+        inner: &mut Inner,
+        h: &Handing,
+        what: &str,
+        keep: bool,
+    ) -> Result<()> {
         sessions::note_run(&inner.db, &h.run, h.workspace, &h.task, h.at)?;
-        sessions::hand_over(&inner.db, &h.from, &h.run)?;
-        // Handing off ends the sender's claim.
-        crew_claims::complete(
-            &inner.db,
-            &h.from,
-            Some(&h.run),
-            crew_tasks::Outcome::Done,
-            "handed off",
-        );
-        self.note_handoff_from(inner, h, what)
+        sessions::hand_over(&inner.db, &h.from, &h.run, keep)?;
+        // Handing off ends the sender's claim, unless it goes on after.
+        if !keep {
+            crew_claims::complete(
+                &inner.db,
+                &h.from,
+                Some(&h.run),
+                crew_tasks::Outcome::Done,
+                "handed off",
+            );
+        }
+        self.note_handoff_from(inner, h, what, keep)
     }
 
     pub(super) fn note_handoff_from(
@@ -1020,9 +1055,12 @@ impl Core {
         inner: &mut Inner,
         h: &Handing,
         what: &str,
+        keep: bool,
     ) -> Result<()> {
         // Handing off answers what the sender was working on.
-        mark_answered(inner, &h.from, None, h.at)?;
+        if !keep {
+            mark_answered(inner, &h.from, None, h.at)?;
+        }
         let mut note = insert_message(
             inner,
             &h.from,
@@ -1039,7 +1077,7 @@ impl Core {
         )?;
         note.run = Some(h.run.clone());
         self.emit(StreamEvent::Message { message: note });
-        if let Some(l) = inner.live.get_mut(&h.from) {
+        if let Some(l) = inner.live.get_mut(&h.from).filter(|_| !keep) {
             if matches!(l.reported, Some((ChannelState::Working, _))) {
                 l.reported = Some((ChannelState::Done, h.at));
                 l.reported_note = None;
@@ -1078,6 +1116,9 @@ impl Core {
         if stage.is_none() {
             crew_claims::take_direct(&inner.db, h, &to_rec.profile, to);
             crew_claims::bind_session(&inner.db, to, &h.run);
+            // Work handed back to a mate that waits for it.
+            let kinds = [crew_waits::TASKS, crew_waits::TIME];
+            crew_waits::told(&inner.db, to, &h.run, &kinds, "work came back to it");
         }
         let content = match &h.context {
             Some(c) => format!("{}\n\n{c}", h.task),
@@ -1196,6 +1237,7 @@ impl Core {
         inner: &mut Inner,
         h: &Handing,
         name: &str,
+        keep: bool,
     ) -> Result<String, String> {
         let proposed = (|| -> Result<RouteView> {
             let id = new_id("rt");
@@ -1225,6 +1267,7 @@ impl Core {
                 inner,
                 h,
                 &format!("Proposed a new mate `{name}` to the owner"),
+                keep,
             )?;
             Ok(routes::view(&inner.db, &id)?)
         })();
@@ -1821,6 +1864,18 @@ impl Core {
             "UPDATE messages SET run = ?2 WHERE id = ?1",
             params![msg.id, run],
         );
+        if let Some(run) = run {
+            // In the mate's session of that run, when it has one: it may work
+            // on something else by now, and goes there once its turn ends.
+            let _ = inner.db.execute(
+                "UPDATE messages SET session_id = COALESCE(
+                    (SELECT id FROM sessions WHERE mate_id = ?2 AND run_id = ?3), session_id)
+                 WHERE id = ?1",
+                params![msg.id, mate_id, run],
+            );
+            let kinds = [crew_waits::MERGE];
+            crew_waits::told(&inner.db, mate_id, run, &kinds, "its merge card is settled");
+        }
         let now = now_ms();
         if let Some(l) = inner.live.get_mut(mate_id) {
             l.last_user_msg_at = Some(now);
@@ -2112,7 +2167,41 @@ pub(super) fn first_line(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_pr;
+    use super::{git_in, git_worktree, parse_pr};
+
+    #[test]
+    fn worktrees_of_one_repository_can_be_asked_for_at_once() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        for args in [
+            &["init", "-q"][..],
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "base",
+            ],
+        ] {
+            assert!(git_in(&repo, args).unwrap().status.success());
+        }
+        std::thread::scope(|s| {
+            for k in 0..12 {
+                let (repo, dest) = (&repo, temp.path().join(format!("m{k}")).join("repo"));
+                s.spawn(move || {
+                    let dest = dest.display().to_string();
+                    let out = git_worktree(repo, &["add", "--detach", &dest]).unwrap();
+                    let said = String::from_utf8_lossy(&out.stderr);
+                    assert!(out.status.success(), "{said}");
+                });
+            }
+        });
+    }
 
     #[test]
     fn pull_request_references() {

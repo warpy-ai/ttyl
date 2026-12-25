@@ -348,6 +348,12 @@ impl Core {
         {
             let mut inner = self.lock();
             let (mate, steer) = router_chat::open_steer(&inner.db, n, line)?;
+            if steer.field == super::captain_crew::FIELD {
+                drop(inner);
+                self.undo_crew_change(n, line, &mate, &steer.to)?;
+                self.flush_router_chat();
+                return Ok(router_chat::line(&self.lock().db, line)?);
+            }
             open_live(&inner, &mate).map_err(|_| {
                 CoreError::Conflict(format!("the mate it changed (`{mate}`) is no longer open"))
             })?;

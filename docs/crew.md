@@ -124,7 +124,9 @@ handoffs sent straight to a mate outside any stage, a stage nothing entered
 for 3 weeks, a stage 3 or more runs came back to more than once, or one with 3 or
 more ready or claimed tasks over a day old. It only proposes; it never edits the map. It
 skips a workspace in `manual` mode. Ask for it any time with
-`POST .../crew/map/drift`.
+`POST .../crew/map/drift`. When the Captain itself looked at the workspace in
+that week (below), it had the same findings and could act on them, so the
+card is not posted.
 
 The app shows all of this in Settings, Workspaces, Crew map: an Auto / Propose /
 Manual picker, a source line ("From scan, 15 Dec 2026 · 2 pinned lines" or
@@ -239,8 +241,41 @@ handoff: it claims the oldest, highest-priority task waiting in a stage its
 role serves (same order and offers as the queue's own drain: rework first, a
 bounced run waits for the mate that held it). The task arrives as the mate's
 next message once its turn ends. `next` is refused while the mate still holds
-a stage (hand off or `complete` first) and with a stale claim epoch; with
-nothing waiting it says so.
+a stage (hand off, `complete` or `wait` first) and with a stale claim epoch;
+with nothing waiting it says so.
+
+## Waiting
+
+A claimed task that can't go on until something else happens waits: it keeps
+its claim, epoch and session, never lapses, and leaves its mate free to take
+other work. What it can wait on:
+
+| Waits on | Starts when | Ends when |
+| --- | --- | --- |
+| the owner | the mate reports `blocked`, or replies with options | the owner answers, on the card in the router chat or in the mate's box |
+| a merge | the mate calls `request_merge` | the card is merged or declined |
+| required CI | a review handoff is held for it | the handoff goes on, or a check fails |
+| other tasks | the mate calls `wait` with `needs` | they all ended, or after a day (or `minutes`) |
+| a time | the mate calls `wait` with `minutes` | it comes |
+
+A task that waits on the owner always has a card in the router chat, also when
+its mate only reported `blocked` and never replied. When a wait ends, the mate
+hears of it in the task's own session, which it goes back to once its running
+turn ends. If the mate is gone, the task goes back to the front of its stage
+queue with the answer in its context. A mate that reports `blocked` after its
+claim lapsed gets the task back while it is still queued.
+
+A mate that splits its task up passes `keep: true` with each `handoff`, so its
+own task stays with it, and then waits on the task ids. A permission prompt
+isn't a wait: it stops the turn midway, so its mate stays busy.
+
+Queued work follows the map: when a stage changes role, its queued tasks move
+to the new role, and those of a stage the map no longer has go to the first
+stage. A role nobody fills gets its "Start one?" card at once.
+
+`ttyl crew decide <task> cancel` drops a task no mate has started, and only
+that one; a paused run is forgotten with its last task. A task that needs it
+asks the owner, as after a failure.
 
 ## The `crew` tool
 
@@ -254,19 +289,118 @@ workspace with Crew on has one. `GET /v1/workspaces/{n}/router/chat` returns
 the latest 50 lines, oldest first; `POST` the same path with `{"text": …}`
 says something and returns the chat once the router has answered.
 
-The router has no mate, no folder and no tools, so it never edits code and
-never wakes a sleeping mate. Each message is one quick call on the router's
-agent and model (the owner's pick in Settings, else the fastest installed),
-with the crew map, the latest 20 tasks and the last lines of the chat. It
-answers `{"reply": …, "tasks": [{"task": …}]}`:
+The router is the **Captain**, an agent (`core/captain.rs`). Its objective is
+to get the tasks worked on, without asking the owner. Its chat has no tools
+and no folder; code it writes in a coding turn of its own (`code`, below). It
+works in rounds on the owner's pick
+of agent and model in Settings, else the fastest installed: it reads the crew,
+answers with one JSON object of words and actions, ttyld runs the actions, and
+it is asked again with what came of them, up to four calls. All but `code`
+are the same on Claude, Codex and ACP agents.
 
-- an ask for work becomes up to three tasks, each a new run in the map's
-  first stage, queued as from "Router" and taken by a free mate of that role
-  like any handoff;
-- "where is X" is answered from the listed tasks, naming the task and its
-  state; a question that needs the code read becomes a task;
-- a call that fails or runs past `TTYL_ROUTER_CHAT_DEADLINE_MS` (45 s) is
-  said in the chat, and queues nothing.
+What it reads (`core/captain_sense.rs`): the crew map and its pinned lines,
+the latest 20 tasks and the last lines of the chat; per stage what is queued,
+since when, in hand and by whom; which mates are free and for how long; what
+each stage finished, timed out or got back in 14 days; the latest sessions and
+their outcome; and earlier map changes with what the owner made of them.
+
+What it can do:
+
+- `tasks`: up to three, each a new run queued as from "Router". Clear work
+  goes straight to the stage it names, or to the free mate it names; the rest
+  enters the first stage. A stage behind a guard can't be named.
+- `look`: search earlier sessions and the mates' memory, or read a run or a
+  stage.
+- `give`: hand queued work to a free mate, whatever stages it works. The mate
+  is told to do the whole task as far as it can. Not a run or stage the owner
+  holds, not a stage behind a guard, and not back to the mate that sent it.
+- `move`: put queued work in another stage, never around a guard and never
+  work a mate has in hand.
+- `map`: add, change or remove stages. Below.
+- `start` and `close`: add a mate, or close an idle one. Below.
+- `code`: make one self-contained change itself, in its own worktrees
+  (`core/captain_coding.rs`). It is offered only on a Claude model, within the
+  bounds and with a repository in the workspace. Work it turns out it can't
+  code is queued for the crew. **Code directly** makes any turn a coding turn.
+- `consult`: ask mates. It weighs what they answer, says whose answer it went
+  with and names what stays open.
+- `bounds`, `route` and `refs`, as before.
+
+A call that fails or runs past `TTYL_ROUTER_CHAT_DEADLINE_MS` (45 s) is said
+in the chat, and queues nothing.
+
+### The Captain shapes the map
+
+A `map` action names the stages to set or remove and why; what it leaves out
+stays. The workspace's map mode is its mandate: **auto** applies it with the
+usual line and undo, **propose** and **manual** post it as a map card. ttyld
+checks each change whatever the model says:
+
+- the map must parse, with roles there are;
+- a stage with work in hand isn't removed; queued work of a removed stage goes
+  to the first stage;
+- when the owner's message asks for something a pinned line or a guard stands
+  against, it is a card in every mode.
+
+For a map change the owner didn't ask for, ttyld holds it to more: one a day,
+none over an open proposal, pinned lines and guards stay, no stage for a mate
+that isn't there, never the same map the owner undid or turned down, and none
+at all in **manual**.
+
+### The Captain starts and closes mates
+
+When the owner asks for that very mate, it starts one for any role (on the
+model they name, if its agent is installed and the crew's bounds allow it) and
+closes any mate of the workspace with nothing in hand: no open task, unanswered
+message, running command, or question or merge that waits for the owner. Its
+answer marks those with `asked`. With no room on this Mac for one more session,
+the mate waits for another to finish, and the Captain says so.
+
+What it comes up with itself, in an answer to the owner too, goes only as far
+as the work needs (`core/captain_crew.rs`):
+
+- it **starts** a mate for a role of the map when no mate is free for a task
+  there: at once in an answer to the owner, else after the task waited 5
+  minutes (2 when nobody fills the role). One mate per waiting task, only with
+  room on this Mac for one more session, and at most 3 of its own open at a
+  time. It runs on the profile and model of the role's other mates;
+- it **closes** a mate that had nothing to do for 3 days, or for 2 hours when
+  the Captain started it by itself. Never the lead, a global or pinned mate,
+  the last mate of a stage, one a routine writes to, or one in a terminal;
+- in map mode **manual** it does neither.
+
+Each is a `steer` line in the chat, field `open`, with a button that takes it
+back (`POST .../router/steer/{id}/undo`) for a day. A mate it closed stays in
+the archive for 30 days like any other, with its sessions, and its worktree is
+kept while it has uncommitted changes. When the owner closes a mate it
+started, it starts no other of that role by itself for a day; a mate the owner
+brings back is pinned, so the Captain leaves it alone. `captain_crew` keeps
+each start and close.
+
+### It looks by itself
+
+- **Work waits.** A task queued for 2 minutes whose stage's mates can't take
+  it, while any other mate is free, calls the Captain, in every map mode. It
+  gives the work out and tells the owner after. What it leaves beside a free
+  mate goes back to it once, and again each time the wait doubles.
+- **Nobody is free.** Work that only another mate would get going calls it, to
+  start one.
+- **A mate rests.** At most once an hour, outside **manual**: a mate it may
+  close.
+- **The map may be wrong.** At most once an hour, outside **manual**: three
+  timeouts in a stage in a day, or a finding of the weekly check. The same
+  trouble doesn't call it twice while it lasts.
+
+It starts no new tasks then. The "no free mate… Start lead-2?" card is posted
+only when no mate is free and the Captain may not start one, or when it
+couldn't run (its agent didn't answer) for 5 minutes. It closes when nothing
+waits in its stage.
+
+When a mate or repo is added or removed and the map in use is one the Captain
+shaped, it is called in to look again instead of a scan drawing the map
+afresh. `captain_changes` keeps every change with its reason and its card.
+
+It can't give a mate another role, or drop a task: it says so to the owner.
 
 In the app it is the Crew tab's first view, Chat (#578): the owner's line
 shows at once while the router thinks, and the tasks an answer queued show

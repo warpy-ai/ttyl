@@ -31,7 +31,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use ttyl_api::api::{CrewRunProgress, StepStatus, SubagentEntry, SubagentEntryKind, ToolKind};
 
-use super::{crew_events, factory, now_ms, truncate, Core};
+use super::{crew_events, crew_waits, factory, now_ms, truncate, Core};
 
 /// Longest tool line or check command kept.
 const MAX_LINE: usize = 200;
@@ -326,75 +326,33 @@ fn claim_of(db: &Connection, mate_id: &str) -> Option<(String, u32, String)> {
     .flatten()
 }
 
-/// What the holder of claim `claim` is waiting on, in the words a reader
-/// needs, or None when nothing holds it. Every arm is a row ttyld keeps,
-/// so this is observed: none of it is guessed from how long the claim has
+/// What the holder of claim `claim` waits on, in the words a reader needs,
+/// or None while it is being worked on. The claim's own `wait_kind` and
+/// `wait_note` (core/crew_waits.rs) are the one source of this: a wait is
+/// a fact ttyld parked the claim on, never a guess from how long it has
 /// been quiet.
-pub(super) fn waiting_line(
-    db: &Connection,
-    claim: &str,
-    run: &str,
-    mate_id: &str,
-) -> Option<String> {
-    if super::crew_review_ci::waiting(db, claim) {
-        return Some("required CI".into());
-    }
-    let merge: Option<(String, i64)> = db
+pub(super) fn waiting_line(db: &Connection, claim: &str) -> Option<String> {
+    let (kind, note): (Option<String>, String) = db
         .query_row(
-            "SELECT repo, number FROM merges WHERE run = ?1 AND resolved_at IS NULL
-             ORDER BY created_at DESC LIMIT 1",
-            [run],
+            "SELECT wait_kind, COALESCE(wait_note, '') FROM crew_claims WHERE id = ?1",
+            [claim],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()
         .ok()
-        .flatten();
-    if let Some((repo, number)) = merge {
-        return Some(format!("the owner to merge {repo}#{number}"));
-    }
-    let tool: Option<String> = db
-        .query_row(
-            "SELECT tool_name FROM approvals WHERE mate_id = ?1 AND resolved_at IS NULL
-             ORDER BY created_at DESC LIMIT 1",
-            [mate_id],
-            |r| r.get(0),
-        )
-        .optional()
-        .ok()
-        .flatten();
-    if let Some(tool) = tool {
-        return Some(format!("the owner to allow {tool}"));
-    }
-    let asked: Option<String> = db
-        .query_row(
-            "SELECT text FROM router_chat WHERE run = ?1 AND kind = 'ask' AND state = 'open'
-               AND ask_mate = ?2 ORDER BY created_at DESC LIMIT 1",
-            params![run, mate_id],
-            |r| r.get(0),
-        )
-        .optional()
-        .ok()
-        .flatten();
-    if let Some(text) = asked {
-        return Some(format!(
-            "an answer from the owner: {}",
-            truncate(&factory::first_line(&text), 80)
-        ));
-    }
-    let needs: i64 = db
-        .query_row(
-            "SELECT COUNT(*) FROM crew_tasks WHERE run = ?1 AND state = 'waiting'",
-            [run],
-            |r| r.get(0),
-        )
-        .unwrap_or(0);
-    if needs > 0 {
-        return Some(format!(
-            "{needs} other task{} of this run",
-            if needs == 1 { "" } else { "s" }
-        ));
-    }
-    None
+        .flatten()?;
+    let what = match kind.as_deref()? {
+        crew_waits::OWNER => "the owner",
+        crew_waits::MERGE => "a merge",
+        crew_waits::CI => "required CI",
+        crew_waits::TASKS => "other tasks of this run",
+        crew_waits::TIME => "a set time",
+        other => other,
+    };
+    Some(match note.trim() {
+        "" => what.to_owned(),
+        n => format!("{what}: {}", truncate(&factory::first_line(n), 100)),
+    })
 }
 
 /// How a run's live claims are going, newest claim first. Empty when the
@@ -429,7 +387,7 @@ pub(super) fn of_run(db: &Connection, run: &str) -> Vec<CrewRunProgress> {
                 last_check: r.get(11)?,
                 last_check_at: r.get(12)?,
                 last_line: r.get(13)?,
-                waiting_on: waiting_line(db, &claim, run, &mate_id),
+                waiting_on: waiting_line(db, &claim),
             })
         })
         .into_iter()

@@ -509,6 +509,16 @@ pub(super) fn current_session(db: &Connection, id: &str) -> rusqlite::Result<Opt
         .flatten())
 }
 
+/// Whether `msg` asked `mate` for a wrap-up that has ended.
+pub(super) fn over(db: &Connection, mate: &str, msg: &str) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM messages WHERE id = ?1 AND mate_id = ?2
+             AND role = 'user' AND kind = 'wrap_up' AND answered_at IS NOT NULL)",
+        params![msg, mate],
+        |r| r.get(0),
+    )
+}
+
 /// Whether anything was said in the session since its last wrap-up: an
 /// owner, routine or handoff message, or a reply. ttyld's own notes and the
 /// wrap-ups don't count.

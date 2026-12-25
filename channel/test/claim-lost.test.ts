@@ -75,6 +75,12 @@ test('complete and handoff send the epoch once, then the next call carries none'
   await b.hub.request({ type: 'handoff', to: 'eng', task: 't' } as never)
   await b.hub.request({ type: 'handoff', to: 'eng', task: 't' } as never)
   expect(b.sent.map((f) => f.epoch)).toEqual([3, undefined])
+
+  // One that keeps the sender's task goes on with its epoch.
+  const c = sendingHub()
+  await c.hub.request({ type: 'handoff', to: 'eng', task: 't', keep: true } as never)
+  await c.hub.request({ type: 'wait', minutes: 5 } as never)
+  expect(c.sent.map((f) => f.epoch)).toEqual([3, 3])
 })
 
 test('a refused complete keeps the epoch, and a newer claim’s event is not cleared by an old ack', async () => {

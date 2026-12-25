@@ -580,7 +580,7 @@ pub struct Steer {
 | Kind | Fields used | Meaning |
 | --- | --- | --- |
 | `bounds` | `state` (`proposed`, `set`, `declined`, `undone`), a `bounds` payload | The bounds card and the set line |
-| `steer` | `mate_id`, `from_label` (old value), `to_label` (new value), `text` (why), `state` (`done`, `undone`) | One change the Captain made |
+| `steer` | `mate_id`, `from_label` (old value), `to_label` (new value), `text` (why), `state` (`done`, `undone`) | One change the Captain made; field `open` is a mate it started or closed (docs/crew.md) |
 
 Endpoints:
 

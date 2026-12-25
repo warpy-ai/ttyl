@@ -2,7 +2,7 @@
 
 use super::crew_queue::{busy, free, queued, review_profile, said, taken_by, team_on};
 use super::*;
-use crate::core::crew_claims::{self, IDLE_GRACE_MS, LEASE_MS};
+use crate::core::crew_claims::{self, IDLE_GRACE_MS, LEASE_MS, REMIND_MS};
 use crate::core::factory::Handing;
 
 const MIN: i64 = 60_000;
@@ -157,6 +157,7 @@ async fn a_stale_epoch_is_refused_on_handoff_complete_request_merge_and_next() {
             needs: vec![],
             epoch: Some(1),
             cwd: None,
+            keep: false,
         },
     ));
     assert!(
@@ -244,6 +245,7 @@ async fn the_current_epoch_works_and_a_handoff_ends_the_claim() {
                 needs: vec![],
                 epoch: Some(1),
                 cwd: None,
+                keep: false,
             },
         ),
         Some(DaemonFrame::Ack { ok: true, .. })
@@ -317,6 +319,7 @@ async fn a_second_handoff_after_the_first_ended_the_claim_goes_through() {
         needs: vec![],
         epoch: Some(1),
         cwd: None,
+        keep: false,
     };
     for req in [4, 5] {
         assert!(
@@ -349,10 +352,32 @@ async fn a_failed_claim_does_not_fence_but_a_canceled_one_still_does() {
 }
 
 /// Ticks every minute (under the lease, so no gap) from `from` to `to`.
+/// A tick of a crew whose mates answer the reminder to close their task and
+/// still leave it open.
+pub(super) fn idle_tick(f: &Fixture, at: i64) {
+    f.core.tick_claims(at);
+    let mut inner = f.core.lock();
+    let mates: Vec<String> = inner.live.keys().cloned().collect();
+    for id in mates {
+        let n = inner
+            .db
+            .execute(
+                "UPDATE messages SET answered_at = created_at, delivered_at = created_at
+                 WHERE mate_id = ?1 AND from_label = 'router' AND answered_at IS NULL
+                   AND text LIKE 'You stopped, but you still hold %'",
+                [&id],
+            )
+            .unwrap();
+        if n > 0 {
+            f.core.refresh(&mut inner, &id, false);
+        }
+    }
+}
+
 fn tick_through(f: &Fixture, from: i64, to: i64) {
     let mut t = from;
     while t <= to {
-        f.core.tick_claims(t);
+        idle_tick(f, t);
         t += MIN;
     }
 }
@@ -911,7 +936,7 @@ async fn a_gap_between_ticks_extends_leases_instead_of_expiring_them() {
     let h = held();
     let t0 = now_ms();
     h.f.core.tick_claims(t0);
-    h.f.core.tick_claims(t0 + MIN);
+    idle_tick(&h.f, t0 + MIN);
     // The machine slept for an hour: every idle claim is long past its
     // grace, and none may change hands because of it.
     let wake = t0 + 60 * MIN;
@@ -925,7 +950,7 @@ async fn a_gap_between_ticks_extends_leases_instead_of_expiring_them() {
             .unwrap();
     assert!(lease >= wake + LEASE_MS, "{lease} vs {wake}");
     // The next ordinary tick finds it fresh, still not expired.
-    h.f.core.tick_claims(wake + MIN);
+    idle_tick(&h.f, wake + MIN);
     assert_eq!(rows(&h.f, &h.rev.id), [("claimed".to_string(), 1)]);
     assert!(queued(&h.f).is_empty());
     // It then runs down the normal way.
@@ -1019,6 +1044,7 @@ async fn a_worker_without_an_epoch_is_fenced_once_its_claim_lapsed() {
             needs: vec![],
             epoch: None,
             cwd: None,
+            keep: false,
         },
     ] {
         let e = refused(frame(&h, &h.rev.id, h.rc, fr));
@@ -1062,6 +1088,7 @@ async fn a_direct_handoff_does_not_end_the_run_in_the_router_chat() {
                 needs: vec![],
                 epoch: Some(1),
                 cwd: None,
+                keep: false,
             },
         ),
         Some(DaemonFrame::Ack { ok: true, .. })
@@ -1140,6 +1167,7 @@ fn direct_to_eng(h: &Held) -> String {
                 needs: vec![],
                 epoch: Some(1),
                 cwd: None,
+                keep: false,
             },
         ),
         Some(DaemonFrame::Ack { ok: true, .. })
@@ -1404,6 +1432,7 @@ async fn a_second_direct_handoff_from_one_run_gets_its_own_claim() {
                 needs: vec![],
                 epoch: None,
                 cwd: None,
+                keep: false,
             },
         ),
         Some(DaemonFrame::Ack { ok: true, .. })
@@ -1456,6 +1485,7 @@ async fn a_restarted_worker_is_told_the_epoch_it_holds() {
         needs: vec![],
         epoch: Some(1),
         cwd: None,
+        keep: false,
     };
     assert!(matches!(
         h.f.core.channel_frame(&h.rev.id, conn, go),
@@ -1531,4 +1561,116 @@ async fn a_newer_direct_claim_does_not_replace_the_stage_claim_as_the_active_tas
         .find(|m| m.mate_id == h.rev.id)
         .unwrap();
     assert_eq!(mate.run.as_deref(), Some(stage_run.as_str()));
+}
+
+/// What the router told `mate` that no handoff brought.
+fn reminders(f: &Fixture, mate: &str) -> Vec<String> {
+    let inner = f.core.lock();
+    let mut stmt = inner
+        .db
+        .prepare(
+            "SELECT text FROM messages WHERE mate_id = ?1 AND from_label = 'router'
+             ORDER BY seq",
+        )
+        .unwrap();
+    stmt.query_map([mate], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_mate_that_stops_with_its_task_open_is_asked_once_to_close_it() {
+    let h = held();
+    let t0 = now_ms();
+    h.f.core.tick_claims(t0);
+    h.f.core.tick_claims(t0 + REMIND_MS - 1);
+    assert!(reminders(&h.f, &h.rev.id).is_empty(), "too early");
+    h.f.core.tick_claims(t0 + REMIND_MS);
+    let said = reminders(&h.f, &h.rev.id);
+    assert_eq!(said.len(), 1);
+    assert!(said[0].contains("`PR 1`") && said[0].contains("`review`"));
+    assert!(said[0].contains("`complete`"), "{}", said[0]);
+
+    // It answers and still doesn't close it: no second one.
+    free(&h.f, &h.rev.id, h.rc);
+    h.f.core.tick_claims(t0 + 3 * REMIND_MS);
+    h.f.core.tick_claims(t0 + 5 * REMIND_MS);
+    assert_eq!(reminders(&h.f, &h.rev.id).len(), 1);
+
+    // Work it was given since, left open again, is worth another.
+    busy(&h.f, &h.rev.id);
+    free(&h.f, &h.rev.id, h.rc);
+    h.f.core.tick_claims(t0 + 6 * REMIND_MS);
+    assert_eq!(reminders(&h.f, &h.rev.id).len(), 2);
+}
+
+#[tokio::test]
+async fn a_mate_that_closed_its_task_or_still_works_on_it_is_not_reminded() {
+    let h = held();
+    let t0 = now_ms();
+    h.f.core.tick_claims(t0);
+    // A build it left running isn't the end of its work.
+    let running = |on: bool| {
+        h.f.core.lock().live.get_mut(&h.rev.id).unwrap().background = match on {
+            true => vec![ttyl_api::channel::BackgroundCommand {
+                id: "bg".into(),
+                command: "cargo build".into(),
+                started_at: t0,
+            }],
+            false => vec![],
+        }
+    };
+    running(true);
+    h.f.core.tick_claims(t0 + REMIND_MS);
+    assert!(reminders(&h.f, &h.rev.id).is_empty());
+    running(false);
+    frame(
+        &h,
+        &h.rev.id,
+        h.rc,
+        ChannelFrame::Complete {
+            req: 1,
+            epoch: Some(1),
+            note: None,
+            outcome: None,
+        },
+    );
+    h.f.core.tick_claims(t0 + 2 * REMIND_MS);
+    assert!(reminders(&h.f, &h.rev.id).is_empty());
+}
+
+#[tokio::test]
+async fn the_message_that_brings_stage_work_says_to_close_it_and_the_chat_does_not() {
+    let f = fixture();
+    team_on(&f);
+    review_profile(&f);
+    let eng = named(&f.core, "eng", None);
+    let rev = named(&f.core, "review", None);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (_rc, mut rrx) = connect(&f.core, &rev.id);
+    handoff(&f.core, &eng.id, ec, "review", "PR 1").unwrap();
+    let mut got = None;
+    while let Ok(fr) = rrx.try_recv() {
+        if let DaemonFrame::Event { content, .. } = fr {
+            got = Some(content);
+        }
+    }
+    let got = got.expect("the task was delivered");
+    assert!(got.starts_with("PR 1"), "{got}");
+    assert!(
+        got.contains("stage `review`") && got.contains("`complete`"),
+        "{got}"
+    );
+    let stored: String = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT text FROM messages WHERE mate_id = ?1 AND kind = 'handoff'",
+            [&rev.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!stored.contains("`complete`"), "{stored}");
 }

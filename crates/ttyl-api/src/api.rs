@@ -5164,6 +5164,26 @@ pub struct CrewLease {
     /// When the mate took the claim (ms).
     #[serde(default)]
     pub claimed_at: i64,
+    /// What the task waits on, when it does. Its mate may work on another
+    /// one meanwhile, and the lease doesn't run out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait: Option<CrewWait>,
+}
+
+/// What a claimed task waits on before its mate goes on with it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewWait {
+    /// `owner`, `merge`, `ci`, `tasks` or `time`.
+    pub on: String,
+    /// The question, the tasks, or why, in a line.
+    #[serde(default)]
+    pub note: String,
+    /// When it started to wait (ms).
+    #[serde(default)]
+    pub since: i64,
+    /// When it goes on whatever happens (ms), for `tasks` and `time`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
 }
 
 /// A task of a stage handoff (#562), for `ttyl crew debug`: one that waits
@@ -5414,7 +5434,8 @@ pub enum RouterRef {
 /// What a `steer` line changed, in raw values as [`MateView`] has them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RouterSteer {
-    /// `model`, `effort` or `permission_mode`.
+    /// `model`, `effort` or `permission_mode`; or `open`, a mate the Captain
+    /// started (`to` is `open`) or closed (`to` is `closed`).
     pub field: String,
     /// `""` is the default (the profile's model, the model's effort).
     pub from: String,

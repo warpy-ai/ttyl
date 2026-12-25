@@ -284,7 +284,7 @@ async fn the_captain_s_prompt_separates_what_was_observed_from_what_was_inferred
 }
 
 #[tokio::test]
-async fn an_open_approval_is_what_the_run_waits_on() {
+async fn a_parked_claim_reports_what_it_waits_on() {
     let (f, rev, rc) = holding();
     let run: String = f
         .core
@@ -298,25 +298,35 @@ async fn an_open_approval_is_what_the_run_waits_on() {
         .unwrap();
     f.core
         .channel_frame(&rev.id, rc, frame(1, vec![command_step("toolu_1")], vec![]));
+    assert_eq!(f.core.crew_run_progress(&run)[0].waiting_on, None);
+    // The wait is the claim's own, parked by core/crew_waits.rs; this only
+    // reads it, so there is one account of what a run is held up by.
     f.core
         .lock()
         .db
         .execute(
-            "INSERT INTO approvals (id, mate_id, request_id, tool_name, description,
-                                    input_preview, created_at)
-             VALUES ('ap_1', ?1, 'r1', 'Bash', 'run it', 'git push', 1)",
-            [&rev.id],
+            "UPDATE crew_claims SET wait_kind = 'owner', wait_note = 'which repo?',
+                                    wait_since = 1 WHERE run = ?1 AND state = 'claimed'",
+            [&run],
         )
         .unwrap();
-    let p = f.core.crew_run_progress(&run);
-    assert_eq!(p[0].waiting_on.as_deref(), Some("the owner to allow Bash"));
-    // Answered: nothing holds it any more.
+    assert_eq!(
+        f.core.crew_run_progress(&run)[0].waiting_on.as_deref(),
+        Some("the owner: which repo?")
+    );
     f.core
         .lock()
         .db
-        .execute("UPDATE approvals SET resolved_at = 2 WHERE id = 'ap_1'", [])
+        .execute(
+            "UPDATE crew_claims SET wait_kind = 'ci', wait_note = '' WHERE run = ?1
+               AND state = 'claimed'",
+            [&run],
+        )
         .unwrap();
-    assert_eq!(f.core.crew_run_progress(&run)[0].waiting_on, None);
+    assert_eq!(
+        f.core.crew_run_progress(&run)[0].waiting_on.as_deref(),
+        Some("required CI")
+    );
 }
 
 #[tokio::test]

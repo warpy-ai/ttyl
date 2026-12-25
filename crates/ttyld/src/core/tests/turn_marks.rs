@@ -266,3 +266,63 @@ async fn the_workers_stamp_rides_on_the_turn_event_so_the_app_can_time_it() {
         .collect();
     assert!(stamps.contains(&Some(1_234)), "{stamps:?}");
 }
+
+#[tokio::test]
+async fn a_turn_that_replied_under_an_older_message_leaves_the_mate_free() {
+    let f = fixture();
+    let mate = new(&f.core).id;
+    let (conn, mut rx) = connect(&f.core, &mate);
+    let mut ask = |text: &str| {
+        f.core.send(to(&[&mate], text)).unwrap();
+        events(&mut rx).pop().expect("delivered").1.msg_id
+    };
+    let first = ask("what's 2 + 2?");
+    f.core.channel_frame(&mate, conn, reply(1, &first));
+    let second = ask("and 3 + 3?");
+    f.core
+        .channel_frame(&mate, conn, activity(2, &second, vec![], None, false));
+    f.core.channel_frame(&mate, conn, reply(3, &first));
+    assert_eq!(f.core.get(&mate).unwrap().status, Status::Running);
+    f.core
+        .channel_frame(&mate, conn, activity(4, &second, vec![], None, true));
+    assert_eq!(f.core.get(&mate).unwrap().status, Status::Waiting);
+}
+
+#[tokio::test]
+async fn a_turn_that_ends_without_a_reply_still_waits_for_it() {
+    // Codex and ACP workers may send the reply after the turn's end.
+    let f = fixture();
+    let (mate, conn, msg) = asked(&f);
+    f.core
+        .channel_frame(&mate, conn, activity(1, &msg, vec![], None, false));
+    f.core
+        .channel_frame(&mate, conn, activity(2, &msg, vec![], None, true));
+    assert_eq!(f.core.get(&mate).unwrap().status, Status::Running);
+    f.core.channel_frame(&mate, conn, reply(3, &msg));
+    assert_ne!(f.core.get(&mate).unwrap().status, Status::Running);
+}
+
+#[tokio::test]
+async fn a_wrap_up_reply_sent_again_later_is_refused() {
+    let f = fixture();
+    let (mate, conn, msg) = asked(&f);
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO messages (id, seq, mate_id, role, kind, text, created_at, delivered_at, answered_at)
+             VALUES ('m_wrap', 0, ?1, 'user', 'wrap_up', 'Wrap up this session', 1, 1, 2)",
+            [&mate],
+        )
+        .unwrap();
+    let ack = f.core.channel_frame(&mate, conn, reply(1, "m_wrap"));
+    assert!(
+        matches!(&ack, Some(DaemonFrame::Ack { error: Some(e), .. }) if e.contains("wrap-up is over")),
+        "{ack:?}"
+    );
+    let said = f.core.messages(&mate, None, 10).unwrap();
+    assert!(said.iter().all(|m| m.role != Role::Mate), "{said:?}");
+    // The turn still answers its own message.
+    f.core.channel_frame(&mate, conn, reply(2, &msg));
+    assert_ne!(f.core.get(&mate).unwrap().status, Status::Running);
+}

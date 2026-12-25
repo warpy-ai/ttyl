@@ -380,6 +380,7 @@ fn handoff_answer(
             needs: vec![],
             epoch: None,
             cwd: None,
+            keep: false,
         },
     )
 }
