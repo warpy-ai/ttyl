@@ -437,6 +437,23 @@ pub(super) fn git_in(dir: &Path, args: &[&str]) -> std::io::Result<std::process:
     Command::new("git").arg("-C").arg(dir).args(args).output()
 }
 
+/// `git worktree` in `repo`, one at a time per repository: git reads the
+/// entries of all worktrees, and dies on one another call has half written.
+pub(super) fn git_worktree(repo: &Path, args: &[&str]) -> std::io::Result<std::process::Output> {
+    type Turns = Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>;
+    static TURNS: std::sync::OnceLock<Turns> = std::sync::OnceLock::new();
+    let key = std::fs::canonicalize(repo).unwrap_or_else(|_| repo.to_owned());
+    let turn = {
+        let mut turns = TURNS
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        Arc::clone(turns.entry(key).or_default())
+    };
+    let _turn = turn.lock().unwrap_or_else(|e| e.into_inner());
+    git_in(repo, &[&["worktree"], args].concat())
+}
+
 /// Gives a mate a detached worktree of each of its profile's repositories,
 /// once, all repositories at the same time. The mate fetches and branches
 /// itself (see the eng persona).
@@ -448,10 +465,7 @@ pub fn ensure_worktrees(spec: &LaunchSpec) {
                 continue;
             }
             s.spawn(move || {
-                match git_in(
-                    repo,
-                    &["worktree", "add", "--detach", &dest.display().to_string()],
-                ) {
+                match git_worktree(repo, &["add", "--detach", &dest.display().to_string()]) {
                     Ok(out) if out.status.success() => super::set::init_submodules(&dest),
                     Ok(out) => tracing::warn!(
                         "git worktree add for {} failed: {}",
@@ -493,7 +507,7 @@ fn remove_worktrees_in(workspace: &Path, repos: &[PathBuf]) {
         let reachable = git_in(&dest, &["branch", "-a", "--contains", "HEAD"])
             .is_ok_and(|o| o.status.success() && !o.stdout.trim_ascii().is_empty());
         if clean && (on_branch || reachable) {
-            let _ = git_in(repo, &["worktree", "remove", &dest.display().to_string()]);
+            let _ = git_worktree(repo, &["remove", &dest.display().to_string()]);
         }
     }
 }
@@ -2153,7 +2167,41 @@ pub(super) fn first_line(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_pr;
+    use super::{git_in, git_worktree, parse_pr};
+
+    #[test]
+    fn worktrees_of_one_repository_can_be_asked_for_at_once() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        for args in [
+            &["init", "-q"][..],
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "base",
+            ],
+        ] {
+            assert!(git_in(&repo, args).unwrap().status.success());
+        }
+        std::thread::scope(|s| {
+            for k in 0..12 {
+                let (repo, dest) = (&repo, temp.path().join(format!("m{k}")).join("repo"));
+                s.spawn(move || {
+                    let dest = dest.display().to_string();
+                    let out = git_worktree(repo, &["add", "--detach", &dest]).unwrap();
+                    let said = String::from_utf8_lossy(&out.stderr);
+                    assert!(out.status.success(), "{said}");
+                });
+            }
+        });
+    }
 
     #[test]
     fn pull_request_references() {

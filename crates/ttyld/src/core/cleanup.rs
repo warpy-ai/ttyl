@@ -13,7 +13,7 @@
 //! Anything that would lose work is kept and listed, never deleted. Open
 //! mates, and mates with a session waiting to resume, are never touched.
 
-use super::factory::{git_in, profile_repos};
+use super::factory::{git_in, git_worktree, profile_repos};
 use super::*;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -171,7 +171,7 @@ impl Core {
         let mut gone_branches: Vec<(String, PathBuf, String)> = Vec::new();
         let mut checked_out: HashMap<PathBuf, HashSet<String>> = HashMap::new();
         for repo in &plan.repos {
-            let _ = git_in(repo, &["worktree", "prune"]);
+            let _ = git_worktree(repo, &["prune"]);
             let Some(list) = ok(repo, &["worktree", "list", "--porcelain"]) else {
                 continue;
             };
@@ -186,11 +186,9 @@ impl Core {
                 };
                 match keep_reason(&tree.path) {
                     None => {
-                        let removed = git_in(
-                            repo,
-                            &["worktree", "remove", &tree.path.display().to_string()],
-                        )
-                        .is_ok_and(|o| o.status.success());
+                        let removed =
+                            git_worktree(repo, &["remove", &tree.path.display().to_string()])
+                                .is_ok_and(|o| o.status.success());
                         if removed {
                             view.removed.push(tree.path.display().to_string());
                         } else {
