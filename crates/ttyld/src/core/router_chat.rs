@@ -1318,10 +1318,14 @@ pub(super) fn live_progress(db: &Connection, n: u32, now: i64) -> String {
     }
     format!(
         "How the live runs are going. Every number below is observed: it counts steps the \
-         mate's own agent took, and what it waits on is work ttyld is holding. None of it is \
-         the mate's account of its work, and none of it is guessed from elapsed time — the \
-         `stuck` lines in the chat are. Tell the owner what you observed and what you inferred, \
-         and never report a run as stalled when its last step is minutes old.\n{}\n\n",
+         mate's own agent took, a check's result is that command's exit code or its own \
+         output, and what a run waits on is work ttyld is holding. None of it is the mate's \
+         account of its work — where a wait carries the mate's own note it says so — and none \
+         of it is guessed from elapsed time, which the `stuck` lines in your chat are. \
+         Tell the owner what you observed and what you inferred. Never report a run as \
+         stalled when its last step is minutes old, and never call a check passed when it \
+         is listed as having run with no result ttyld can read: that is a check whose \
+         outcome nobody has read yet, not a green one.\n{}\n\n",
         lines.join("\n")
     )
 }

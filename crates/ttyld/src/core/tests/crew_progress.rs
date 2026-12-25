@@ -6,41 +6,59 @@ use super::*;
 use crate::core::crew_progress::{self, check_of};
 use ttyl_api::api::{StepStatus, StepUpdate, SubagentEntry, SubagentEntryKind, ToolKind};
 
+/// `check_of`'s line, for the cases that only care what was recognised.
+fn found(cmd: &str) -> Option<String> {
+    check_of(cmd).map(|c| c.line)
+}
+
+/// Whether the line's own exit code is the check's to claim.
+fn owns(cmd: &str) -> Option<bool> {
+    check_of(cmd).map(|c| c.owns_result)
+}
+
 #[test]
 fn checks_are_told_from_ordinary_commands() {
-    let c = |s: &str| check_of(s);
     assert_eq!(
-        c("cargo test --workspace").as_deref(),
+        found("cargo test --workspace").as_deref(),
         Some("cargo test --workspace")
     );
     assert_eq!(
-        c("cargo fmt --all --check").as_deref(),
+        found("cargo fmt --all --check").as_deref(),
         Some("cargo fmt --all --check")
     );
     assert_eq!(
-        c("cargo clippy -- -D warnings").as_deref(),
+        found("cargo clippy -- -D warnings").as_deref(),
         Some("cargo clippy -- -D warnings")
     );
-    assert_eq!(c("bun run typecheck").as_deref(), Some("bun run typecheck"));
-    assert_eq!(c("swift test").as_deref(), Some("swift test"));
-    assert_eq!(c("pytest -q").as_deref(), Some("pytest -q"));
-    assert_eq!(c("gh pr checks 1055").as_deref(), Some("gh pr checks 1055"));
-    // The checking segment is what gets reported, not the whole line.
-    assert_eq!(c("cd app && bun test src").as_deref(), Some("bun test src"));
     assert_eq!(
-        c("bun run typecheck && bun test").as_deref(),
+        found("bun run typecheck").as_deref(),
         Some("bun run typecheck")
     );
+    assert_eq!(found("swift test").as_deref(), Some("swift test"));
+    assert_eq!(found("pytest -q").as_deref(), Some("pytest -q"));
+    assert_eq!(
+        found("gh pr checks 1055").as_deref(),
+        Some("gh pr checks 1055")
+    );
+    // The checking segment is what gets reported, not the whole line.
+    assert_eq!(
+        found("cd app && bun test src").as_deref(),
+        Some("bun test src")
+    );
     // A runner doing something else, and commands no runner leads.
-    assert_eq!(c("cargo add serde"), None);
-    assert_eq!(c("git status"), None);
-    assert_eq!(c("gh pr view 1055"), None);
-    assert_eq!(c("ls && cat README.md"), None);
+    assert_eq!(found("cargo add serde"), None);
+    assert_eq!(found("git status"), None);
+    assert_eq!(found("gh pr view 1055"), None);
+    assert_eq!(found("ls && cat README.md"), None);
     // A path to the runner still counts, and is reported as it was run.
     assert_eq!(
-        c("/opt/homebrew/bin/bun test").as_deref(),
+        found("/opt/homebrew/bin/bun test").as_deref(),
         Some("/opt/homebrew/bin/bun test")
     );
+    // A runner that never gets as far as checking.
+    assert_eq!(found("cargo test --workspace --no-run"), None);
+    assert_eq!(found("cargo test --help"), None);
+    assert_eq!(found("bun test --watch src"), None);
 }
 
 /// The shell plumbing these runs are written with in practice — checked
@@ -48,55 +66,225 @@ fn checks_are_told_from_ordinary_commands() {
 /// sessions, where every one of these shapes turns up.
 #[test]
 fn the_shell_s_own_plumbing_is_stripped_from_a_check() {
-    let c = |s: &str| check_of(s);
-    // Where the output went is not part of what ran.
     assert_eq!(
-        c("cargo test -p ttyld --lib 2>&1 | tail -40").as_deref(),
-        Some("cargo test -p ttyld --lib")
-    );
-    assert_eq!(
-        c("bun run typecheck > /tmp/t.log 2>&1").as_deref(),
+        found("bun run typecheck > /tmp/t.log 2>&1").as_deref(),
         Some("bun run typecheck")
     );
-    // Nor is the environment it was given.
+    // The environment it was given is not part of what ran.
     assert_eq!(
-        c("CARGO_INCREMENTAL=0 cargo test -p ttyld").as_deref(),
+        found("CARGO_INCREMENTAL=0 cargo test -p ttyld").as_deref(),
         Some("cargo test -p ttyld")
     );
     assert_eq!(
-        c("env -u TTYL_ARTIFACTS -u TTYL_HUB cargo test --workspace").as_deref(),
+        found("env -u TTYL_ARTIFACTS -u TTYL_HUB cargo test --workspace").as_deref(),
         Some("cargo test --workspace")
     );
     assert_eq!(
-        c("export PATH=\"$HOME/.cargo/bin:$PATH\"; cd /r && cargo clippy -p ttyld --tests")
+        found("export PATH=\"$HOME/.cargo/bin:$PATH\"; cd /r && cargo clippy -p ttyld --tests")
             .as_deref(),
         Some("cargo clippy -p ttyld --tests")
     );
     // A check named inside a longer word.
     assert_eq!(
-        c("bun run check:i18n").as_deref(),
+        found("bun run check:i18n").as_deref(),
         Some("bun run check:i18n")
     );
     // `cargo fmt` rewrites files; only `--check` checks anything. Both are
     // common in these runs, and reporting the first as a check that passed
     // would credit the mate with a verification it never ran.
-    assert_eq!(c("cargo fmt --all"), None);
-    assert_eq!(c("cargo fmt"), None);
+    assert_eq!(found("cargo fmt --all"), None);
+    assert_eq!(found("cargo fmt"), None);
     assert_eq!(
-        c("cargo fmt --all --check").as_deref(),
+        found("cargo fmt --all --check").as_deref(),
         Some("cargo fmt --all --check")
     );
     // `gh`, only for the subcommand that asks about checks.
     assert_eq!(
-        c("gh pr checks 1053 2>&1").as_deref(),
+        found("gh pr checks 1053 2>&1").as_deref(),
         Some("gh pr checks 1053")
     );
     assert_eq!(
-        c("gh pr checks 1046 --repo warpy-ai/ttyl 2>/dev/null").as_deref(),
+        found("gh pr checks 1046 --repo warpy-ai/ttyl 2>/dev/null").as_deref(),
         Some("gh pr checks 1046 --repo warpy-ai/ttyl")
     );
-    assert_eq!(c("gh pr comment 943 --body 'Test evidence'"), None);
-    assert_eq!(c("gh pr create --title \"Build the thing\""), None);
+    assert_eq!(found("gh pr comment 943 --body 'Test evidence'"), None);
+    assert_eq!(found("gh pr create --title \"Build the thing\""), None);
+}
+
+/// A command quoted inside another command is text, not a check. Reading it
+/// as one would record a run as verified by its own commit message, on
+/// git's exit code.
+#[test]
+fn a_check_quoted_inside_another_command_is_not_a_check() {
+    assert_eq!(
+        found("git commit -m \"Fix it: cargo test --workspace passes\""),
+        None
+    );
+    assert_eq!(found("grep -rn \"cargo test|bun test\" docs"), None);
+    assert_eq!(found("rg 'bun test|cargo build' ."), None);
+    assert_eq!(found("echo 'run cargo test --workspace first'"), None);
+    // A heredoc body: this stops reading at `<<` rather than parsing it.
+    let body = "gh pr create --base main --body \"$(cat <<'EOF'\n## Verification\ncargo test --workspace && cargo fmt --all --check\nEOF\n)\"";
+    assert_eq!(found(body), None);
+    assert_eq!(
+        found("cat > notes.md <<'EOF'\ncargo test --workspace\nEOF"),
+        None
+    );
+    // The real command still reads, with its own quoted argument intact.
+    assert_eq!(
+        found("cargo test -p ttyld --lib -- --nocapture").as_deref(),
+        Some("cargo test -p ttyld --lib -- --nocapture")
+    );
+}
+
+/// Whether the line's exit code is the check's. A pipeline's status is its
+/// last stage's, and `|| true` and `; echo` swallow a failure outright, so
+/// a red `cargo test … | tail` comes back exit 0 and must never read as
+/// passed.
+#[test]
+fn a_line_s_exit_code_is_only_the_check_s_when_nothing_follows_it() {
+    assert_eq!(owns("cargo test --workspace"), Some(true));
+    assert_eq!(owns("cd app && bun test src"), Some(true));
+    assert_eq!(owns("cargo test --workspace 2>&1 | tail -20"), Some(false));
+    assert_eq!(owns("cargo test || true"), Some(false));
+    assert_eq!(owns("cargo test; echo done"), Some(false));
+    assert_eq!(owns("cargo test --workspace &"), Some(false));
+    assert_eq!(owns("cargo test | grep -E '^test result'"), Some(false));
+    // The last check on the line is the one reported, since the line's exit
+    // code is the last thing it ran.
+    let c = check_of("bun run typecheck && bun test src").unwrap();
+    assert_eq!((c.line.as_str(), c.owns_result), ("bun test src", true));
+}
+
+/// A check with no verdict is reported as having run, never as passed.
+#[test]
+fn a_check_ttyld_cannot_read_is_never_passed() {
+    use crate::core::crew_progress::{observe, Verdict};
+    let ended = |cmd: &str, status, exit, output: Option<&str>| {
+        observe(
+            &[],
+            &[(
+                Some(cmd.to_owned()),
+                Some(status),
+                exit,
+                output.map(str::to_owned),
+            )],
+            true,
+        )
+        .checks
+    };
+    // Claude Code sends an exit code only on failure, so a done command
+    // exited 0 — but only when the line's result is the check's.
+    assert_eq!(
+        ended("cargo test --workspace", StepStatus::Done, None, None),
+        [("cargo test --workspace".to_owned(), Verdict::Passed)]
+    );
+    assert_eq!(
+        ended(
+            "cargo test --workspace 2>&1 | tail -40",
+            StepStatus::Done,
+            None,
+            None
+        ),
+        [("cargo test --workspace".to_owned(), Verdict::Ran)]
+    );
+    assert_eq!(
+        ended(
+            "cargo test --workspace",
+            StepStatus::Failed,
+            Some(101),
+            None
+        ),
+        [("cargo test --workspace".to_owned(), Verdict::Failed)]
+    );
+    // A backgrounded command answers at once and is still running.
+    assert_eq!(
+        ended(
+            "cargo test --workspace",
+            StepStatus::Done,
+            None,
+            Some("Command running in background with ID: bv8n0yu0w"),
+        ),
+        [("cargo test --workspace".to_owned(), Verdict::Ran)]
+    );
+    // Almost every real check is piped, so the exit code is `tail`'s. What
+    // the check itself printed is read instead — the command's own words,
+    // observed the same way an exit code is.
+    let piped = |out: &str| {
+        ended(
+            "cargo test --workspace 2>&1 | tail -40",
+            StepStatus::Done,
+            None,
+            Some(out),
+        )
+    };
+    assert_eq!(
+        piped("test result: ok. 1221 passed; 0 failed; 6 ignored"),
+        [("cargo test --workspace".to_owned(), Verdict::Passed)]
+    );
+    assert_eq!(
+        piped("test result: FAILED. 1220 passed; 1 failed"),
+        [("cargo test --workspace".to_owned(), Verdict::Failed)]
+    );
+    // One binary green and another red is a failure, whichever order they
+    // printed in.
+    assert_eq!(
+        piped("test result: ok. 49 passed\ntest result: FAILED. 1 failed"),
+        [("cargo test --workspace".to_owned(), Verdict::Failed)]
+    );
+    // Output this doesn't recognise leaves it with no verdict rather than a
+    // guess either way.
+    assert_eq!(
+        piped("ran some things"),
+        [("cargo test --workspace".to_owned(), Verdict::Ran)]
+    );
+    // Bun counts its own.
+    let bun = |out: &str| {
+        ended(
+            "bun test src 2>&1 | tail -5",
+            StepStatus::Done,
+            None,
+            Some(out),
+        )
+    };
+    assert_eq!(
+        bun(" 1789 pass\n 0 fail\n"),
+        [("bun test src".to_owned(), Verdict::Passed)]
+    );
+    assert_eq!(
+        bun(" 1787 pass\n 2 fail\n"),
+        [("bun test src".to_owned(), Verdict::Failed)]
+    );
+    // An agent that reports a tool call complete whatever the command did
+    // says nothing about how it exited, so its output is read too.
+    let acp = observe(
+        &[],
+        &[(
+            Some("cargo test --workspace".to_owned()),
+            Some(StepStatus::Done),
+            None,
+            None,
+        )],
+        false,
+    );
+    assert_eq!(
+        acp.checks,
+        [("cargo test --workspace".to_owned(), Verdict::Ran)]
+    );
+    let acp_printed = observe(
+        &[],
+        &[(
+            Some("cargo test --workspace".to_owned()),
+            Some(StepStatus::Done),
+            None,
+            Some("test result: FAILED. 1 failed".to_owned()),
+        )],
+        false,
+    );
+    assert_eq!(
+        acp_printed.checks,
+        [("cargo test --workspace".to_owned(), Verdict::Failed)]
+    );
 }
 
 /// A mate holding a review claim, and its channel connection.
@@ -310,10 +498,11 @@ async fn a_parked_claim_reports_what_it_waits_on() {
             [&run],
         )
         .unwrap();
-    assert_eq!(
-        f.core.crew_run_progress(&run)[0].waiting_on.as_deref(),
-        Some("the owner: which repo?")
-    );
+    // The kind is ttyld's own (it parked the claim); the note is the mate's
+    // own question, so the two never come back as one string.
+    let p = f.core.crew_run_progress(&run);
+    assert_eq!(p[0].waiting_on.as_deref(), Some("the owner"));
+    assert_eq!(p[0].waiting_note.as_deref(), Some("which repo?"));
     f.core
         .lock()
         .db
@@ -323,10 +512,133 @@ async fn a_parked_claim_reports_what_it_waits_on() {
             [&run],
         )
         .unwrap();
+    let p = f.core.crew_run_progress(&run);
+    assert_eq!(p[0].waiting_on.as_deref(), Some("required CI"));
+    assert_eq!(p[0].waiting_note, None);
+}
+
+/// The throttle holds the last few seconds of a turn in memory. Those
+/// steps are the claim they were taken under, and a mate hands off and
+/// takes new work between frames, so they must not land on the next
+/// claim's row — nor wait there for a frame that may never come.
+#[tokio::test]
+async fn buffered_steps_land_on_the_claim_that_took_them() {
+    use crate::core::crew_progress::{record, Pending};
+    let (f, rev, _rc) = holding();
+    let (first, run): (String, String) = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT id, run FROM crew_claims WHERE mate_id = ?1 AND state = 'claimed'",
+            [&rev.id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let mut pending = Pending::default();
+    let one = crate::core::crew_progress::observe(&[command_step("toolu_1")], &[], true);
+    // The first write goes down at once; the second is inside the throttle
+    // and waits in memory.
+    record(&f.core.lock().db, &rev.id, &mut pending, &one);
+    record(&f.core.lock().db, &rev.id, &mut pending, &one);
+    let steps = |claim: &str| -> i64 {
+        f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT steps FROM crew_progress WHERE claim = ?1",
+                [claim],
+                |r| r.get(0),
+            )
+            .optional()
+            .unwrap()
+            .unwrap_or(0)
+    };
+    assert_eq!(steps(&first), 1, "the throttled step is still in memory");
+
+    // The mate hands that claim on and takes another in the same run.
+    {
+        let inner = f.core.lock();
+        inner
+            .db
+            .execute(
+                "UPDATE crew_claims SET state = 'completed', ended_at = 1 WHERE id = ?1",
+                [&first],
+            )
+            .unwrap();
+        inner
+            .db
+            .execute(
+                "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                     lease_until, claimed_at, renewed_at, from_id, from_label, task, handed_at)
+                 VALUES ('cl_next', 1, ?1, 'triage', 'lead', ?2, 'claimed', 9,
+                     9999999999999, 9999999999999, 9999999999999, 'x', 'x', 'next task', 1)",
+                params![&run, &rev.id],
+            )
+            .unwrap();
+    }
+    // The next frame finds a different claim and settles the old one first.
+    record(&f.core.lock().db, &rev.id, &mut pending, &one);
     assert_eq!(
-        f.core.crew_run_progress(&run)[0].waiting_on.as_deref(),
-        Some("required CI")
+        steps(&first),
+        2,
+        "the buffered step went to the claim that took it"
     );
+    assert_eq!(
+        steps("cl_next"),
+        1,
+        "and the new claim starts from its own work"
+    );
+}
+
+/// The tail of a turn goes down when the turn ends, not when the next frame
+/// happens to arrive.
+#[tokio::test]
+async fn the_end_of_a_turn_writes_what_the_throttle_still_holds() {
+    let (f, rev, rc) = holding();
+    let claim: String = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT id FROM crew_claims WHERE mate_id = ?1 AND state = 'claimed'",
+            [&rev.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let steps = || -> i64 {
+        f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT steps FROM crew_progress WHERE claim = ?1",
+                [&claim],
+                |r| r.get(0),
+            )
+            .optional()
+            .unwrap()
+            .unwrap_or(0)
+    };
+    f.core
+        .channel_frame(&rev.id, rc, frame(1, vec![command_step("toolu_1")], vec![]));
+    f.core
+        .channel_frame(&rev.id, rc, frame(2, vec![command_step("toolu_2")], vec![]));
+    assert_eq!(steps(), 1, "the second step is inside the throttle");
+    f.core.channel_frame(
+        &rev.id,
+        rc,
+        ChannelFrame::Activity {
+            queued_at: None,
+            req: 3,
+            turn: "m_1".into(),
+            entries: vec![],
+            updates: vec![],
+            draft: None,
+            plan: None,
+            done: true,
+        },
+    );
+    assert_eq!(steps(), 2, "the turn ending flushed it");
 }
 
 #[tokio::test]

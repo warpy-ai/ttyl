@@ -1104,6 +1104,7 @@ const MIGRATIONS: &[&str] = &[
         subagents      INTEGER NOT NULL DEFAULT 0,
         checks_passed  INTEGER NOT NULL DEFAULT 0,
         checks_failed  INTEGER NOT NULL DEFAULT 0,
+        checks_ran     INTEGER NOT NULL DEFAULT 0,
         last_check     TEXT,
         last_check_at  INTEGER,
         last_line      TEXT

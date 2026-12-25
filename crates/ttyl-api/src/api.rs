@@ -5237,6 +5237,13 @@ pub struct CrewRunProgress {
     /// Test, lint and build commands that finished, by how they exited.
     pub checks_passed: i64,
     pub checks_failed: i64,
+    /// Checks that ran with no result ttyld can read: the line's exit code
+    /// belongs to something else on it (a pipeline, a `|| true`), it went
+    /// to the background, or the agent reports no exit code. Counted apart
+    /// and never as passed — a green test run that was really red is the
+    /// one mistake a reader would act on.
+    #[serde(default)]
+    pub checks_ran: i64,
     /// The last of them, as `` `cargo test --workspace` passed ``.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_check: Option<String>,
@@ -5245,9 +5252,16 @@ pub struct CrewRunProgress {
     /// The last tool step's line: what the mate is doing now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_line: Option<String>,
-    /// What holds the claim, if anything.
+    /// What holds the claim, if anything: the kind of wait ttyld parked it
+    /// on (`the owner`, `required CI`, …).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_on: Option<String>,
+    /// The note that came with the wait. Usually the **mate's own words**
+    /// — its `set_status blocked` question, or the note its `wait` call
+    /// gave — so it is kept apart from `waiting_on` and must be attributed
+    /// to the mate wherever it is shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_note: Option<String>,
 }
 
 /// What the owner decides for a task blocked by a failed dependency (#562):

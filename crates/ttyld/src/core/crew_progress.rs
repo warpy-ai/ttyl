@@ -46,8 +46,8 @@ pub(super) struct Observed {
     pub subagents: i64,
     /// The last tool line of the frame: what the mate is doing now.
     pub last_line: Option<String>,
-    /// Checks that finished in this frame: the command and whether it passed.
-    pub checks: Vec<(String, bool)>,
+    /// Checks that finished in this frame, and how each ended.
+    pub checks: Vec<(String, Verdict)>,
 }
 
 impl Observed {
@@ -79,83 +79,304 @@ const CHECK_WORDS: [&str; 9] = [
     "build",
     "verify",
 ];
+/// Flags that mean the runner never got as far as checking: it compiled
+/// without running (`--no-run`), printed help, or sat watching.
+const NOT_REALLY: [&str; 6] = ["--no-run", "--help", "-h", "--list", "--watch", "--dry-run"];
 
-/// The check a command line runs, if any: the segment of it that does the
-/// checking, with the shell's own plumbing stripped — a `cd` or `export`
-/// before it, environment it sets, and where it sent its output.
+/// How a check ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Verdict {
+    Passed,
+    Failed,
+    /// It ran and ttyld cannot say how it ended: the exit code belongs to
+    /// something else on the line (a pipeline, a `|| true`, a `; echo`), it
+    /// went to the background, or the agent reports no exit code at all. A
+    /// check with no verdict is reported as having run, never as passed:
+    /// claiming a green test run that was red is the one failure this is
+    /// most likely to be trusted on.
+    Ran,
+}
+
+/// A check found in a command line: what ran, and whether the step's own
+/// exit code is that command's to claim.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Check {
+    pub line: String,
+    /// The check is the last thing the line runs, so the step's result is
+    /// its result. False for a pipeline, a chain that goes on after it, a
+    /// background run, or anything after a heredoc this stopped reading at.
+    pub owns_result: bool,
+}
+
+/// One runnable piece of a command line, and whether anything runs after it.
+struct Seg {
+    words: Vec<String>,
+    /// Nothing else on the line runs once this does.
+    last: bool,
+}
+
+/// A command line's runnable segments, split on `;`, `|`, `&`, `&&`, `||`
+/// and newlines **outside quotes**.
 ///
-/// This reads the command as written, so it is a good guess at intent, not
-/// proof that anything was verified: what it ran and how that ended is the
-/// fact, and the caller should say no more than that.
+/// Quoting is why this is not a `split`: `git commit -m "… cargo test …"`,
+/// `grep -rn "cargo test|bun test" docs` and a `gh pr create --body` whose
+/// heredoc lists this repo's check commands all carry the words of a check
+/// that nothing ran, on the exit code of git, grep or gh. Reading those as
+/// checks would mark a run verified by a commit message.
 ///
-/// A line that runs several checks (`bun run typecheck && bun test`)
-/// reports the first.
-pub(super) fn check_of(cmd: &str) -> Option<String> {
-    for part in cmd.split(['\n', ';', '|']).flat_map(|p| p.split("&&")) {
-        let mut words: Vec<&str> = part
-            .split_whitespace()
-            .map(|w| w.trim_matches(['\'', '"']))
-            .filter(|w| !w.is_empty())
-            .collect();
-        // What the shell does before the command runs: `FOO=bar cargo test`,
-        // and `env -u FOO -i cargo test`, both common in this repo's own runs.
-        loop {
-            match words.first() {
-                Some(w) if w.contains('=') && !w.starts_with('-') => {
-                    words.remove(0);
+/// A heredoc body is not parsed at all: at an unquoted `<<` this stops, and
+/// what it has is marked as not owning the line's result.
+fn segments(cmd: &str) -> Vec<Seg> {
+    // Each segment's words and the separator that ended it, if any.
+    let mut out: Vec<(Vec<String>, Option<char>)> = Vec::new();
+    let mut words: Vec<String> = Vec::new();
+    let mut word = String::new();
+    let mut quote: Option<char> = None;
+    let mut stopped = false;
+    let mut chars = cmd.chars().peekable();
+    let push_word = |word: &mut String, words: &mut Vec<String>| {
+        if !word.is_empty() {
+            words.push(std::mem::take(word));
+        }
+    };
+    while let Some(c) = chars.next() {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            } else if c == '\\' && q == '"' {
+                chars.next();
+            } else {
+                word.push(c);
+            }
+            continue;
+        }
+        match c {
+            '\'' | '"' => {
+                quote = Some(c);
+                // A quoted run is still part of this word, but its contents
+                // are text: `-m"…"` keeps the flag, drops the message.
+                push_word(&mut word, &mut words);
+                words.push(String::new());
+            }
+            '\\' => {
+                chars.next();
+            }
+            '<' if chars.peek() == Some(&'<') => {
+                stopped = true;
+                break;
+            }
+            ';' | '\n' | '|' | '&' => {
+                while chars.peek() == Some(&c) {
+                    chars.next();
                 }
-                Some(&"env") => {
-                    words.remove(0);
-                    while let Some(w) = words.first() {
-                        if *w == "-u" {
-                            words.drain(..2.min(words.len()));
-                        } else if w.starts_with('-') || (w.contains('=') && !w.starts_with('-')) {
-                            words.remove(0);
-                        } else {
-                            break;
-                        }
+                push_word(&mut word, &mut words);
+                if !words.is_empty() {
+                    out.push((std::mem::take(&mut words), Some(c)));
+                }
+            }
+            c if c.is_whitespace() => push_word(&mut word, &mut words),
+            c => word.push(c),
+        }
+    }
+    push_word(&mut word, &mut words);
+    if !words.is_empty() {
+        out.push((words, None));
+    }
+    let n = out.len();
+    out.into_iter()
+        .enumerate()
+        .map(|(i, (words, sep))| Seg {
+            words,
+            // `&` after it sent it to the background, so the line answered
+            // before the command did and its status is not the command's.
+            last: i + 1 == n && !stopped && sep != Some('&'),
+        })
+        .collect()
+}
+
+/// What the shell does before a command runs, dropped: `FOO=bar cargo test`,
+/// `env -u FOO -i cargo test`, and where it sent its output.
+fn program_and_args(mut words: Vec<String>) -> Vec<String> {
+    loop {
+        match words.first().map(String::as_str) {
+            Some(w) if w.contains('=') && !w.starts_with('-') => {
+                words.remove(0);
+            }
+            Some("env") => {
+                words.remove(0);
+                while let Some(w) = words.first().map(String::as_str) {
+                    if w == "-u" {
+                        words.drain(..2.min(words.len()));
+                    } else if w.starts_with('-') || w.contains('=') {
+                        words.remove(0);
+                    } else {
+                        break;
                     }
                 }
-                _ => break,
             }
+            _ => break,
         }
-        // Where it sent its output says nothing about what it checked.
-        if let Some(i) = words.iter().position(|w| w.contains('>')) {
-            words.truncate(i);
-        }
-        let Some(&head) = words.first() else { continue };
+    }
+    if let Some(i) = words.iter().position(|w| w.contains('>')) {
+        words.truncate(i);
+    }
+    words.retain(|w| !w.is_empty());
+    words
+}
+
+/// The check a command line runs, if any, and whether the line's own result
+/// belongs to it.
+///
+/// The **last** check on the line is the one reported, because the line's
+/// exit code is the last thing it ran. This reads the command as written, so
+/// it is a good guess at intent, not proof that anything was verified: what
+/// it ran and how that ended is the fact, and the caller should say no more.
+pub(super) fn check_of(cmd: &str) -> Option<Check> {
+    let mut found: Option<Check> = None;
+    for seg in segments(cmd) {
+        let words = program_and_args(seg.words);
+        let Some(head) = words.first() else { continue };
         let program = head.rsplit('/').next().unwrap_or(head);
+        let line = || Check {
+            line: truncate(&words.join(" "), MAX_LINE),
+            owns_result: seg.last,
+        };
         // `gh pr checks` asks GitHub how the change fared, which is a check
-        // whoever reads the run cares about just as much.
-        if program == "gh" && words.get(1) == Some(&"pr") && words.get(2) == Some(&"checks") {
-            return Some(truncate(&words.join(" "), MAX_LINE));
+        // whoever reads the run cares about just as much. No other `gh`
+        // counts: a PR body or comment may quote any command there is.
+        if program == "gh" {
+            if words.get(1).map(String::as_str) == Some("pr")
+                && words.get(2).map(String::as_str) == Some("checks")
+            {
+                found = Some(line());
+            }
+            continue;
         }
         if !RUNNERS.contains(&program) {
             continue;
         }
-        // `--check`-style flags and `run check:i18n` both name their check
-        // inside a longer word.
-        let names_check = |w: &str| {
-            let w = w.trim_start_matches('-');
-            w.split([':', '=']).any(|part| CHECK_WORDS.contains(&part))
-        };
-        let checks = CHECKERS.contains(&program)
-            || words.iter().skip(1).any(|w| names_check(w))
-            // `cargo fmt` rewrites; only `cargo fmt --check` checks.
-            || (words.get(1) == Some(&"fmt") && words.contains(&"--check"));
-        if checks {
-            return Some(truncate(&words.join(" "), MAX_LINE));
+        if words.iter().any(|w| NOT_REALLY.contains(&w.as_str())) {
+            continue;
         }
+        // A `--check`-style flag and `run check:i18n` both name their check
+        // inside a longer word.
+        let names_check = |w: &String| {
+            w.trim_start_matches('-')
+                .split([':', '='])
+                .any(|part| CHECK_WORDS.contains(&part))
+        };
+        let second = words.get(1).map(String::as_str);
+        let checks = CHECKERS.contains(&program)
+            || words.iter().skip(1).any(names_check)
+            // `cargo fmt` rewrites; only `cargo fmt --check` checks.
+            || (second == Some("fmt") && words.iter().any(|w| w == "--check"));
+        if checks {
+            found = Some(line());
+        }
+    }
+    found
+}
+
+/// What a command step's output says about whether it has even finished.
+/// A backgrounded Claude Code `Bash` call comes back at once, not as an
+/// error, so its step ends `done` while the command is still running: a
+/// `cargo test` read as passed there would be read as passed before it ran.
+fn backgrounded(output: &str) -> bool {
+    let head = output.trim_start();
+    head.starts_with("Command running in background")
+        || head.starts_with("Command was moved to the background")
+}
+
+/// What a check said about itself as it finished. Read when the line's
+/// exit code is not the check's to claim — which is almost every real
+/// line, since `cargo test … 2>&1 | tail -40` and `bun test src | grep` are
+/// how these runs are actually written, and a pipeline's status is its last
+/// stage's — or when the agent reports no result at all.
+///
+/// This is the command's own words, so it is observed in the same way an
+/// exit code is. What keeps it safe is the order: a failure marker is
+/// looked for first, so a run whose output says both (one test binary
+/// green, another red) reads as failed. The output ttyld keeps is the
+/// **last** 4000 characters (`activity::printed`), which is where a
+/// runner's summary is. A marker this doesn't know leaves the check with no
+/// verdict rather than a guess.
+const FAIL_MARKS: [&str; 7] = [
+    "test result: FAILED",
+    "error: could not compile",
+    "error: test failed",
+    "error[E",
+    "error TS",
+    // `cargo fmt --check` names each file it would rewrite.
+    "Diff in ",
+    // `gh pr checks`.
+    "Some checks were not successful",
+];
+const PASS_MARKS: [&str; 2] = ["test result: ok.", "All checks were successful"];
+
+fn printed_verdict(out: &str) -> Option<bool> {
+    if FAIL_MARKS.iter().any(|m| out.contains(m)) {
+        return Some(false);
+    }
+    // Bun counts its own: `0 fail` is green, anything else is not.
+    for line in out.lines() {
+        if let Some(n) = line.trim().strip_suffix(" fail") {
+            if let Ok(n) = n.trim().parse::<u32>() {
+                return Some(n == 0);
+            }
+        }
+    }
+    if PASS_MARKS.iter().any(|m| out.contains(m)) {
+        return Some(true);
     }
     None
 }
 
-/// What the steps of one activity frame observed. `entries` are the steps it
-/// added; `ended` are the (command line, status, exit code) of the steps it
-/// closed, which is where a check's result comes from.
+/// How a finished command step's check ended. `done_means_zero` says the
+/// agent sends an exit code only when a command fails, so a step it calls
+/// done exited 0 — true of Claude Code (`claudeEnd`,
+/// channel/src/activity.ts), not of agents that report a tool call complete
+/// whatever the command did.
+fn verdict(
+    status: Option<StepStatus>,
+    exit: Option<i32>,
+    output: Option<&str>,
+    owns_result: bool,
+    done_means_zero: bool,
+) -> Option<Verdict> {
+    if output.is_some_and(backgrounded) {
+        return Some(Verdict::Ran);
+    }
+    // What the whole line came back as, where the agent says.
+    let line = match (exit, status) {
+        (Some(code), _) => Some(code == 0),
+        (None, Some(StepStatus::Failed)) => Some(false),
+        (None, Some(StepStatus::Done)) if done_means_zero => Some(true),
+        // An agent that reports a tool call complete whatever the command
+        // did has told us nothing; the step still ended.
+        (None, Some(StepStatus::Done)) => None,
+        // Still running, or a status this build doesn't know: no check yet.
+        _ => return None,
+    };
+    let ok = match (owns_result, line) {
+        (true, Some(ok)) => ok,
+        // Either the line's result is not the check's, or the agent gave
+        // none: ask the check what it printed.
+        _ => match output.and_then(printed_verdict) {
+            Some(ok) => ok,
+            None => return Some(Verdict::Ran),
+        },
+    };
+    Some(if ok { Verdict::Passed } else { Verdict::Failed })
+}
+
+/// What one activity frame's steps observed. `entries` are the steps it
+/// added; `ended` are the command steps it closed, which is where a check's
+/// verdict comes from. `done_means_zero` is the agent's reporting (see
+/// [`verdict`]).
 pub(super) fn observe(
     entries: &[SubagentEntry],
-    ended: &[(Option<String>, Option<StepStatus>, Option<i32>)],
+    ended: &[Ended],
+    done_means_zero: bool,
 ) -> Observed {
     let mut o = Observed {
         steps: entries.len() as i64,
@@ -172,49 +393,71 @@ pub(super) fn observe(
         }
         o.last_line = Some(truncate(e.text.trim(), MAX_LINE));
     }
-    for (input, status, exit) in ended {
-        // A check's result is its exit code where its agent sent one, and
-        // otherwise the status the agent gave the step.
-        let passed = match (exit, status) {
-            (Some(code), _) => *code == 0,
-            (None, Some(StepStatus::Done)) => true,
-            (None, Some(StepStatus::Failed)) => false,
-            _ => continue,
+    for (input, status, exit, output) in ended {
+        let Some(check) = input.as_deref().and_then(check_of) else {
+            continue;
         };
-        if let Some(check) = input.as_deref().and_then(check_of) {
-            o.checks.push((check, passed));
+        if let Some(v) = verdict(
+            *status,
+            *exit,
+            output.as_deref(),
+            check.owns_result,
+            done_means_zero,
+        ) {
+            o.checks.push((check.line, v));
         }
     }
     o
 }
 
+/// A command step an activity frame closed: its command line, the status
+/// and exit code its agent gave it, and what it printed.
+pub(super) type Ended = (
+    Option<String>,
+    Option<StepStatus>,
+    Option<i32>,
+    Option<String>,
+);
+
 /// How often a claim's rollup is written while a turn streams. A frame
 /// arrives every 120 ms (channel/src/activity.ts); a reader comes along
-/// minutes later, so the steps between writes are added up in memory and
-/// go down together. A frame that carries a finished check never waits.
+/// minutes later, so the steps between writes are added up in memory and go
+/// down together. A finished check never waits, nor does the end of a turn
+/// or a change of claim.
 pub(super) const FLUSH_MS: i64 = 5_000;
 
-/// What a mate's steps have added up to since the last write.
+/// What a mate's steps have added up to since the last write, and the claim
+/// they belong to.
+///
+/// The claim is remembered rather than looked up at the write, because a
+/// mate hands off and takes new work between frames: the tail of a turn is
+/// the old claim's work, and must not land on the new claim's row under the
+/// wrong `first_at`.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Pending {
+    /// `(claim id, workspace, run)` the buffered steps belong to.
+    on: Option<(String, u32, String)>,
     seen: Observed,
     written_at: i64,
 }
 
 impl Pending {
-    /// Takes what should go down now, or None while it can still wait.
-    /// `now` past [`FLUSH_MS`] since the last write, or a finished check,
-    /// sends it.
-    fn due(&mut self, o: &Observed, now: i64) -> Option<Observed> {
+    /// Adds `o` and says what should go down now: `now` past [`FLUSH_MS`]
+    /// since the last write, a finished check, or `force` (the turn ended,
+    /// or the claim changed) sends it.
+    fn take(&mut self, o: &Observed, now: i64, force: bool) -> Option<Observed> {
         self.seen.steps += o.steps;
         self.seen.commands += o.commands;
         self.seen.edits += o.edits;
         self.seen.subagents += o.subagents;
         self.seen.checks.extend(o.checks.iter().cloned());
         if o.last_line.is_some() {
-            self.seen.last_line = o.last_line.clone();
+            self.seen.last_line.clone_from(&o.last_line);
         }
-        if self.seen.checks.is_empty() && now - self.written_at < FLUSH_MS {
+        if self.seen.is_empty() {
+            return None;
+        }
+        if !force && self.seen.checks.is_empty() && now - self.written_at < FLUSH_MS {
             return None;
         }
         self.written_at = now;
@@ -226,21 +469,53 @@ impl Pending {
 /// [`FLUSH_MS`]. A mate holding nothing, or a workspace with the Crew off,
 /// records nothing.
 pub(super) fn record(db: &Connection, mate_id: &str, pending: &mut Pending, o: &Observed) {
-    if o.is_empty() {
-        return;
+    let holds = claim_of(db, mate_id);
+    let same = pending.on.as_ref().map(|(c, ..)| c) == holds.as_ref().map(|(c, ..)| c);
+    // The claim changed under the buffer: what is in it is the old claim's.
+    if !same && pending.on.is_some() {
+        flush(db, pending);
+        // The new claim's first step goes down at once, so `first_at` is
+        // when it started rather than up to FLUSH_MS later.
+        pending.written_at = 0;
     }
-    let Some(o) = pending.due(o, now_ms()) else {
-        return;
-    };
-    let o = &o;
-    let Some((claim, n, run)) = claim_of(db, mate_id) else {
-        return;
-    };
+    let Some(holds) = holds else { return };
+    pending.on = Some(holds);
+    let now = now_ms();
+    if let Some(due) = pending.take(o, now, false) {
+        write(db, pending.on.as_ref(), &due, now);
+    }
+}
+
+/// Writes whatever is buffered, whatever the clock says: the turn ended, or
+/// the claim changed. Without this the last up-to-[`FLUSH_MS`] of a turn —
+/// where the handoff and the checks before it are — would wait in memory
+/// for a frame that may never come, and go with a restart.
+pub(super) fn flush(db: &Connection, pending: &mut Pending) {
+    let now = now_ms();
+    if let Some(due) = pending.take(&Observed::default(), now, true) {
+        write(db, pending.on.as_ref(), &due, now);
+    }
+    pending.on = None;
+}
+
+fn write(db: &Connection, on: Option<&(String, u32, String)>, o: &Observed, now: i64) {
+    let Some((claim, n, run)) = on else { return };
+    let (n, run) = (*n, run.as_str());
     if !factory::crew_on(db, n) {
         return;
     }
-    let now = now_ms();
-    let last_check = o.checks.last().map(|(c, ok)| check_line(c, *ok));
+    let mate_id: Option<String> = db
+        .query_row(
+            "SELECT mate_id FROM crew_claims WHERE id = ?1",
+            [claim],
+            |r| r.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    let Some(mate_id) = mate_id else { return };
+    let count = |want: Verdict| o.checks.iter().filter(|(_, v)| *v == want).count() as i64;
+    let last_check = o.checks.last().map(|(c, v)| check_line(c, *v));
     let changed = db
         .execute(
             "UPDATE crew_progress SET
@@ -251,9 +526,10 @@ pub(super) fn record(db: &Connection, mate_id: &str, pending: &mut Pending, o: &
                subagents = subagents + ?6,
                checks_passed = checks_passed + ?7,
                checks_failed = checks_failed + ?8,
-               last_line = COALESCE(?9, last_line),
-               last_check = COALESCE(?10, last_check),
-               last_check_at = CASE WHEN ?10 IS NULL THEN last_check_at ELSE ?2 END
+               checks_ran = checks_ran + ?9,
+               last_line = COALESCE(?10, last_line),
+               last_check = COALESCE(?11, last_check),
+               last_check_at = CASE WHEN ?11 IS NULL THEN last_check_at ELSE ?2 END
              WHERE claim = ?1",
             params![
                 claim,
@@ -262,8 +538,9 @@ pub(super) fn record(db: &Connection, mate_id: &str, pending: &mut Pending, o: &
                 o.commands,
                 o.edits,
                 o.subagents,
-                o.checks.iter().filter(|(_, ok)| *ok).count() as i64,
-                o.checks.iter().filter(|(_, ok)| !*ok).count() as i64,
+                count(Verdict::Passed),
+                count(Verdict::Failed),
+                count(Verdict::Ran),
                 o.last_line,
                 last_check,
             ],
@@ -273,9 +550,10 @@ pub(super) fn record(db: &Connection, mate_id: &str, pending: &mut Pending, o: &
         let _ = db.execute(
             "INSERT OR IGNORE INTO crew_progress
                (claim, workspace, run, mate_id, first_at, last_at, steps, commands, edits,
-                subagents, checks_passed, checks_failed, last_line, last_check, last_check_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
-                     CASE WHEN ?13 IS NULL THEN NULL ELSE ?5 END)",
+                subagents, checks_passed, checks_failed, checks_ran, last_line, last_check,
+                last_check_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
+                     CASE WHEN ?14 IS NULL THEN NULL ELSE ?5 END)",
             params![
                 claim,
                 n,
@@ -286,8 +564,9 @@ pub(super) fn record(db: &Connection, mate_id: &str, pending: &mut Pending, o: &
                 o.commands,
                 o.edits,
                 o.subagents,
-                o.checks.iter().filter(|(_, ok)| *ok).count() as i64,
-                o.checks.iter().filter(|(_, ok)| !*ok).count() as i64,
+                count(Verdict::Passed),
+                count(Verdict::Failed),
+                count(Verdict::Ran),
                 o.last_line,
                 last_check,
             ],
@@ -296,20 +575,26 @@ pub(super) fn record(db: &Connection, mate_id: &str, pending: &mut Pending, o: &
     // A check that finished is worth a line of its own in the log and the
     // mates' feeds: it is the one step of a run whose outcome another stage
     // acts on.
-    for (check, ok) in &o.checks {
+    for (check, v) in &o.checks {
         crew_events::record(
             db,
             n,
             "checked",
-            Some(mate_id),
-            Some(&run),
-            &check_line(check, *ok),
+            Some(&mate_id),
+            Some(run),
+            &check_line(check, *v),
         );
     }
 }
 
-fn check_line(check: &str, ok: bool) -> String {
-    format!("`{check}` {}", if ok { "passed" } else { "failed" })
+fn check_line(check: &str, v: Verdict) -> String {
+    let how = match v {
+        Verdict::Passed => "passed",
+        Verdict::Failed => "failed",
+        // Never "passed": see [`Verdict::Ran`].
+        Verdict::Ran => "ran, with no result ttyld can read",
+    };
+    format!("`{check}` {how}")
 }
 
 /// The claim `mate_id` holds now, as `(claim id, workspace, run)`.
@@ -326,13 +611,17 @@ fn claim_of(db: &Connection, mate_id: &str) -> Option<(String, u32, String)> {
     .flatten()
 }
 
-/// What the holder of claim `claim` waits on, in the words a reader needs,
-/// or None while it is being worked on. The claim's own `wait_kind` and
-/// `wait_note` (core/crew_waits.rs) are the one source of this: a wait is
-/// a fact ttyld parked the claim on, never a guess from how long it has
-/// been quiet.
-pub(super) fn waiting_line(db: &Connection, claim: &str) -> Option<String> {
-    let (kind, note): (Option<String>, String) = db
+/// What the holder of claim `claim` waits on: the kind of wait, and the
+/// note that came with it, kept apart.
+///
+/// The kind is observed — ttyld parked the claim on it (core/crew_waits.rs)
+/// — but the note usually is not: for an `owner` wait it is the mate's own
+/// `set_status blocked` question, and for `tasks` and `time` the note its
+/// `wait` call gave. So the two are returned separately, and a reader that
+/// promises "nothing the mate said about itself" can show the kind and
+/// attribute the note.
+pub(super) fn waiting_line(db: &Connection, claim: &str) -> (Option<String>, Option<String>) {
+    let Some((kind, note)): Option<(Option<String>, String)> = db
         .query_row(
             "SELECT wait_kind, COALESCE(wait_note, '') FROM crew_claims WHERE id = ?1",
             [claim],
@@ -340,8 +629,14 @@ pub(super) fn waiting_line(db: &Connection, claim: &str) -> Option<String> {
         )
         .optional()
         .ok()
-        .flatten()?;
-    let what = match kind.as_deref()? {
+        .flatten()
+    else {
+        return (None, None);
+    };
+    let Some(kind) = kind else {
+        return (None, None);
+    };
+    let what = match kind.as_str() {
         crew_waits::OWNER => "the owner",
         crew_waits::MERGE => "a merge",
         crew_waits::CI => "required CI",
@@ -349,10 +644,11 @@ pub(super) fn waiting_line(db: &Connection, claim: &str) -> Option<String> {
         crew_waits::TIME => "a set time",
         other => other,
     };
-    Some(match note.trim() {
-        "" => what.to_owned(),
-        n => format!("{what}: {}", truncate(&factory::first_line(n), 100)),
-    })
+    let note = match note.trim() {
+        "" => None,
+        n => Some(truncate(&factory::first_line(n), 100)),
+    };
+    (Some(what.to_owned()), note)
 }
 
 /// How a run's live claims are going, newest claim first. Empty when the
@@ -360,8 +656,8 @@ pub(super) fn waiting_line(db: &Connection, claim: &str) -> Option<String> {
 pub(super) fn of_run(db: &Connection, run: &str) -> Vec<CrewRunProgress> {
     let Ok(mut stmt) = db.prepare(
         "SELECT c.id, c.stage, c.mate_id, p.first_at, p.last_at, p.steps, p.commands, p.edits,
-                p.subagents, p.checks_passed, p.checks_failed, p.last_check, p.last_check_at,
-                p.last_line
+                p.subagents, p.checks_passed, p.checks_failed, p.checks_ran, p.last_check,
+                p.last_check_at, p.last_line
          FROM crew_claims c JOIN crew_progress p ON p.claim = c.id
          WHERE c.run = ?1 AND c.state = 'claimed'
          ORDER BY c.claimed_at DESC, c.rowid DESC",
@@ -371,11 +667,11 @@ pub(super) fn of_run(db: &Connection, run: &str) -> Vec<CrewRunProgress> {
     let rows: Vec<CrewRunProgress> = stmt
         .query_map([run], |r| {
             let claim: String = r.get(0)?;
-            let mate_id: String = r.get(2)?;
+            let (waiting_on, waiting_note) = waiting_line(db, &claim);
             Ok(CrewRunProgress {
                 run: run.to_owned(),
                 stage: r.get(1)?,
-                mate_id: mate_id.clone(),
+                mate_id: r.get(2)?,
                 started_at: r.get(3)?,
                 last_at: r.get(4)?,
                 steps: r.get(5)?,
@@ -384,10 +680,12 @@ pub(super) fn of_run(db: &Connection, run: &str) -> Vec<CrewRunProgress> {
                 subagents: r.get(8)?,
                 checks_passed: r.get(9)?,
                 checks_failed: r.get(10)?,
-                last_check: r.get(11)?,
-                last_check_at: r.get(12)?,
-                last_line: r.get(13)?,
-                waiting_on: waiting_line(db, &claim),
+                checks_ran: r.get(11)?,
+                last_check: r.get(12)?,
+                last_check_at: r.get(13)?,
+                last_line: r.get(14)?,
+                waiting_on,
+                waiting_note,
             })
         })
         .into_iter()
@@ -399,7 +697,7 @@ pub(super) fn of_run(db: &Connection, run: &str) -> Vec<CrewRunProgress> {
 
 /// One line per live claim of `run`, for a reader that wants prose: what
 /// its holder started, has done, last ran and waits on. Every number comes
-/// from the mate's own steps.
+/// from the mate's own steps; the one thing the mate wrote is attributed.
 pub(super) fn lines(
     db: &Connection,
     run: &str,
@@ -425,11 +723,17 @@ pub(super) fn lines(
             if p.subagents > 0 {
                 s.push_str(&format!(", {} subagents", p.subagents));
             }
-            if p.checks_passed + p.checks_failed > 0 {
+            if p.checks_passed + p.checks_failed + p.checks_ran > 0 {
                 s.push_str(&format!(
                     "; checks {} passed, {} failed",
                     p.checks_passed, p.checks_failed
                 ));
+                if p.checks_ran > 0 {
+                    s.push_str(&format!(
+                        ", {} ran with no result ttyld can read",
+                        p.checks_ran
+                    ));
+                }
             }
             if let (Some(check), Some(at)) = (&p.last_check, p.last_check_at) {
                 s.push_str(&format!("; last {check} {} ago", span(now - at)));
@@ -442,6 +746,9 @@ pub(super) fn lines(
             }
             if let Some(w) = &p.waiting_on {
                 s.push_str(&format!("; waiting on {w}"));
+                if let Some(n) = &p.waiting_note {
+                    s.push_str(&format!(" (the mate's own note: {n})"));
+                }
             }
             s
         })
