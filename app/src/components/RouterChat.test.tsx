@@ -977,9 +977,16 @@ test('the delegated conversation reads as its mates’, with each published vers
   // Another mate published a newer artifact under the same filename.
   const newest = { ...published, id: 'a_other', mate_id: 'c_lead', title: 'Spec notes', latest: 9, updated_at: 99 }
   const opened: unknown[] = []
+  const byId: Record<string, unknown> = { a_ev: published, a_other: newest }
   const bridge = {
-    api: async (_m: string, path: string) => (path === '/v1/artifacts?workspace=2' ? [published, newest] : { workspace: 2, messages }),
-    artifactFile: async (id: string, version: number, name: string, action: string) => { opened.push([id, version, name, action]); return true },
+    api: async (_m: string, path: string) => {
+      if (path === '/v1/artifacts?workspace=2') return [published, newest]
+      const one = path.match(/^\/v1\/artifacts\/([^/?]+)$/)
+      if (one) return byId[one[1]!]
+      return { workspace: 2, messages }
+    },
+    // A chip must never hand the file to the machine's app for its type.
+    artifactFile: async (id: string, version: number, name: string, action: string) => { opened.push(['artifactFile', id, version, name, action]); return true },
     openArtifact: async (mate: string, a: { id: string; version: number }) => void opened.push([mate, a.id, a.version]),
   } as unknown as Shell
   const { el, done } = await mount(bridge, [
@@ -1022,10 +1029,12 @@ test('the delegated conversation reads as its mates’, with each published vers
   const named = [...el.querySelectorAll<HTMLElement>('.router-line.mate .router-text .ref-link')].at(-1)!
   expect(named.textContent).toBe('evidence.md')
   await act(async () => named.click())
+  // Every chip opens the preview beside the chat, at its own version, the same
+  // way the filename in the words does. No `artifactFile` call: no second app.
   expect(opened).toEqual([
-    ['a_ev', 1, 'evidence.md', 'open'],
-    ['a_ev', 2, 'evidence.md', 'open'],
-    ['a_ev', 2, 'evidence.md', 'open'],
+    ['c_eng', 'a_ev', 1],
+    ['c_eng', 'a_ev', 2],
+    ['c_eng', 'a_ev', 2],
     ['c_eng', 'a_ev', 2],
   ])
   await done()
