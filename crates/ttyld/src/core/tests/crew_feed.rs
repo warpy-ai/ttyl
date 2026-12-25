@@ -53,6 +53,33 @@ fn a_file_clash_in_another_run_is_urgent() {
 }
 
 #[test]
+fn a_handoff_is_never_urgent_to_a_mate_that_only_shares_its_file() {
+    // Work waiting for somebody else: nobody is on the file yet.
+    let (s, why) = scored(judge(
+        &ev(
+            "handoff",
+            None,
+            Some("LIN-9"),
+            "to stage implement, queued: run Bar.tsx through the previews",
+        ),
+        &eng(),
+    ));
+    assert!((0.6..URGENT_FROM).contains(&s), "{s}");
+    assert_eq!(why, "touches files your lanes edit");
+    // On its own run and by name, it got the message itself.
+    let (s, _) = scored(judge(
+        &ev(
+            "handoff",
+            Some("m-rev"),
+            Some("LIN-42"),
+            "to stage implement (eng): LIN-42 Bar.tsx needs a timeout",
+        ),
+        &eng(),
+    ));
+    assert!((0.6..URGENT_FROM).contains(&s), "{s}");
+}
+
+#[test]
 fn a_lane_clash_event_is_urgent_with_its_own_detail() {
     // Targeted at this mate (core/crew_touches.rs, #585): read as its own
     // doing, like `claim_lost`, not matched against its files or run.
@@ -404,6 +431,10 @@ async fn an_urgent_reaches_the_mate_once_and_the_digest_rides_its_next_turn() {
     assert!(got.starts_with("how is it going?"), "{got}");
     assert!(got.contains("Crew feed digest (1 of 5 slots"), "{got}");
     assert!(got.contains("LIN-42 needs the copy"), "{got}");
+    assert!(
+        got.contains("never start a task you only read about here"),
+        "{got}"
+    );
     let feed = f.core.crew_feed(1, &eng.id, None, 0).unwrap();
     assert_eq!(feed.digest.used, 0);
     // The digest that rode the turn is now the last thing sent.
