@@ -150,6 +150,20 @@ impl Harness {
         .unwrap()
     }
 
+    fn enter_next_session(&mut self) {
+        answer_wrap_up(
+            &self.f.core,
+            &self.parent,
+            self.conn,
+            &mut self.rx,
+            "Verified the first task.",
+        );
+        self.f
+            .core
+            .wait_started(&self.parent, Duration::from_secs(5));
+        (self.conn, self.rx) = connect(&self.f.core, &self.parent);
+    }
+
     fn complete(&self) {
         free(&self.f, &self.parent, self.conn);
         let frame = self.f.core.channel_frame(
@@ -254,6 +268,7 @@ async fn prepares_backlog_once_and_keeps_normal_pickup_and_completion() {
     h.f.core.drain_queues();
     let claim_time = began.elapsed();
     assert_eq!(taken_by(&h.f, QUEUED).as_deref(), Some(h.parent.as_str()));
+    h.enter_next_session();
     assert!(events(&mut h.rx)
         .iter()
         .any(|(text, _)| text.contains("release draft")));
@@ -273,7 +288,7 @@ async fn prepares_backlog_once_and_keeps_normal_pickup_and_completion() {
     );
     eprintln!("backlog delegated first work {first_work:?}, first claim {claim_time:?}, verified completion {:?}", began.elapsed());
 
-    let serial = Harness::new();
+    let mut serial = Harness::new();
     let began = Instant::now();
     serial.queue(QUEUED, &[]);
     // Same time spent on the initial task, then the backlog starts.
@@ -281,6 +296,7 @@ async fn prepares_backlog_once_and_keeps_normal_pickup_and_completion() {
     serial.complete();
     serial.f.core.drain_queues();
     let claim_time = began.elapsed();
+    serial.enter_next_session();
     tokio::time::sleep(COST).await; // Work that the draft performed earlier.
     serial.complete();
     eprintln!(

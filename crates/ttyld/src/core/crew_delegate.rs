@@ -175,7 +175,8 @@ fn queued(
                 q.prefer_id, q.prefer_until, q.avoid_id, q.enqueued_at
          FROM crew_queue q JOIN crew_tasks t ON t.id = q.task_id
          WHERE q.task_id = ?1 AND q.workspace = ?2 AND q.stage = ?3 AND q.priority = 0
-           AND q.delegate_draft IS NULL AND t.state = 'ready' AND json_array_length(t.needs) = 0
+           AND q.delegate_draft IS NULL AND t.state = 'ready' AND t.attachments IS NULL
+           AND json_array_length(t.needs) = 0
            AND NOT EXISTS (
              SELECT 1 FROM crew_tasks child, json_each(child.needs) dep
              WHERE child.workspace = q.workspace AND child.state IN ('ready','waiting','claimed','blocked')
