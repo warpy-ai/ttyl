@@ -54,11 +54,7 @@ pub(super) struct Batch {
 }
 
 fn limit(rule: &str) -> usize {
-    let rule = rule.trim();
-    if rule.is_empty() || rule.eq_ignore_ascii_case("off") {
-        return 0;
-    }
-    rule.parse::<usize>().unwrap_or(1).min(quick::SLOTS)
+    rule.trim().parse::<usize>().unwrap_or(0).min(quick::SLOTS)
 }
 
 pub(super) fn note(inner: &Inner, mate: &str) -> Option<String> {
@@ -119,11 +115,11 @@ fn parent(
         .filter(|_| loaded.error.is_none())
         .map_or(0, limit);
     if limit == 0 {
-        return Err("this stage has no subagent capacity configured".into());
+        return Err("this stage has no numeric subagent capacity configured".into());
     }
     let model = match crate::agents::agent_of(live.rec.model.as_deref()).id {
         "claude" => "haiku",
-        "codex" => "codex/gpt-5.5-mini",
+        "codex" => "codex/gpt-5.5-codex-mini",
         _ => return Err("there is no fast worker configured for this mate's agent".into()),
     };
     Ok((

@@ -31,7 +31,13 @@ impl Engine for FastWorker {
         command.args([
             "-c",
             r#"input=$(cat)
-               case "$input" in *'"model":"haiku"'*) ;; *) exit 1 ;; esac
+               case "$input" in
+                 *'part C'*'"model":"codex/gpt-5.5-codex-mini"'*)
+                   printf '{"text":"draft C"}\n'
+                   exit 0 ;;
+                 *'"model":"haiku"'*) ;;
+                 *) exit 1 ;;
+               esac
                case "$input" in
                  *'part A'*) answer='draft A' ;;
                  *'part B'*) answer='draft B' ;;
@@ -57,18 +63,29 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
+        Self::with("2", None)
+    }
+
+    fn with(rule: &str, model: Option<&str>) -> Self {
         let f = fixture_with_engine(Arc::new(FastWorker));
         team_on(&f);
         by_hand(&f);
         f.core
             .save_crew_map(
                 1,
-                "stages:\n  review:\n    role: review\n    split:\n      subagent: 2\n    to:\n      - stage: end\n",
+                &format!("stages:\n  review:\n    role: review\n    split:\n      subagent: {rule}\n    to:\n      - stage: end\n"),
             )
             .unwrap();
         let s = named(&f.core, "eng", None);
         let (sender_conn, _) = connect(&f.core, &s.id);
-        let p = named(&f.core, "review", None);
+        let p = f
+            .core
+            .create(CreateMate {
+                name: Some("review".into()),
+                model: model.map(str::to_owned),
+                ..Default::default()
+            })
+            .unwrap();
         let (conn, mut rx) = connect(&f.core, &p.id);
         said(&f, &s.id, sender_conn, "review", TASK);
         assert!(events(&mut rx).iter().any(|(text, _)| text.contains(TASK)));
@@ -321,4 +338,25 @@ async fn rejects_dependency_chains_and_crew_off() {
         .unwrap();
     h.start(1, vec![assignment(None, "part A")]);
     assert!(h.result(1).await.unwrap_err().contains("Crew is off"));
+}
+
+#[tokio::test]
+async fn numeric_capacity_opts_in_and_codex_uses_its_catalog_mini() {
+    let mut legacy = Harness::with("quick read-only lookups", None);
+    legacy.start(1, vec![assignment(None, "part A")]);
+    assert!(legacy
+        .result(1)
+        .await
+        .unwrap_err()
+        .contains("no numeric subagent capacity"));
+
+    let mut codex = Harness::with("1", Some("codex/gpt-5.5"));
+    codex.start(
+        1,
+        vec![assignment(None, "part C"), assignment(None, "part B")],
+    );
+    assert!(codex.result(1).await.unwrap_err().contains("1 to 1"));
+    codex.start(2, vec![assignment(None, "part C")]);
+    assert!(codex.result(2).await.unwrap().contains("draft C"));
+    codex.complete();
 }
