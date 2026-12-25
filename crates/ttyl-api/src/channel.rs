@@ -11,6 +11,13 @@ use crate::ChannelState;
 
 pub const PROTOCOL_VERSION: u32 = 1;
 
+/// A bounded text assignment, optionally for an independent task in the queue.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct CrewAssignment {
+    pub task_id: Option<String>,
+    pub instructions: String,
+}
+
 /// Channel to daemon.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -191,6 +198,13 @@ pub enum ChannelFrame {
         req: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         epoch: Option<i64>,
+    },
+    /// Assign independent crew work to fast workers for the parent to verify.
+    Delegate {
+        req: u64,
+        #[serde(default)]
+        epoch: Option<i64>,
+        assignments: Vec<CrewAssignment>,
     },
     /// The mate asks for what its Crew Feed held (#667); `why` adds the
     /// reason each item was held.

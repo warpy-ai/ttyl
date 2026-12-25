@@ -61,6 +61,7 @@ pub struct Edge {
 /// When a stage's mate should split work off instead of doing it itself.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Split {
+    /// A positive integer enables fast workers. Prose is guidance only.
     pub subagent: Option<String>,
     pub helper: Option<String>,
     pub mate: Option<String>,

@@ -12,6 +12,10 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
+    fixture_with_engine(Arc::new(ManualEngine))
+}
+
+fn fixture_with_engine(engine: Arc<dyn crate::engine::Engine>) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let core = Core::new(
         Config {
@@ -20,7 +24,7 @@ fn fixture() -> Fixture {
             memory_dir: dir.path().join("memory"),
             channel_command: vec!["bun".into(), "channel.ts".into()],
         },
-        Arc::new(ManualEngine),
+        engine,
         crate::db::open_memory().unwrap(),
     )
     .unwrap();
@@ -9413,6 +9417,8 @@ mod captain_coding;
 mod compact;
 mod consolidate;
 mod crew_claims;
+#[cfg(unix)]
+mod crew_delegate;
 mod crew_drift;
 mod crew_events;
 mod crew_feed;
