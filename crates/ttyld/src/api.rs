@@ -280,6 +280,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/crew/baseline", get(crew_baseline))
         .route("/v1/crew/events", get(crew_events))
         .route("/v1/crew/touches", get(crew_touches))
+        .route("/v1/crew/runs/{run}/progress", get(crew_run_progress))
         .route("/v1/crew/debug", get(crew_debug))
         .route("/v1/crew/stages/{stage}/hold", post(crew_stage_hold))
         .route("/v1/crew/scores", get(crew_scores).post(put_crew_score))
@@ -1670,6 +1671,15 @@ async fn crew_touches(
         &filter,
         q.limit.unwrap_or(100),
     )?))
+}
+
+/// How the live claims of one run are getting on (core/crew_progress.rs):
+/// what each holder started, has done and waits on, all of it observed.
+async fn crew_run_progress(
+    State(core): State<Arc<Core>>,
+    Path(run): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.crew_run_progress(&run)))
 }
 
 #[derive(Deserialize)]

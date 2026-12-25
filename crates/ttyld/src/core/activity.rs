@@ -9,7 +9,7 @@ use super::*;
 use std::collections::HashSet;
 use ttyl_api::api::{
     DraftAppend, EditPair, PlanItem, PlanState, StepEdit, StepUpdate, SubagentEntry,
-    SubagentEntryKind, TurnDraft, TurnMarks, TurnView,
+    SubagentEntryKind, ToolKind, TurnDraft, TurnMarks, TurnView,
 };
 
 /// Finished turns kept per mate.
@@ -238,10 +238,19 @@ impl Core {
             .filter(|e| e.kind == SubagentEntryKind::Tool)
             .flat_map(|e| crew_touches::touches_of(&e.text, e.input.as_deref(), e.tool_kind))
             .collect();
+        // What the claim's holder has done (core/crew_progress.rs): the same
+        // steps, counted, so the Captain can read a live run's progress.
+        // Claude Code sends a command's exit code only when it fails, so a
+        // step it calls done exited 0; another agent calling a tool call
+        // complete says nothing about the command (`crew_progress::verdict`).
+        let done_means_zero = crate::agents::agent_of(l.rec.model.as_deref()).id == "claude";
+        let mut progress = crew_progress::observe(&entries, &[], done_means_zero);
         let added = entries.len();
         a.entries.extend(entries);
         let over = a.entries.len().saturating_sub(MAX_ENTRIES);
         a.entries.drain(..over);
+        // Commands the frame closed, for the checks among them.
+        let mut ended: Vec<crew_progress::Ended> = Vec::new();
         // An update names a step by id; one for a step we no longer keep,
         // or never had, is dropped rather than passed on.
         let updates: Vec<StepUpdate> = updates
@@ -283,10 +292,22 @@ impl Core {
                         step.tool_kind,
                     ));
                 }
+                // A command that just ended may have been a check: its
+                // result is this update's, its line and output the step's.
+                if step.tool_kind == Some(ToolKind::Run) {
+                    ended.push((
+                        step.input.clone(),
+                        u.status,
+                        u.exit_code,
+                        step.output.clone(),
+                    ));
+                }
                 true
             })
             .collect();
         crew_touches::record(&inner.db, mate_id, &touched);
+        progress.checks = crew_progress::observe(&[], &ended, done_means_zero).checks;
+        crew_progress::record(&inner.db, mate_id, &mut l.progress, &progress);
         // The new steps go out as they stand now, so a step that started and
         // finished within this frame doesn't reach clients still running.
         let entries = a.entries[a.entries.len().saturating_sub(added)..].to_vec();
@@ -365,6 +386,10 @@ impl Core {
             queued_at,
         });
         if done {
+            // The tail of the turn is the claim's last word on itself: the
+            // handoff and the checks before it are in here, and nothing
+            // else would come to flush them (core/crew_progress.rs).
+            crew_progress::flush(&inner.db, &mut l.progress);
             l.turn_ended = Some(super::artifacts::EndedTurn {
                 id: turn.clone(),
                 delivered_at: a.marks.delivered_at,

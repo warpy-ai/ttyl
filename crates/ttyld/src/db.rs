@@ -1087,6 +1087,30 @@ const MIGRATIONS: &[&str] = &[
         line       TEXT NOT NULL
     )",
     "CREATE INDEX IF NOT EXISTS captain_crew_mate ON captain_crew(mate_id)",
+    // What a claim's holder has actually done (core/crew_progress.rs): its
+    // own tool steps rolled up, one row per claim, written only while `crew`
+    // is on. `first_at` is when its first step landed, which is later than
+    // the claim itself. The checks are the test, lint and build commands it
+    // ran and how they exited.
+    "CREATE TABLE IF NOT EXISTS crew_progress (
+        claim          TEXT PRIMARY KEY,
+        workspace      INTEGER NOT NULL,
+        run            TEXT NOT NULL,
+        mate_id        TEXT NOT NULL,
+        first_at       INTEGER NOT NULL,
+        last_at        INTEGER NOT NULL,
+        steps          INTEGER NOT NULL DEFAULT 0,
+        commands       INTEGER NOT NULL DEFAULT 0,
+        edits          INTEGER NOT NULL DEFAULT 0,
+        subagents      INTEGER NOT NULL DEFAULT 0,
+        checks_passed  INTEGER NOT NULL DEFAULT 0,
+        checks_failed  INTEGER NOT NULL DEFAULT 0,
+        checks_ran     INTEGER NOT NULL DEFAULT 0,
+        last_check     TEXT,
+        last_check_at  INTEGER,
+        last_line      TEXT
+    )",
+    "CREATE INDEX IF NOT EXISTS crew_progress_run ON crew_progress(run)",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

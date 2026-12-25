@@ -187,6 +187,10 @@ struct Live {
     turn_ended: Option<artifacts::EndedTurn>,
     /// Bytes of the draft clients last got whole (core/activity.rs).
     draft_whole: usize,
+    /// Steps of its claim not yet written down, and when the last write
+    /// was (core/crew_progress.rs): a streaming turn sends a frame every
+    /// 120 ms, and the rollup is for a reader minutes later.
+    progress: crew_progress::Pending,
     /// Inbox state (core/attention.rs).
     inbox: attention::Inbox,
     /// Since when its session has been stopped for being idle (core/sleep.rs).
@@ -251,6 +255,7 @@ impl Live {
             turns: Vec::new(),
             turn_ended: None,
             draft_whole: 0,
+            progress: crew_progress::Pending::default(),
             inbox: attention::Inbox::default(),
             asleep: None,
             held: None,
@@ -5955,6 +5960,7 @@ mod crew_map_apply;
 mod crew_map_edit;
 mod crew_map_pins;
 mod crew_map_route;
+mod crew_progress;
 mod crew_proposals;
 mod crew_queue;
 mod crew_review_ci;
