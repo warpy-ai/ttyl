@@ -349,18 +349,21 @@ at all in **manual**.
 
 ### The Captain starts and closes mates
 
-Asked by the owner, it starts a mate for any role (on the model they name, if
-its agent is installed and the crew's bounds allow it) and closes any mate of
-the workspace with nothing in hand: no open task, unanswered message, running
-command, or question or merge that waits for the owner.
+When the owner asks for that very mate, it starts one for any role (on the
+model they name, if its agent is installed and the crew's bounds allow it) and
+closes any mate of the workspace with nothing in hand: no open task, unanswered
+message, running command, or question or merge that waits for the owner. Its
+answer marks those with `asked`. With no room on this Mac for one more session,
+the mate waits for another to finish, and the Captain says so.
 
-By itself it goes only as far as the work needs (`core/captain_crew.rs`):
+What it comes up with itself, in an answer to the owner too, goes only as far
+as the work needs (`core/captain_crew.rs`):
 
-- it **starts** a mate for a role of the map when a task there has waited 5
-  minutes (2 when nobody fills the role) and no mate is free to take it. One
-  mate per waiting task, only with room on this Mac for one more session, and
-  at most 3 of its own open at a time. It runs on the profile and model of the
-  role's other mates;
+- it **starts** a mate for a role of the map when no mate is free for a task
+  there: at once in an answer to the owner, else after the task waited 5
+  minutes (2 when nobody fills the role). One mate per waiting task, only with
+  room on this Mac for one more session, and at most 3 of its own open at a
+  time. It runs on the profile and model of the role's other mates;
 - it **closes** a mate that had nothing to do for 3 days, or for 2 hours when
   the Captain started it by itself. Never the lead, a global or pinned mate,
   the last mate of a stage, one a routine writes to, or one in a terminal;

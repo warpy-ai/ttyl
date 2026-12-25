@@ -117,10 +117,11 @@ there. At most 3 per answer.\n\
 - `start` adds a mate: {\"role\": \"<the role it works, as the map names it>\", \"why\": \
 \"<the reason, one short line for the owner>\"}, and \"model\" only when the owner named one. \
 `close` closes one: {\"mate\": \"<its number or name>\", \"why\": \"<the reason>\"}; what it \
-knows stays, and the owner can bring it back. Do either when the owner asks. By yourself, start \
-one only when work waits and no mate is free for it, and close one only when it has done nothing \
-for days. A mate costs memory and tokens: a short wait needs none. ttyl refuses to close a mate \
-with work in hand.\n\
+knows stays, and the owner can bring it back. Do either when the owner asks, and only then add \
+\"asked\": true: their message must ask for the mate itself to be started or closed, or for a \
+stage that nobody could work without it, not just bring work. By yourself, start one only when no mate is free for work you queue now or work that \
+waits, and close one only when it has done nothing for days. A mate costs memory and tokens: a \
+short wait needs none. ttyl refuses to close a mate with work in hand.\n\
 - `map` reshapes the crew map: {\"why\": \"<the reason, for the owner>\", \"set\": [{\"stage\": \
 \"<its name>\", \"after\": \"<the stage it comes after, or start>\", \"role\": \"<who works \
 it>\", \"in\": \"<what comes in>\", \"out\": \"<what goes out>\", \"to\": [{\"stage\": \"<the next \

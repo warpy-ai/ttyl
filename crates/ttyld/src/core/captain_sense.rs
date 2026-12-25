@@ -302,15 +302,15 @@ impl Stuck {
     }
 }
 
-/// The queued tasks that wait for [`WAIT`] or longer while no mate of their
+/// The queued tasks that wait for `least` or longer while no mate of their
 /// stage is free, but for those the owner holds.
-pub(super) fn stuck(inner: &Inner, n: u32, map: &CrewMap, now: i64) -> Vec<Stuck> {
+pub(super) fn stuck(inner: &Inner, n: u32, map: &CrewMap, least: i64, now: i64) -> Vec<Stuck> {
     list(
         &inner.db,
         "SELECT task_id, stage, role, run, task, enqueued_at FROM crew_queue
          WHERE workspace = ?1 AND task_id IS NOT NULL AND enqueued_at <= ?2
          ORDER BY priority DESC, enqueued_at, rowid LIMIT 20",
-        params![n, now - WAIT],
+        params![n, now - least],
         |r| {
             Ok((
                 Stuck {
@@ -348,7 +348,7 @@ pub(super) fn waiting(inner: &Inner, n: u32, map: &CrewMap, now: i64) -> Vec<(St
     if free(inner, n).is_empty() {
         return Vec::new();
     }
-    stuck(inner, n, map, now)
+    stuck(inner, n, map, WAIT, now)
         .into_iter()
         .filter(|t| !captain::guarded(map, &t.stage))
         .map(|t| (format!("wait:{}:{}", t.id, t.doubled(now)), t.words(now)))

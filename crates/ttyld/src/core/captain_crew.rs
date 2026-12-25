@@ -1,12 +1,14 @@
 //! The Captain starts and closes mates (core/captain.rs runs the actions).
 //!
-//! What the owner asks for, it does, as long as a mate it closes has nothing
-//! in hand. By itself it goes no further than getting the tasks worked on
-//! takes:
+//! A mate the owner asks for (`asked`) it starts, and one they want closed it
+//! closes, as long as that one has nothing in hand. What it comes up with by
+//! itself, in an answer to the owner too, goes no further than getting the
+//! tasks worked on takes:
 //!
 //! - it **starts** a mate only for a role of the map, while work waits there
 //!   that no free mate can take, with room on this Mac, and at most
-//!   [`MAX_OWN`] of its own at a time;
+//!   [`MAX_OWN`] of its own at a time. In an answer to the owner that is at
+//!   once; on its own look the work had some minutes to find a mate;
 //! - it **closes** a mate only after it did nothing for long ([`RESTING`],
 //!   or [`OWN_RESTING`] for one it started itself), never the lead, a pinned
 //!   mate, one a routine writes to, or the last one of a stage;
@@ -21,6 +23,7 @@ use serde::Deserialize;
 use ttyl_api::api::{MapMode, MateView, RouterSteer, Steer};
 
 use super::crew::CrewMap;
+use super::router_chat::Wanted;
 use super::steer::{Settings, OWNER};
 use super::{
     bounds, captain, captain_sense, crew_map_apply as apply, crew_queue, crew_waits, factory,
@@ -52,6 +55,8 @@ pub(super) struct Start {
     pub why: String,
     /// What it runs on, when the owner named it.
     pub model: Option<String>,
+    /// The owner's message asks for this mate.
+    pub asked: bool,
 }
 
 /// A mate the Captain closes.
@@ -60,6 +65,24 @@ pub(super) struct Start {
 pub(super) struct Close {
     pub mate: String,
     pub why: String,
+    /// The owner's message asks to close it.
+    pub asked: bool,
+}
+
+/// What has the Captain act.
+#[derive(Clone, Copy)]
+pub(super) enum By<'a> {
+    /// Its own look at the crew: nobody asked for anything.
+    Look,
+    /// A message of the owner, and the tasks its answer queues for it.
+    Owner(&'a [Wanted]),
+}
+
+impl By<'_> {
+    /// Whether the owner asked for the change its answer marks as `asked`.
+    fn asked(self, marked: bool) -> bool {
+        marked && matches!(self, By::Owner(_))
+    }
 }
 
 fn yes(db: &Connection, sql: &str, p: impl rusqlite::Params, unsure: bool) -> bool {
@@ -173,7 +196,7 @@ pub(super) fn short(
 ) -> Vec<(String, String, String)> {
     let someone = !captain_sense::free(inner, n).is_empty();
     let mut coming_for: std::collections::HashMap<String, usize> = Default::default();
-    captain_sense::stuck(inner, n, map, now)
+    captain_sense::stuck(inner, n, map, captain_sense::WAIT, now)
         .into_iter()
         .filter(|t| !someone || captain::guarded(map, &t.stage))
         .filter(|t| now - t.at >= patience(inner, n, &t.role))
@@ -203,6 +226,31 @@ pub(super) fn short(
             )
         })
         .collect()
+}
+
+/// Whether one more mate of `role` would have something to do at once: with
+/// `tasks` about to be queued, more waits than there are mates to take it.
+fn needed(inner: &Inner, n: u32, map: &CrewMap, role: &str, tasks: &[Wanted], now: i64) -> bool {
+    let new = tasks.iter().filter_map(|t| {
+        let named = t.stage.as_deref().and_then(|s| map.stage(s));
+        let s = named.or(map.stages.first())?;
+        Some((s.name.clone(), s.role.clone()))
+    });
+    let queued = captain_sense::stuck(inner, n, map, 0, now)
+        .into_iter()
+        .map(|t| (t.stage, t.role));
+    let work: Vec<(String, String)> = new.chain(queued).collect();
+    // One that was only just started counts: it has its task coming.
+    let can = |l: &&Live| crew_queue::has_free_lane(inner, &l.rec.id) || coming(inner, l);
+    let own = crew_queue::role_mates(inner, n, role)
+        .into_iter()
+        .filter(can)
+        .count();
+    let theirs = || work.iter().filter(|(_, r)| r == role);
+    // Behind a guard only a mate of the role can take it, else anyone free.
+    theirs().count() > own
+        && (theirs().filter(|(s, _)| captain::guarded(map, s)).count() > own
+            || work.len() > router::seated(inner, n).into_iter().filter(can).count())
 }
 
 /// What mate `l` still has in hand, so it can't be closed.
@@ -362,14 +410,15 @@ impl Core {
             })
     }
 
-    /// Starts a mate for `s.role` in workspace `n`. `asked` is whether the
-    /// owner's own message led to it.
+    /// Starts a mate for `s.role` in workspace `n`: what came of it, and what
+    /// the owner has to know when it can't run yet.
     pub(super) fn start_mate(
         &self,
         n: u32,
         s: &Start,
-        asked: bool,
-    ) -> std::result::Result<String, String> {
+        by: By,
+    ) -> std::result::Result<(String, Option<String>), String> {
+        let asked = by.asked(s.asked);
         let role = captain::name_of(&s.role);
         let why = captain::flat(&s.why).ok_or("say `why` in one line, for the owner")?;
         if role.is_empty() {
@@ -395,10 +444,13 @@ impl Core {
                 if let Some(no) = cant_start(&inner, n, &map, &role, now) {
                     return Err(no);
                 }
-                if !short(&inner, n, &map, now)
-                    .iter()
-                    .any(|(r, _, _)| *r == role)
-                {
+                let need = match by {
+                    By::Look => short(&inner, n, &map, now)
+                        .iter()
+                        .any(|(r, _, _)| *r == role),
+                    By::Owner(tasks) => needed(&inner, n, &map, &role, tasks, now),
+                };
+                if !need {
                     return Err(format!(
                         "nothing needs another `{role}`: `give` what waits to a free mate, or \
                          let the ones there are finish"
@@ -440,11 +492,23 @@ impl Core {
             apply::follow_crew(&inner.db, n, &seen);
         }
         Self::audit(&inner, "captain_start", Some(&mate.id), &why);
-        Ok(format!(
+        // The owner asked, so it is there, but it has to wait its turn.
+        let waits = inner
+            .live
+            .get(&mate.id)
+            .is_some_and(|l| l.asleep.is_some())
+            .then(|| {
+                format!(
+                    "{name} has no room to run on this machine yet: it starts working when \
+                     another mate is done."
+                )
+            });
+        let line = format!(
             "#{} {name} is starting as `{role}`. What is queued for `{role}` goes to it once it \
              is up; you can `give` it one task already",
             mate.number
-        ))
+        );
+        Ok((line, waits))
     }
 
     /// Closes mate `c.mate` of workspace `n`. Its sessions stay, and it can
@@ -453,8 +517,9 @@ impl Core {
         &self,
         n: u32,
         c: &Close,
-        asked: bool,
+        by: By,
     ) -> std::result::Result<String, String> {
+        let asked = by.asked(c.asked);
         let why = captain::flat(&c.why).ok_or("say `why` in one line, for the owner")?;
         let (id, label) = {
             let mut inner = self.lock();

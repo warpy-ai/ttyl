@@ -37,7 +37,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use ttyl_api::api::{MapMode, RouterPick};
 
-use super::captain_crew::{self, Close, Start};
+use super::captain_crew::{self, By, Close, Start};
 use super::captain_sense::{self, Look};
 use super::crew::{self, CrewMap, Edge, Stage};
 use super::quick::Ask;
@@ -726,6 +726,7 @@ impl Core {
         let (mut consulted, mut mapped) = (false, false);
         let mut started: Vec<String> = Vec::new();
         let mut unmade: Vec<String> = Vec::new();
+        let mut waiting: Vec<String> = Vec::new();
         for round in 0..=MAX_ROUNDS {
             let acts = std::mem::take(&mut a.acts);
             let consults = std::mem::take(&mut a.consults);
@@ -761,14 +762,19 @@ impl Core {
             // Mates before the map: a stage it adds needs one.
             let (mut now_started, had) = (Vec::new(), started.len());
             unmade.clear();
+            let by = match asked {
+                true => By::Owner(&a.tasks),
+                false => By::Look,
+            };
             for s in &acts.starts {
                 let role = name_of(&s.role);
                 if started[..had].contains(&role) {
                     continue;
                 }
-                let line = match self.start_mate(n, s, asked) {
-                    Ok(line) => {
+                let line = match self.start_mate(n, s, by) {
+                    Ok((line, waits)) => {
                         now_started.push(role);
+                        waiting.extend(waits);
                         line
                     }
                     Err(e) => {
@@ -829,7 +835,7 @@ impl Core {
                 told.push_str(&format!("\n{line}.\n"));
             }
             for c in &acts.closes {
-                let line = self.close_mate(n, c, asked).unwrap_or_else(|e| {
+                let line = self.close_mate(n, c, by).unwrap_or_else(|e| {
                     again = true;
                     unmade.push(format!("I couldn't close {}: {e}.", name_of(&c.mate)));
                     format!("NOT closed: {e}")
@@ -895,7 +901,8 @@ impl Core {
                 }
             }
         }
-        for note in notes.into_iter().chain(unmade).filter(|_| asked) {
+        let told_owner = notes.into_iter().chain(waiting).chain(unmade);
+        for note in told_owner.filter(|_| asked) {
             a.reply = format!("{}\n{note}", a.reply).trim().to_owned();
         }
         a

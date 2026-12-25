@@ -8,7 +8,7 @@ use super::router::{calls, routed_fixture};
 use super::router_chat::{coding_card, coding_fixture, sequence};
 use super::*;
 use crate::core::captain::{EdgeEdit, Give, MapEdit, Shaped, StageEdit};
-use crate::core::captain_crew::{Close, Start};
+use crate::core::captain_crew::{By, Close, Start};
 use ttyl_api::api::{MapMode, MapProposalAnswer, PutCrewMapSettings};
 
 const HOUR: i64 = 3_600_000;
@@ -851,6 +851,7 @@ fn start(role: &str) -> Start {
         role: role.into(),
         why: "Reviews pile up".into(),
         model: None,
+        asked: false,
     }
 }
 
@@ -858,6 +859,15 @@ fn close(mate: &str) -> Close {
     Close {
         mate: mate.into(),
         why: "It did nothing for days".into(),
+        asked: false,
+    }
+}
+
+/// [`close`] as the owner asked for it.
+fn asked(mate: &str) -> Close {
+    Close {
+        asked: true,
+        ..close(mate)
     }
 }
 
@@ -907,7 +917,10 @@ async fn with_everyone_busy_it_starts_a_mate_without_asking_and_undo_closes_it()
     let now = now_ms();
     watch(&f, now).await;
     assert_eq!(calls(&f), 0);
-    let no = f.core.start_mate(1, &start("review"), false).unwrap_err();
+    let no = f
+        .core
+        .start_mate(1, &start("review"), By::Look)
+        .unwrap_err();
     assert!(no.contains("nothing needs another `review`"), "{no}");
 
     run_sql(
@@ -934,7 +947,10 @@ async fn with_everyone_busy_it_starts_a_mate_without_asking_and_undo_closes_it()
     assert!(f.core.undo_steer(1, &line.id).is_err());
     // The owner didn't want it: not again today, and the card is back.
     review_waits(&f, "t2", 30);
-    let no = f.core.start_mate(1, &start("review"), false).unwrap_err();
+    let no = f
+        .core
+        .start_mate(1, &start("review"), By::Look)
+        .unwrap_err();
     assert!(no.contains("the owner closed a `review`"), "{no}");
     f.core.propose_mates(now + HOUR);
     let chat = f.core.router_chat(1).unwrap().messages;
@@ -963,7 +979,7 @@ async fn the_card_asks_the_owner_when_the_captain_cant_run_to_start_one() {
 
 #[test]
 fn by_itself_it_starts_only_what_the_waiting_work_needs() {
-    let no = |f: &Fixture, role: &str| f.core.start_mate(1, &start(role), false).unwrap_err();
+    let no = |f: &Fixture, role: &str| f.core.start_mate(1, &start(role), By::Look).unwrap_err();
     // The owner keeps the crew.
     let f = crew(MapMode::Manual);
     all_busy_but(&f, &[]);
@@ -984,7 +1000,7 @@ fn by_itself_it_starts_only_what_the_waiting_work_needs() {
         review_waits(&f, t, 30);
     }
     for _ in 0..3 {
-        f.core.start_mate(1, &start("review"), false).unwrap();
+        f.core.start_mate(1, &start("review"), By::Look).unwrap();
         all_busy_but(&f, &["lead", "eng", "review"]);
     }
     assert!(no(&f, "review").contains("3 mates you started"));
@@ -1010,7 +1026,7 @@ async fn the_owner_asks_for_a_mate_and_it_gets_the_first_task() {
     sequence(
         &f,
         &[r##"{"reply": "A second reviewer is on it.",
-            "start": [{"role": "review", "why": "You asked for one"}],
+            "start": [{"role": "review", "why": "You asked for one", "asked": true}],
             "tasks": [{"task": "Review the feed PR", "stage": "review", "mate": "review-2"}]}"##],
     );
     let chat = f
@@ -1032,14 +1048,158 @@ async fn the_owner_asks_for_a_mate_and_it_gets_the_first_task() {
     super::bounds::put(&f, Some(only)).unwrap();
     let mut s = start("review");
     s.model = Some("codex/gpt-5.5".into());
-    let no = f.core.start_mate(1, &s, true).unwrap_err();
+    s.asked = true;
+    let no = f.core.start_mate(1, &s, By::Owner(&[])).unwrap_err();
     assert!(no.contains("bounds") || no.contains("installed"), "{no}");
+}
+
+#[tokio::test]
+async fn work_the_owner_brings_gets_a_mate_at_once_when_nobody_is_free() {
+    let brings = r##"{"reply": "On it.", "start": [{"role": "review", "why": "All are busy"}],
+        "tasks": [{"task": "Review the feed PR", "stage": "review", "mate": "review-2"}]}"##;
+    let f = crew(MapMode::Propose);
+    all_busy_but(&f, &[]);
+    sequence(&f, &[brings]);
+    let chat = f.core.router_say(1, "review the feed PR").await.unwrap();
+    let task = &chat
+        .messages
+        .iter()
+        .flat_map(|m| &m.tasks)
+        .next()
+        .unwrap()
+        .id;
+    assert_eq!(holder(&f, task).as_deref(), Some("review-2"));
+    // It is the Captain's own, so it counts as one and closes sooner.
+    let own: bool = one(&f, "SELECT asked = 0 FROM captain_crew");
+    assert!(own);
+
+    // A free mate takes it instead, and in Manual the crew is the owner's.
+    for (mode, spare, why) in [
+        (MapMode::Propose, &["eng"][..], "nothing needs another"),
+        (MapMode::Manual, &[][..], "the owner decides"),
+    ] {
+        let f = crew(mode);
+        all_busy_but(&f, spare);
+        sequence(&f, &[brings, r##"{"reply": "It is queued."}"##]);
+        let chat = f.core.router_say(1, "review the feed PR").await.unwrap();
+        assert_eq!(open(&f).len(), 3);
+        assert!(heard(&f, 2).contains(why), "{}", heard(&f, 2));
+        assert!(chat.messages.iter().any(|m| !m.tasks.is_empty()));
+    }
+}
+
+#[test]
+fn in_an_answer_its_own_ideas_keep_to_the_limits() {
+    let f = crew(MapMode::Auto);
+    all_busy_but(&f, &[]);
+    let tasks = |k: usize| {
+        let mut t = crate::core::router_chat::Wanted::from("Review it");
+        t.stage = Some("review".into());
+        vec![t; k]
+    };
+    let begin = |s: &Start, k: usize| f.core.start_mate(1, s, By::Owner(&tasks(k)));
+    // One mate a task, the one on its way included.
+    assert!(begin(&start("review"), 0).is_err());
+    begin(&start("review"), 1).unwrap();
+    let no = begin(&start("review"), 1).unwrap_err();
+    assert!(no.contains("nothing needs another"), "{no}");
+    begin(&start("review"), 2).unwrap();
+    begin(&start("review"), 3).unwrap();
+    let no = begin(&start("review"), 9).unwrap_err();
+    assert!(no.contains("3 mates you started"), "{no}");
+    // The owner may ask for more.
+    let mut s = start("review");
+    s.asked = true;
+    begin(&s, 0).unwrap();
+    // On its own look the mark means nothing.
+    assert!(f.core.start_mate(1, &s, By::Look).is_err());
+
+    // It closes the lead when asked, not as an idea of its own.
+    let f = crew(MapMode::Auto);
+    rested(&f, "lead", 9 * 24 * HOUR);
+    let no = f.core.close_mate(1, &close("lead"), By::Owner(&[]));
+    assert!(no.is_err_and(|e| e.contains("leads")));
+    assert!(f.core.close_mate(1, &asked("lead"), By::Look).is_err());
+    f.core
+        .close_mate(1, &asked("lead"), By::Owner(&[]))
+        .unwrap();
+}
+
+#[test]
+fn two_pieces_of_work_the_owner_brings_get_a_mate_each() {
+    let f = crew(MapMode::Auto);
+    all_busy_but(&f, &[]);
+    let first = {
+        let inner = f.core.lock();
+        let map = crate::core::factory::crew_map(&inner.db, &inner.data_dir, 1).map;
+        map.stages[0].clone()
+    };
+    assert_ne!(first.role, "review");
+    let mut review = crate::core::router_chat::Wanted::from("Review it");
+    review.stage = Some("review".into());
+    // The other names no stage, so it enters at the first.
+    let tasks = [review, "Build it".into()];
+    let by = By::Owner(&tasks);
+    f.core.start_mate(1, &start("review"), by).unwrap();
+    f.core.start_mate(1, &start(&first.role), by).unwrap();
+    assert!(f.core.start_mate(1, &start("review"), by).is_err());
+    assert_eq!(open(&f).len(), 5);
+}
+
+#[tokio::test]
+async fn without_memory_it_starts_none_by_itself_and_says_when_an_asked_one_waits() {
+    use crate::host::{Memory, Pressure};
+    let f = crew(MapMode::Auto);
+    all_busy_but(&f, &[]);
+    f.core.simulate_memory(Memory {
+        free: Some(1 << 30),
+        total: Some(16 << 30),
+        pressure: Some(Pressure::Critical),
+    });
+    {
+        // None of them can settle to make room.
+        let mut inner = f.core.lock();
+        for l in inner.live.values_mut() {
+            l.background = vec![ttyl_api::channel::BackgroundCommand {
+                id: "bg".into(),
+                command: "cargo test".into(),
+                started_at: now_ms(),
+            }];
+        }
+    }
+    let tasks = [{
+        let mut t = crate::core::router_chat::Wanted::from("Review it");
+        t.stage = Some("review".into());
+        t
+    }];
+    let by = By::Owner(&tasks);
+    let no = f.core.start_mate(1, &start("review"), by).unwrap_err();
+    assert!(no.contains("memory"), "{no}");
+    assert_eq!(open(&f).len(), 3);
+    let mut s = start("review");
+    s.asked = true;
+    let (_, waits) = f.core.start_mate(1, &s, by).unwrap();
+    assert!(waits.is_some_and(|w| w.contains("no room to run")));
+    // The owner reads it under the Captain's words.
+    sequence(
+        &f,
+        &[
+            r##"{"reply": "Done.", "start": [{"role": "review", "why": "You asked", "asked": true}]}"##,
+        ],
+    );
+    let chat = f.core.router_say(1, "start a reviewer").await.unwrap();
+    let said = &chat
+        .messages
+        .iter()
+        .rfind(|m| m.role == "router" && m.steer.is_none());
+    let said = &said.unwrap().text;
+    assert!(said.contains("review-3 has no room to run"), "{said}");
 }
 
 #[tokio::test]
 async fn a_mate_it_cant_start_is_said_in_the_reply() {
     let f = crew(MapMode::Auto);
-    let bad = r##"{"reply": "Done.", "start": [{"role": "Not A Name!", "why": "You asked"}]}"##;
+    let bad = r##"{"reply": "Done.", "start": [{"role": "Not A Name!", "why": "You asked", "asked": true}]}"##;
     sequence(&f, &[bad, bad, bad, bad]);
     let chat = f.core.router_say(1, "start one").await.unwrap();
     let last = chat.messages.last().unwrap();
@@ -1067,7 +1227,10 @@ async fn it_closes_a_mate_that_rested_for_days_and_undo_brings_it_back_to_stay()
     f.core.undo_steer(1, &line.id).unwrap();
     assert!(open(&f).contains(&"review-2".to_owned()));
     rested(&f, "review-2", 9 * 24 * HOUR);
-    let no = f.core.close_mate(1, &close("review-2"), false).unwrap_err();
+    let no = f
+        .core
+        .close_mate(1, &close("review-2"), By::Look)
+        .unwrap_err();
     assert!(no.contains("the owner pinned"), "{no}");
 }
 
@@ -1077,7 +1240,7 @@ fn by_itself_it_closes_no_mate_the_crew_or_the_owner_needs() {
     for m in ["review-2", "web"] {
         named(&f.core, m, None);
     }
-    let no = |mate: &str| f.core.close_mate(1, &close(mate), false).unwrap_err();
+    let no = |mate: &str| f.core.close_mate(1, &close(mate), By::Look).unwrap_err();
     for m in ["lead", "eng", "review", "review-2", "web"] {
         rested(&f, m, 9 * 24 * HOUR);
     }
@@ -1113,13 +1276,18 @@ fn by_itself_it_closes_no_mate_the_crew_or_the_owner_needs() {
             now_ms()
         ),
     );
-    f.core.close_mate(1, &close("review-2"), false).unwrap();
+    f.core.close_mate(1, &close("review-2"), By::Look).unwrap();
 
     // Work in hand stops the owner's word too.
     all_busy_but(&f, &["lead"]);
-    let busy = f.core.close_mate(1, &close("web"), true).unwrap_err();
+    let busy = f
+        .core
+        .close_mate(1, &asked("web"), By::Owner(&[]))
+        .unwrap_err();
     assert!(busy.contains("still has a task open"), "{busy}");
     run_sql(&f, "DELETE FROM crew_claims");
-    f.core.close_mate(1, &close("#2 eng"), true).unwrap();
+    f.core
+        .close_mate(1, &asked("#2 eng"), By::Owner(&[]))
+        .unwrap();
     assert_eq!(open(&f), ["lead", "review", "web"]);
 }
