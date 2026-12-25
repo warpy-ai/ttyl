@@ -663,9 +663,15 @@ impl Core {
         // not hold up the roster or the mates after it (#476).
         for (id, spec) in specs {
             if self.engine.alive(&id) == Some(false) {
-                if let Some(l) = self.lock().live.get_mut(&id) {
+                let mut inner = self.lock();
+                // Its worker went with the last ttyld, and what it had in hand
+                // with it: the mate would show as running on it, doing nothing,
+                // until it counted as stalled.
+                requeue_unanswered(&inner, &id)?;
+                if let Some(l) = inner.live.get_mut(&id) {
                     l.starting = true;
                 }
+                drop(inner);
                 self.start_later(spec, "could not restart");
             }
         }
@@ -4123,6 +4129,17 @@ impl Core {
                 return Ok(false);
             }
         }
+        // Leaving a session stops its worker as the wrap-up's answer lands, so
+        // the mate never sees it arrive, and sends it again when it is back
+        // there. Refused, its turn still answers the message it is for.
+        if let Some(m) = msg_id.as_deref() {
+            if wrap_up::over(&inner.db, mate_id, m).map_err(|e| e.to_string())? {
+                return Err(
+                    "that wrap-up is over and needs no reply; answer the message you got last"
+                        .into(),
+                );
+            }
+        }
         let live = &inner.live[mate_id];
         let active = live.turns.last().filter(|t| t.ended_at.is_none());
         let turn = router_chat::mate_turn(
@@ -4675,8 +4692,9 @@ impl Core {
     }
 }
 
-/// What a stalled session was given and never answered goes out again,
-/// to the session that replaces it, as it does when a channel drops.
+/// What a session that stalled, or ended with the last ttyld, was given and
+/// never answered goes out again, to the one that replaces it, as it does
+/// when a channel drops.
 fn requeue_unanswered(inner: &Inner, id: &str) -> rusqlite::Result<()> {
     inner.db.execute(
         "UPDATE messages SET delivered_at = NULL

@@ -130,6 +130,7 @@ With dozens of mates, sending every message and status change to everyone bloats
 - **No model call.** The plan had a fast-model score; v1 is a deterministic local scorer in `core/crew_feed.rs`. A free filter drops most events first. What's left is scored on signals: the mate's own run, a mention, references, the stage, a file clash, and words from the task. The weights are constants, to tune with real traffic. Whether a model score (#569) is needed at all is decided after real use.
 - **Urgent (0.9 and up)** arrives as the mate's next message at the turn boundary.
 - **Digest (0.6 and up, 5 slots)** is appended to the next message, one line per item.
+- **A handoff is never urgent.** Whoever it is for gets it as a message of its own. To the others it is at most a digest line, and the feed tells them not to start a task they only read about there: as an urgent message, one task was sometimes done by two mates.
 - **Held items** carry a code: `filtered`, `low`, `folded` (ten CI updates on one PR become one line) or `slots` (past the digest's 5). The `feed` tool with `why` shows them, so nothing vanishes silently.
 - The mate's own CI events are skipped, because the PR watcher already wakes it. Stale urgent items fall to the digest.
 - ttyld has no per-lane feed yet: a run filter stands in until phase 6.
