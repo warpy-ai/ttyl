@@ -531,14 +531,17 @@ impl Core {
     /// mate… Start review-2?`). A stage whose mates are all busy once its
     /// oldest task has waited [`PROPOSE_AFTER_MS`]; asked again only when
     /// that wait has doubled since the last card. A role nobody fills gets its
-    /// card at once: no wait ends that.
+    /// card at once: no wait ends that. Runs the owner paused don't count.
     pub(super) fn propose_mates(&self, now: i64) {
         let inner = self.lock();
         type Row = (u32, String, String, String, i64, i64);
         let rows: Vec<Row> = {
             let Ok(mut stmt) = inner.db.prepare(
                 "SELECT workspace, stage, role, run, MIN(enqueued_at), COUNT(*)
-                 FROM crew_queue GROUP BY workspace, stage",
+                 FROM crew_queue q
+                 WHERE NOT EXISTS (SELECT 1 FROM crew_run_holds h
+                                   WHERE h.workspace = q.workspace AND h.run = q.run)
+                 GROUP BY workspace, stage",
             ) else {
                 return;
             };

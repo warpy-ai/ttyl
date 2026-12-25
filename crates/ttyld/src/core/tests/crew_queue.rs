@@ -367,6 +367,41 @@ async fn a_stage_whose_mates_are_all_busy_proposes_another_and_asks_again_when_t
     assert_eq!(proposals(&f).len(), 2);
 }
 
+/// A paused run waits for the owner, not for a mate: it neither asks for one
+/// nor adds to the count and the wait of a card about other work.
+#[tokio::test]
+async fn paused_runs_dont_propose_another_mate() {
+    let f = fixture();
+    team_on(&f);
+    by_hand(&f);
+    review_profile(&f);
+    let eng = named(&f.core, "eng", None);
+    let (_ec, _erx) = connect(&f.core, &eng.id);
+    let r = named(&f.core, "review", Some("review"));
+    let (_rc, _rrx) = connect(&f.core, &r.id);
+    busy(&f, &r.id);
+    let min = 60_000;
+    let t0 = now_ms();
+    stage_handoff(&f, &eng.id, "r_a", "PR 1", t0);
+    f.core.hold_run("r_a", true).unwrap();
+    f.core.propose_mates(t0 + 60 * min);
+    assert_eq!(proposals(&f), Vec::<String>::new());
+    // Other work in the stage is counted, and timed, without it.
+    stage_handoff(&f, &eng.id, "r_b", "PR 2", t0 + 60 * min);
+    f.core.propose_mates(t0 + 64 * min);
+    assert_eq!(proposals(&f), Vec::<String>::new());
+    f.core.propose_mates(t0 + 65 * min);
+    let p = proposals(&f);
+    assert_eq!(p.len(), 1, "{p:?}");
+    assert!(p[0].contains("1 waiting, the oldest for 5 min"), "{p:?}");
+    // Resumed, it counts again.
+    f.core.hold_run("r_a", false).unwrap();
+    f.core.propose_mates(t0 + 66 * min);
+    let p = proposals(&f);
+    assert_eq!(p.len(), 2, "{p:?}");
+    assert!(p[1].contains("2 waiting, the oldest for 66 min"), "{p:?}");
+}
+
 /// A card of the router chat waiting on `busy` review, with its id.
 fn proposal_card() -> (Fixture, String, MateView, MateView) {
     let f = fixture();
