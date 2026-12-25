@@ -2586,6 +2586,58 @@ async fn reopened_core_keeps_open_mates() {
     assert_eq!(core.messages(&id, None, 10).unwrap()[0].text, "remember me");
 }
 
+/// An engine whose workers end with their ttyld, as the headless ones do.
+struct Gone;
+
+impl crate::engine::Engine for Gone {
+    fn start(&self, _spec: &crate::engine::LaunchSpec) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn stop(&self, _mate_id: &str) {}
+    fn alive(&self, _mate_id: &str) -> Option<bool> {
+        Some(false)
+    }
+}
+
+#[tokio::test]
+async fn what_a_mate_had_in_hand_when_ttyld_stopped_goes_out_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = Config {
+        data_dir: dir.path().join("data"),
+        profiles_dir: dir.path().join("profiles"),
+        memory_dir: dir.path().join("memory"),
+        channel_command: vec!["bun".into(), "x.ts".into()],
+    };
+    std::fs::create_dir_all(&cfg.data_dir).unwrap();
+    let db_path = cfg.data_dir.join("mate.db");
+    let start = || {
+        let db = crate::db::open(&db_path).unwrap();
+        let core = Core::new(cfg.clone(), Arc::new(Gone), db).unwrap();
+        core.set_hub_url("ws://127.0.0.1:1/channel".into()).unwrap();
+        core
+    };
+    let id = {
+        let core = start();
+        let a = new(&core);
+        let (conn, mut rx) = connect(&core, &a.id);
+        core.send(to(&[&a.id], "say hi")).unwrap();
+        events(&mut rx);
+        reply(&core, &a.id, conn, "hi");
+        core.send(to(&[&a.id], "run the tests")).unwrap();
+        assert_eq!(events(&mut rx).len(), 1);
+        a.id
+    };
+    let core = start();
+    let (_conn, mut rx) = connect(&core, &id);
+    let got: Vec<String> = events(&mut rx)
+        .into_iter()
+        .filter(|(_, m)| m.kind == EventKind::Chat)
+        .map(|(text, _)| text)
+        .collect();
+    assert_eq!(got.len(), 1, "only what it hadn't answered: {got:?}");
+    assert!(got[0].starts_with("run the tests"), "{got:?}");
+}
+
 /// An engine whose sessions are gone and whose start waits to be let go.
 struct SlowRestart {
     release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
