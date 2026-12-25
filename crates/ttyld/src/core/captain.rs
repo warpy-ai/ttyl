@@ -8,7 +8,9 @@
 //! - `look`: search earlier sessions, or read a run or a stage;
 //! - `give`: hand queued work to a free mate, whatever stages it works;
 //! - `move`: put queued work in another stage;
-//! - `map`: add, change or remove stages of the crew map.
+//! - `map`: add, change or remove stages of the crew map;
+//! - `start` and `close`: add a mate, or close an idle one
+//!   (core/captain_crew.rs).
 //!
 //! Its objective is to get the tasks worked on, without asking the owner. It
 //! runs when the owner says something, and by itself within minutes of work
@@ -35,13 +37,14 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use ttyl_api::api::{MapMode, RouterPick};
 
+use super::captain_crew::{self, Close, Start};
 use super::captain_sense::{self, Look};
 use super::crew::{self, CrewMap, Edge, Stage};
 use super::quick::Ask;
 use super::router_chat::{self, Answer};
 use super::{
     crew_map_apply as apply, crew_map_pins as pins, crew_map_route, crew_queue, crew_waits,
-    factory, new_id, now_ms, router, truncate, workspaces, Core, CoreError, Inner,
+    factory, new_id, now_ms, router, truncate, workspaces, Core, CoreError, Inner, Live,
 };
 
 /// How the Captain reads what the mates it asked say back.
@@ -60,6 +63,8 @@ mate could answer.\n\
 const MAX_ROUNDS: usize = 3;
 const MAX_LOOKS: usize = 3;
 const MAX_MOVES: usize = 10;
+/// Mates one answer may start.
+const MAX_STARTS: usize = 3;
 /// The Captain looks by itself at most this often: for the map, after a mate
 /// or a repo changed, and when work waits.
 const EVERY: i64 = 60 * 60_000;
@@ -126,6 +131,8 @@ pub(super) struct Acts {
     pub look: Vec<Look>,
     pub gives: Vec<Give>,
     pub moves: Vec<Move>,
+    pub starts: Vec<Start>,
+    pub closes: Vec<Close>,
     pub map: Option<MapEdit>,
     /// Actions it wrote in a way ttyld can't read, with why.
     pub unread: Vec<String>,
@@ -160,6 +167,8 @@ impl Acts {
             look: many(obj.get("look"), "look", MAX_LOOKS, &mut unread),
             gives: many(obj.get("give"), "give", MAX_MOVES, &mut unread),
             moves: many(obj.get("move"), "move", MAX_MOVES, &mut unread),
+            starts: many(obj.get("start"), "start", MAX_STARTS, &mut unread),
+            closes: many(obj.get("close"), "close", MAX_MOVES, &mut unread),
             map: many(obj.get("map"), "map", 1, &mut unread).pop(),
             unread,
         }
@@ -169,6 +178,8 @@ impl Acts {
         self.look.is_empty()
             && self.gives.is_empty()
             && self.moves.is_empty()
+            && self.starts.is_empty()
+            && self.closes.is_empty()
             && self.map.is_none()
             && self.unread.is_empty()
     }
@@ -185,12 +196,12 @@ pub(super) enum Shaped {
 }
 
 /// A value on one line, as the map file holds it; empty is none.
-fn flat(s: &str) -> Option<String> {
+pub(super) fn flat(s: &str) -> Option<String> {
     let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
     (!s.is_empty()).then_some(s)
 }
 
-fn name_of(s: &str) -> String {
+pub(super) fn name_of(s: &str) -> String {
     s.trim().trim_matches('`').trim().to_owned()
 }
 
@@ -382,6 +393,22 @@ pub(super) fn looked(db: &Connection, n: u32, since: i64, map: bool) -> bool {
     .unwrap_or(false)
 }
 
+/// The mate of workspace `n` the Captain means by `want`: a number, a name,
+/// both, or an id.
+pub(super) fn find_mate<'a>(inner: &'a Inner, n: u32, want: &str) -> Result<&'a Live, String> {
+    let want = name_of(want);
+    let named = want.trim_start_matches('#');
+    router::seated(inner, n)
+        .into_iter()
+        .find(|l| {
+            l.rec.id == named
+                || l.label() == want
+                || l.rec.number.to_string() == named
+                || l.rec.name.as_deref() == Some(named)
+        })
+        .ok_or_else(|| format!("there is no mate `{want}` here"))
+}
+
 /// Puts queued `task` of workspace `n` in stage `to`.
 fn move_task(inner: &Inner, n: u32, map: &CrewMap, m: &Move) -> Result<String, String> {
     let db = &inner.db;
@@ -428,7 +455,7 @@ impl Core {
     /// Hands queued task `g.task` of workspace `n` to mate `g.mate` now, in
     /// whatever stage it waits.
     pub(super) fn give_task(&self, n: u32, g: &Give) -> Result<String, String> {
-        let (task, want) = (g.task.trim(), name_of(&g.mate));
+        let task = g.task.trim();
         let (id, label) = {
             let mut inner = self.lock();
             type Row = (String, String, String, String, String, Option<String>, i64);
@@ -462,21 +489,12 @@ impl Core {
                     "work enters `{stage}` through a guard: `{task}` waits for a mate of it"
                 ));
             }
-            let named = want.trim_start_matches('#');
-            let (id, label, own) = router::seated(&inner, n)
-                .into_iter()
-                .find(|l| {
-                    l.rec.id == named
-                        || l.label() == want
-                        || l.rec.number.to_string() == named
-                        || l.rec.name.as_deref() == Some(named)
-                })
-                .map(|l| {
-                    let own = crew_queue::serves(l.rec.name.as_deref(), &l.rec.profile, &role);
-                    (l.rec.id.clone(), l.label(), own)
-                })
-                .ok_or_else(|| format!("there is no mate `{want}` here"))?;
-            if !crew_queue::has_free_lane(&inner, &id) {
+            let l = find_mate(&inner, n, &g.mate)?;
+            let own = crew_queue::serves(l.rec.name.as_deref(), &l.rec.profile, &role);
+            let (id, label) = (l.rec.id.clone(), l.label());
+            // One that is starting gets it as its first message.
+            let coming = captain_crew::coming(&inner, l);
+            if !coming && !crew_queue::has_free_lane(&inner, &id) {
                 return Err(format!("{label} isn't free"));
             }
             if id == from {
@@ -614,7 +632,8 @@ impl Core {
             }
         }
         if !asked {
-            // It can't start a mate: such a stage would hold work forever.
+            // It starts mates only for the stages there are, so such a stage
+            // would hold work forever.
             let had = apply::empty_roles(&inner.db, n, &before);
             let empty = apply::empty_roles(&inner.db, n, &after);
             if let Some((role, _)) = empty.iter().find(|(r, _)| had.iter().all(|(h, _)| h != r)) {
@@ -705,6 +724,8 @@ impl Core {
         let mut told = String::new();
         let mut notes: Vec<String> = Vec::new();
         let (mut consulted, mut mapped) = (false, false);
+        let mut started: Vec<String> = Vec::new();
+        let mut unmade: Vec<String> = Vec::new();
         for round in 0..=MAX_ROUNDS {
             let acts = std::mem::take(&mut a.acts);
             let consults = std::mem::take(&mut a.consults);
@@ -737,7 +758,29 @@ impl Core {
                 again = true;
                 told.push_str(&format!("\n{e}\n"));
             }
-            // The map first: work may move to a stage it adds.
+            // Mates before the map: a stage it adds needs one.
+            let (mut now_started, had) = (Vec::new(), started.len());
+            unmade.clear();
+            for s in &acts.starts {
+                let role = name_of(&s.role);
+                if started[..had].contains(&role) {
+                    continue;
+                }
+                let line = match self.start_mate(n, s, asked) {
+                    Ok(line) => {
+                        now_started.push(role);
+                        line
+                    }
+                    Err(e) => {
+                        again = true;
+                        unmade.push(format!("I couldn't start `{role}`: {e}."));
+                        format!("NOT started: {e}")
+                    }
+                };
+                told.push_str(&format!("\n{line}.\n"));
+            }
+            started.extend(now_started);
+            // The map before the work: it may move to a stage the map adds.
             if let Some(edit) = acts.map.filter(|_| !mapped) {
                 let (line, note) = match self.shape_map(n, &edit, asked) {
                     Shaped::Applied(what) => {
@@ -782,6 +825,14 @@ impl Core {
                 let line = self.give_task(n, g).unwrap_or_else(|e| {
                     again = true;
                     format!("Not given: {e}")
+                });
+                told.push_str(&format!("\n{line}.\n"));
+            }
+            for c in &acts.closes {
+                let line = self.close_mate(n, c, asked).unwrap_or_else(|e| {
+                    again = true;
+                    unmade.push(format!("I couldn't close {}: {e}.", name_of(&c.mate)));
+                    format!("NOT closed: {e}")
                 });
                 told.push_str(&format!("\n{line}.\n"));
             }
@@ -844,7 +895,7 @@ impl Core {
                 }
             }
         }
-        for note in notes.into_iter().filter(|_| asked) {
+        for note in notes.into_iter().chain(unmade).filter(|_| asked) {
             a.reply = format!("{}\n{note}", a.reply).trim().to_owned();
         }
         a
@@ -913,12 +964,18 @@ impl Core {
             }
             let map = factory::crew_map(&inner.db, &inner.data_dir, n).map;
             let mut found = captain_sense::waiting(&inner, n, &map, now);
+            found.extend(
+                captain_crew::short(&inner, n, &map, now)
+                    .into_iter()
+                    .map(|(_, key, words)| (key, words)),
+            );
             // A map kept by hand is the owner's; the work still has to move.
             let manual = apply::load_mode(&inner.db, n) == MapMode::Manual;
             let due = due.filter(|_| !manual && since(mapped) >= EVERY_DUE);
             let whole = !manual && (due.is_some() || since(mapped) >= EVERY);
             if whole {
                 found.extend(captain_sense::signals(&inner, n, &map, now));
+                found.extend(self.resting(&inner, n, &map, now));
             }
             let seen: Vec<String> = seen
                 .and_then(|s| serde_json::from_str(&s).ok())
@@ -995,7 +1052,11 @@ impl Core {
                  the one whose work and sessions come closest, or `move` it to a stage with a free \
                  mate. A task isn't kept waiting for the usual mate while any mate is free: any of \
                  them can investigate, plan or write a spec. Tasks about the same thing go to one \
-                 mate, one after the other: give the first and leave the rest. Don't ask the owner whether to; tell \
+                 mate, one after the other: give the first and leave the rest. When a line above says no mate is \
+                 free for a task, `start` one for its role. `close` each mate a line above says has \
+                 nothing in hand, and no other; keep one only when work that is queued or \
+                 running now needs it beside the free mates of its role. The chat shows the owner each start and close with your `why`, so leave \
+                 those out of `reply`. Don't ask the owner whether to; tell \
                  them after. Then, if the map caused it, fix it with `map`. A busy hour is no \
                  reason to redraw the map; a pattern is. You can't start tasks, consult or set \
                  bounds now. In `reply`, tell the owner in a line or two what you did and why, or \
@@ -1015,13 +1076,18 @@ impl Core {
         let left = {
             let inner = self.lock();
             let map = factory::crew_map(&inner.db, &inner.data_dir, n).map;
-            captain_sense::waiting(&inner, n, &map, now_ms())
+            let now = now_ms();
+            let short = captain_crew::short(&inner, n, &map, now);
+            captain_sense::waiting(&inner, n, &map, now)
+                .into_iter()
+                .map(|(_, words)| words)
+                .chain(short.into_iter().map(|(_, _, words)| words))
+                .collect::<Vec<String>>()
         };
         if !left.is_empty() {
-            let (left, free) = {
-                let inner = self.lock();
-                let left: Vec<String> = left.into_iter().map(|(_, w)| w).collect();
-                (left, captain_sense::free(&inner, n).join(", "))
+            let free = match captain_sense::free(&self.lock(), n) {
+                none if none.is_empty() => "nobody".to_owned(),
+                some => some.join(", "),
             };
             let again = format!(
                 "{prompt}\n\nYou answered: {}\nBut these still wait:\n{}\nFree right now: {free}. \

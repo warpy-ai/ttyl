@@ -16,6 +16,16 @@ pub(super) fn team_on(f: &Fixture) {
         .unwrap();
 }
 
+/// The owner keeps the crew by hand, so the Captain starts no mate and a
+/// stage with none free asks the owner (core/captain_crew.rs).
+pub(super) fn by_hand(f: &Fixture) {
+    f.core
+        .lock()
+        .db
+        .execute("UPDATE workspaces SET map_mode = 'manual'", [])
+        .unwrap();
+}
+
 pub(super) fn busy(f: &Fixture, id: &str) {
     f.core.send(to(&[id], "busy")).unwrap();
 }
@@ -332,6 +342,7 @@ fn proposals(f: &Fixture) -> Vec<String> {
 async fn a_stage_whose_mates_are_all_busy_proposes_another_and_asks_again_when_the_wait_doubles() {
     let f = fixture();
     team_on(&f);
+    by_hand(&f);
     review_profile(&f);
     let eng = named(&f.core, "eng", None);
     let (_ec, _erx) = connect(&f.core, &eng.id);
@@ -360,6 +371,7 @@ async fn a_stage_whose_mates_are_all_busy_proposes_another_and_asks_again_when_t
 fn proposal_card() -> (Fixture, String, MateView, MateView) {
     let f = fixture();
     team_on(&f);
+    by_hand(&f);
     review_profile(&f);
     let eng = named(&f.core, "eng", None);
     let (_ec, _erx) = connect(&f.core, &eng.id);
@@ -536,6 +548,7 @@ async fn start_works_when_roles_are_mate_names_on_the_default_profile() {
     // #922: no `review` profile exists; the reviewer is a mate named `review`.
     let f = fixture();
     team_on(&f);
+    by_hand(&f);
     let eng = named(&f.core, "eng", None);
     let (_ec, _erx) = connect(&f.core, &eng.id);
     std::mem::forget(_erx);

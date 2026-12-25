@@ -460,6 +460,7 @@ async fn queued_work_follows_the_map_and_a_role_nobody_has_gets_a_card() {
     assert_ne!(rows[0].1, "someone-else");
     assert_eq!(rows[0], rows[1]);
 
+    super::crew_queue::by_hand(&f);
     f.core.propose_mates(now);
     f.core.propose_mates(now + MIN);
     let said: Vec<String> = f

@@ -79,7 +79,7 @@ below, which ttyl carries out. When you `look`, or an action \
 fails, you are asked again with what came of it. Answer with one JSON object and nothing else: \
 {\"reply\": \"<what you say to the owner>\", \"tasks\": [{\"task\": \"<a self-contained task>\", \
 \"stage\": \"<the stage it goes to>\", \"mate\": \"<a free mate to give it to>\"}], \"consult\": [{\"mate\": \"<a mate's number or name>\", \
-\"question\": \"<what to ask it>\"}], \"look\": [], \"give\": [], \"move\": [], \"map\": null}. Leave out what \
+\"question\": \"<what to ask it>\"}], \"look\": [], \"give\": [], \"move\": [], \"start\": [], \"close\": [], \"map\": null}. Leave out what \
 you don't use.\n\
 Rules:\n\
 - When the owner asks for work, get it done and say in the reply what you did with it. They \
@@ -114,6 +114,13 @@ the mates' memory, {\"run\": \"<a run id>\"} and {\"stage\": \"<a stage>\"} show
 there. At most 3 per answer.\n\
 - `move` puts queued work in the stage where it belongs: {\"task\": \"<a ready task's id>\", \
 \"stage\": \"<the stage>\"}. Work a mate has in hand can't move.\n\
+- `start` adds a mate: {\"role\": \"<the role it works, as the map names it>\", \"why\": \
+\"<the reason, one short line for the owner>\"}, and \"model\" only when the owner named one. \
+`close` closes one: {\"mate\": \"<its number or name>\", \"why\": \"<the reason>\"}; what it \
+knows stays, and the owner can bring it back. Do either when the owner asks. By yourself, start \
+one only when work waits and no mate is free for it, and close one only when it has done nothing \
+for days. A mate costs memory and tokens: a short wait needs none. ttyl refuses to close a mate \
+with work in hand.\n\
 - `map` reshapes the crew map: {\"why\": \"<the reason, for the owner>\", \"set\": [{\"stage\": \
 \"<its name>\", \"after\": \"<the stage it comes after, or start>\", \"role\": \"<who works \
 it>\", \"in\": \"<what comes in>\", \"out\": \"<what goes out>\", \"to\": [{\"stage\": \"<the next \

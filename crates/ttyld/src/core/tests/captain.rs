@@ -8,6 +8,7 @@ use super::router::{calls, routed_fixture};
 use super::router_chat::{coding_card, coding_fixture, sequence};
 use super::*;
 use crate::core::captain::{EdgeEdit, Give, MapEdit, Shaped, StageEdit};
+use crate::core::captain_crew::{Close, Start};
 use ttyl_api::api::{MapMode, MapProposalAnswer, PutCrewMapSettings};
 
 const HOUR: i64 = 3_600_000;
@@ -803,4 +804,322 @@ fn only_a_mate_of_another_stage_is_told_why_it_got_the_task() {
         let note: Option<String> = one(&f, "SELECT context FROM crew_claims WHERE task_id = 't1'");
         assert_eq!(note.unwrap_or_default().contains("was free"), told, "{to}");
     }
+}
+
+/// Every mate of [`crew`] has work in hand but `spare`.
+fn all_busy_but(f: &Fixture, spare: &[&str]) {
+    let now = now_ms();
+    let mates: Vec<(String, String)> = {
+        let inner = f.core.lock();
+        let mut s = inner
+            .db
+            .prepare("SELECT id, name FROM mates WHERE closed_at IS NULL")
+            .unwrap();
+        let rows = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        rows.map(|r| r.unwrap()).collect()
+    };
+    for (id, name) in mates.iter().filter(|(_, m)| !spare.contains(&m.as_str())) {
+        run_sql(
+            f,
+            &format!(
+                "INSERT OR IGNORE INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                     lease_until, claimed_at, renewed_at, from_id, from_label, task, handed_at)
+                 VALUES ('b{id}', 1, 'rb{id}', 'implement', '{name}', '{id}', 'claimed', 1,
+                         {0}, {now}, {now}, 'router', 'Router', 'Long work', {now})",
+                now + HOUR
+            ),
+        );
+    }
+}
+
+/// `id` waits `minutes` in review.
+fn review_waits(f: &Fixture, id: &str, minutes: i64) {
+    stranded(f, id, 0);
+    let at = now_ms() - minutes * 60_000;
+    run_sql(
+        f,
+        &format!(
+            "UPDATE crew_queue SET stage = 'review', role = 'review', enqueued_at = {at}
+             WHERE task_id = '{id}';
+             UPDATE crew_tasks SET stage = 'review', role = 'review' WHERE id = '{id}'"
+        ),
+    );
+}
+
+fn start(role: &str) -> Start {
+    Start {
+        role: role.into(),
+        why: "Reviews pile up".into(),
+        model: None,
+    }
+}
+
+fn close(mate: &str) -> Close {
+    Close {
+        mate: mate.into(),
+        why: "It did nothing for days".into(),
+    }
+}
+
+/// The names of the open mates, by number.
+fn open(f: &Fixture) -> Vec<String> {
+    f.core.list().into_iter().filter_map(|m| m.name).collect()
+}
+
+/// Mate `name` was last given something `ms` ago.
+fn rested(f: &Fixture, name: &str, ms: i64) {
+    let at = now_ms() - ms;
+    let id: String = one(f, &format!("SELECT id FROM mates WHERE name = '{name}'"));
+    f.core.wait_started(&id, std::time::Duration::from_secs(10));
+    run_sql(
+        f,
+        &format!("UPDATE mates SET created_at = {at} WHERE name = '{name}'"),
+    );
+    let mut inner = f.core.lock();
+    let l = inner
+        .live
+        .values_mut()
+        .find(|l| l.rec.name.as_deref() == Some(name))
+        .unwrap();
+    l.last_activity_at = at;
+    // The lead stays the first mate.
+    for l in inner.live.values_mut() {
+        l.rec.created_at = at - i64::from(l.rec.number == 1);
+    }
+}
+
+fn crew_lines(f: &Fixture) -> Vec<ttyl_api::api::RouterChatMessage> {
+    let mut chat = f.core.router_chat(1).unwrap().messages;
+    chat.retain(|m| m.steer.as_ref().is_some_and(|s| s.field == "open"));
+    chat
+}
+
+#[tokio::test]
+async fn with_everyone_busy_it_starts_a_mate_without_asking_and_undo_closes_it() {
+    let f = crew(MapMode::Propose);
+    all_busy_but(&f, &[]);
+    review_waits(&f, "t1", 4);
+    sequence(
+        &f,
+        &[r##"{"reply": "", "start": [{"role": "review", "why": "Reviews pile up"}]}"##],
+    );
+    // A short wait is no reason.
+    let now = now_ms();
+    watch(&f, now).await;
+    assert_eq!(calls(&f), 0);
+    let no = f.core.start_mate(1, &start("review"), false).unwrap_err();
+    assert!(no.contains("nothing needs another `review`"), "{no}");
+
+    run_sql(
+        &f,
+        "UPDATE crew_queue SET enqueued_at = enqueued_at - 120000",
+    );
+    f.core.propose_mates(now);
+    watch(&f, now + 2 * 60_000).await;
+    assert_eq!(open(&f), ["lead", "eng", "review", "review-2"]);
+    let asked = heard(&f, 1);
+    assert!(asked.contains("no mate is free to take it"), "{asked}");
+    assert_eq!(calls(&f), 1, "the mate on its way covers the task");
+    // No card asks the owner; one line tells them, and undoes it.
+    f.core.propose_mates(now + HOUR);
+    let chat = f.core.router_chat(1).unwrap().messages;
+    assert!(chat.iter().all(|m| m.state.as_deref() != Some("proposal")));
+    let line = crew_lines(&f).pop().unwrap();
+    assert_eq!(line.from_label.as_deref(), Some("review-2"));
+    assert_eq!(line.to_label.as_deref(), Some("started"));
+    assert_eq!(line.text, "Reviews pile up");
+    let undone = f.core.undo_steer(1, &line.id).unwrap();
+    assert_eq!(undone.state.as_deref(), Some("undone"));
+    assert_eq!(open(&f), ["lead", "eng", "review"]);
+    assert!(f.core.undo_steer(1, &line.id).is_err());
+    // The owner didn't want it: not again today, and the card is back.
+    review_waits(&f, "t2", 30);
+    let no = f.core.start_mate(1, &start("review"), false).unwrap_err();
+    assert!(no.contains("the owner closed a `review`"), "{no}");
+    f.core.propose_mates(now + HOUR);
+    let chat = f.core.router_chat(1).unwrap().messages;
+    assert!(chat.iter().any(|m| m.state.as_deref() == Some("proposal")));
+}
+
+#[tokio::test]
+async fn the_card_asks_the_owner_when_the_captain_cant_run_to_start_one() {
+    let f = crew(MapMode::Auto);
+    all_busy_but(&f, &[]);
+    review_waits(&f, "t1", 6);
+    let cards = || -> u32 {
+        one(
+            &f,
+            "SELECT COUNT(*) FROM router_chat WHERE state = 'proposal'",
+        )
+    };
+    // The Captain goes first, but its agent doesn't answer.
+    let now = now_ms();
+    f.core.propose_mates(now);
+    watch(&f, now).await;
+    assert_eq!((calls(&f), cards()), (1, 0));
+    f.core.propose_mates(now + 4 * 60_000);
+    assert_eq!(cards(), 1);
+}
+
+#[test]
+fn by_itself_it_starts_only_what_the_waiting_work_needs() {
+    let no = |f: &Fixture, role: &str| f.core.start_mate(1, &start(role), false).unwrap_err();
+    // The owner keeps the crew.
+    let f = crew(MapMode::Manual);
+    all_busy_but(&f, &[]);
+    review_waits(&f, "t1", 30);
+    assert!(no(&f, "review").contains("the owner decides"));
+
+    // Someone free can take it.
+    let f = crew(MapMode::Auto);
+    all_busy_but(&f, &["eng"]);
+    review_waits(&f, "t1", 30);
+    assert!(no(&f, "review").contains("nothing needs"));
+
+    // One mate a task, and no more than three of its own.
+    let f = crew(MapMode::Auto);
+    all_busy_but(&f, &[]);
+    assert!(no(&f, "designer").contains("no stage"));
+    for t in ["t1", "t2", "t3", "t4"] {
+        review_waits(&f, t, 30);
+    }
+    for _ in 0..3 {
+        f.core.start_mate(1, &start("review"), false).unwrap();
+        all_busy_but(&f, &["lead", "eng", "review"]);
+    }
+    assert!(no(&f, "review").contains("3 mates you started"));
+    // The map isn't scanned again for them.
+    let same: bool = {
+        let inner = f.core.lock();
+        let now = crate::core::crew_map_apply::crew_print(&inner.db, 1);
+        inner
+            .db
+            .query_row(
+                "SELECT map_fp = ?1 FROM workspaces WHERE n = 1",
+                [now],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    assert!(same);
+}
+
+#[tokio::test]
+async fn the_owner_asks_for_a_mate_and_it_gets_the_first_task() {
+    let f = crew(MapMode::Manual);
+    sequence(
+        &f,
+        &[r##"{"reply": "A second reviewer is on it.",
+            "start": [{"role": "review", "why": "You asked for one"}],
+            "tasks": [{"task": "Review the feed PR", "stage": "review", "mate": "review-2"}]}"##],
+    );
+    let chat = f
+        .core
+        .router_say(1, "start another reviewer")
+        .await
+        .unwrap();
+    assert!(open(&f).contains(&"review-2".to_owned()));
+    let task = &chat
+        .messages
+        .iter()
+        .flat_map(|m| &m.tasks)
+        .next()
+        .unwrap()
+        .id;
+    assert_eq!(holder(&f, task).as_deref(), Some("review-2"));
+    // The bounds hold for what it runs on (on a machine without Codex, that does).
+    let only = super::bounds::bounds(PermissionMode::AcceptEdits, "low", "high", &["claude"]);
+    super::bounds::put(&f, Some(only)).unwrap();
+    let mut s = start("review");
+    s.model = Some("codex/gpt-5.5".into());
+    let no = f.core.start_mate(1, &s, true).unwrap_err();
+    assert!(no.contains("bounds") || no.contains("installed"), "{no}");
+}
+
+#[tokio::test]
+async fn a_mate_it_cant_start_is_said_in_the_reply() {
+    let f = crew(MapMode::Auto);
+    let bad = r##"{"reply": "Done.", "start": [{"role": "Not A Name!", "why": "You asked"}]}"##;
+    sequence(&f, &[bad, bad, bad, bad]);
+    let chat = f.core.router_say(1, "start one").await.unwrap();
+    let last = chat.messages.last().unwrap();
+    assert!(last.text.contains("I couldn't start"), "{}", last.text);
+    assert_eq!(open(&f).len(), 3);
+}
+
+#[tokio::test]
+async fn it_closes_a_mate_that_rested_for_days_and_undo_brings_it_back_to_stay() {
+    let f = crew(MapMode::Propose);
+    named(&f.core, "review-2", None);
+    rested(&f, "review-2", 4 * 24 * HOUR);
+    sequence(
+        &f,
+        &[r##"{"reply": "", "close": [{"mate": "review-2", "why": "Four idle days"}]}"##],
+    );
+    let now = now_ms();
+    watch(&f, now).await;
+    let asked = heard(&f, 1);
+    assert!(asked.contains("review-2 did nothing for 4 days"), "{asked}");
+    assert_eq!(open(&f), ["lead", "eng", "review"]);
+    let line = crew_lines(&f).pop().unwrap();
+    assert_eq!(line.to_label.as_deref(), Some("closed"));
+
+    f.core.undo_steer(1, &line.id).unwrap();
+    assert!(open(&f).contains(&"review-2".to_owned()));
+    rested(&f, "review-2", 9 * 24 * HOUR);
+    let no = f.core.close_mate(1, &close("review-2"), false).unwrap_err();
+    assert!(no.contains("the owner pinned"), "{no}");
+}
+
+#[test]
+fn by_itself_it_closes_no_mate_the_crew_or_the_owner_needs() {
+    let f = crew(MapMode::Auto);
+    for m in ["review-2", "web"] {
+        named(&f.core, m, None);
+    }
+    let no = |mate: &str| f.core.close_mate(1, &close(mate), false).unwrap_err();
+    for m in ["lead", "eng", "review", "review-2", "web"] {
+        rested(&f, m, 9 * 24 * HOUR);
+    }
+    assert!(no("lead").contains("leads"));
+    assert!(no("eng").contains("the only one who works"));
+    assert!(no("ghost").contains("there is no mate"));
+    run_sql(
+        &f,
+        "INSERT INTO routines (id, mate, profile, workspace, schedule, prompt, created_at)
+         VALUES ('rt', 'web', 'default', 1, '', 'Check the site', 0)",
+    );
+    assert!(no("web").contains("a routine"), "{}", no("web"));
+    run_sql(&f, "DELETE FROM routines");
+    rested(&f, "review-2", 2 * 24 * HOUR);
+    assert!(no("review-2").contains("not long ago"));
+    // One it started itself came for a rush: two hours are enough.
+    let id: String = one(&f, "SELECT id FROM mates WHERE name = 'review-2'");
+    run_sql(
+        &f,
+        &format!(
+            "INSERT INTO captain_crew (id, workspace, at, asked, started, mate_id, role, line)
+             VALUES ('x', 1, 0, 0, 1, '{id}', 'review', 'l')"
+        ),
+    );
+    rested(&f, "review-2", 3 * HOUR);
+    // A feed digest is no work.
+    run_sql(
+        &f,
+        &format!(
+            "INSERT INTO messages (id, seq, mate_id, role, kind, text, created_at, delivered_at,
+                 answered_at, from_label)
+             VALUES ('mf', 999, '{id}', 'user', 'handoff', 'news', {0}, {0}, {0}, 'crew feed')",
+            now_ms()
+        ),
+    );
+    f.core.close_mate(1, &close("review-2"), false).unwrap();
+
+    // Work in hand stops the owner's word too.
+    all_busy_but(&f, &["lead"]);
+    let busy = f.core.close_mate(1, &close("web"), true).unwrap_err();
+    assert!(busy.contains("still has a task open"), "{busy}");
+    run_sql(&f, "DELETE FROM crew_claims");
+    f.core.close_mate(1, &close("#2 eng"), true).unwrap();
+    assert_eq!(open(&f), ["lead", "review", "web"]);
 }

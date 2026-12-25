@@ -177,7 +177,7 @@ fn blocked(l: &Live) -> bool {
         if l.last_user_msg_at.is_none_or(|u| u <= at))
 }
 
-fn open_merges(db: &Connection, mate: &str, run: Option<&str>) -> bool {
+pub(super) fn open_merges(db: &Connection, mate: &str, run: Option<&str>) -> bool {
     db.query_row(
         "SELECT EXISTS (SELECT 1 FROM merges WHERE mate_id = ?1 AND state IN ('open', 'merging')
                           AND (?2 IS NULL OR run = ?2))",
@@ -185,6 +185,16 @@ fn open_merges(db: &Connection, mate: &str, run: Option<&str>) -> bool {
         |r| r.get(0),
     )
     .unwrap_or(false)
+}
+
+/// Whether `mate` holds any task, one that waits on something included.
+pub(super) fn holds_any(db: &Connection, mate: &str) -> bool {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM crew_claims WHERE mate_id = ?1 AND state = 'claimed')",
+        [mate],
+        |r| r.get(0),
+    )
+    .unwrap_or(true)
 }
 
 /// Whether the last merge card of `mate` on `run` ended in a merge.

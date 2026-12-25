@@ -5911,6 +5911,7 @@ mod call;
 mod cap;
 mod captain;
 mod captain_coding;
+mod captain_crew;
 mod captain_sense;
 mod cleanup;
 mod compact;

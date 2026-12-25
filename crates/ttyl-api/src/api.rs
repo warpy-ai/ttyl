@@ -5395,7 +5395,8 @@ pub enum RouterRef {
 /// What a `steer` line changed, in raw values as [`MateView`] has them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RouterSteer {
-    /// `model`, `effort` or `permission_mode`.
+    /// `model`, `effort` or `permission_mode`; or `open`, a mate the Captain
+    /// started (`to` is `open`) or closed (`to` is `closed`).
     pub field: String,
     /// `""` is the default (the profile's model, the model's effort).
     pub from: String,
