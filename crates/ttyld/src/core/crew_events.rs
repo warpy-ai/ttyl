@@ -109,6 +109,7 @@ fn prune(db: &Connection, n: u32, now: i64) {
         params![n, now - KEEP_MS],
     );
     super::crew_touches::prune(db, n, now);
+    super::crew_progress::prune(db, n, now);
     // Past the newest KEEP_EVENTS, and behind every cursor.
     let last: i64 = db
         .query_row(

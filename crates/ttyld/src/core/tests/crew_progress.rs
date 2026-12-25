@@ -1,0 +1,338 @@
+//! What a claim's holder has done, read off its own tool steps
+//! (core/crew_progress.rs).
+
+use super::crew_queue::{free, review_profile, taken_by, team_on};
+use super::*;
+use crate::core::crew_progress::{self, check_of};
+use ttyl_api::api::{StepStatus, StepUpdate, SubagentEntry, SubagentEntryKind, ToolKind};
+
+#[test]
+fn checks_are_told_from_ordinary_commands() {
+    let c = |s: &str| check_of(s);
+    assert_eq!(
+        c("cargo test --workspace").as_deref(),
+        Some("cargo test --workspace")
+    );
+    assert_eq!(
+        c("cargo fmt --all --check").as_deref(),
+        Some("cargo fmt --all --check")
+    );
+    assert_eq!(
+        c("cargo clippy -- -D warnings").as_deref(),
+        Some("cargo clippy -- -D warnings")
+    );
+    assert_eq!(c("bun run typecheck").as_deref(), Some("bun run typecheck"));
+    assert_eq!(c("swift test").as_deref(), Some("swift test"));
+    assert_eq!(c("pytest -q").as_deref(), Some("pytest -q"));
+    assert_eq!(c("gh pr checks 1055").as_deref(), Some("gh pr checks 1055"));
+    // The checking segment is what gets reported, not the whole line.
+    assert_eq!(c("cd app && bun test src").as_deref(), Some("bun test src"));
+    assert_eq!(
+        c("bun run typecheck && bun test").as_deref(),
+        Some("bun run typecheck")
+    );
+    // A runner doing something else, and commands no runner leads.
+    assert_eq!(c("cargo add serde"), None);
+    assert_eq!(c("git status"), None);
+    assert_eq!(c("gh pr view 1055"), None);
+    assert_eq!(c("ls && cat README.md"), None);
+    // A path to the runner still counts, and is reported as it was run.
+    assert_eq!(
+        c("/opt/homebrew/bin/bun test").as_deref(),
+        Some("/opt/homebrew/bin/bun test")
+    );
+}
+
+/// The shell plumbing these runs are written with in practice — checked
+/// against 6,701 real `Bash` commands from this workspace's own mate
+/// sessions, where every one of these shapes turns up.
+#[test]
+fn the_shell_s_own_plumbing_is_stripped_from_a_check() {
+    let c = |s: &str| check_of(s);
+    // Where the output went is not part of what ran.
+    assert_eq!(
+        c("cargo test -p ttyld --lib 2>&1 | tail -40").as_deref(),
+        Some("cargo test -p ttyld --lib")
+    );
+    assert_eq!(
+        c("bun run typecheck > /tmp/t.log 2>&1").as_deref(),
+        Some("bun run typecheck")
+    );
+    // Nor is the environment it was given.
+    assert_eq!(
+        c("CARGO_INCREMENTAL=0 cargo test -p ttyld").as_deref(),
+        Some("cargo test -p ttyld")
+    );
+    assert_eq!(
+        c("env -u TTYL_ARTIFACTS -u TTYL_HUB cargo test --workspace").as_deref(),
+        Some("cargo test --workspace")
+    );
+    assert_eq!(
+        c("export PATH=\"$HOME/.cargo/bin:$PATH\"; cd /r && cargo clippy -p ttyld --tests")
+            .as_deref(),
+        Some("cargo clippy -p ttyld --tests")
+    );
+    // A check named inside a longer word.
+    assert_eq!(
+        c("bun run check:i18n").as_deref(),
+        Some("bun run check:i18n")
+    );
+    // `cargo fmt` rewrites files; only `--check` checks anything. Both are
+    // common in these runs, and reporting the first as a check that passed
+    // would credit the mate with a verification it never ran.
+    assert_eq!(c("cargo fmt --all"), None);
+    assert_eq!(c("cargo fmt"), None);
+    assert_eq!(
+        c("cargo fmt --all --check").as_deref(),
+        Some("cargo fmt --all --check")
+    );
+    // `gh`, only for the subcommand that asks about checks.
+    assert_eq!(
+        c("gh pr checks 1053 2>&1").as_deref(),
+        Some("gh pr checks 1053")
+    );
+    assert_eq!(
+        c("gh pr checks 1046 --repo warpy-ai/ttyl 2>/dev/null").as_deref(),
+        Some("gh pr checks 1046 --repo warpy-ai/ttyl")
+    );
+    assert_eq!(c("gh pr comment 943 --body 'Test evidence'"), None);
+    assert_eq!(c("gh pr create --title \"Build the thing\""), None);
+}
+
+/// A mate holding a review claim, and its channel connection.
+fn holding() -> (Fixture, MateView, u64) {
+    let f = fixture();
+    team_on(&f);
+    review_profile(&f);
+    let eng = named(&f.core, "eng", None);
+    let rev = named(&f.core, "review", None);
+    let (ec, erx) = connect(&f.core, &eng.id);
+    let (rc, rrx) = connect(&f.core, &rev.id);
+    std::mem::forget(erx);
+    std::mem::forget(rrx);
+    handoff(&f.core, &eng.id, ec, "review", "PR 1").unwrap();
+    assert_eq!(taken_by(&f, "PR 1"), Some(rev.id.clone()));
+    free(&f, &rev.id, rc);
+    (f, rev, rc)
+}
+
+fn command_step(id: &str) -> SubagentEntry {
+    SubagentEntry {
+        kind: SubagentEntryKind::Tool,
+        text: "Bash cargo test --workspace".into(),
+        at: 1,
+        id: Some(id.into()),
+        status: None,
+        exit_code: None,
+        ended_at: None,
+        tool_kind: Some(ToolKind::Run),
+        input: Some("cargo test --workspace".into()),
+        output: None,
+        edit: None,
+    }
+}
+
+fn frame(req: u64, entries: Vec<SubagentEntry>, updates: Vec<StepUpdate>) -> ChannelFrame {
+    ChannelFrame::Activity {
+        queued_at: None,
+        req,
+        turn: "m_1".into(),
+        entries,
+        updates,
+        draft: None,
+        plan: None,
+        done: false,
+    }
+}
+
+#[tokio::test]
+async fn a_claim_s_steps_and_checks_are_rolled_up_for_the_captain() {
+    let (f, rev, rc) = holding();
+    let run: String = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT run FROM crew_claims WHERE mate_id = ?1 AND state = 'claimed'",
+            [&rev.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let edit = SubagentEntry {
+        kind: SubagentEntryKind::Tool,
+        text: "Edit /r/src/a.rs".into(),
+        at: 1,
+        id: Some("toolu_e".into()),
+        tool_kind: Some(ToolKind::Edit),
+        input: Some("/r/src/a.rs".into()),
+        ..command_step("toolu_e")
+    };
+    f.core.channel_frame(
+        &rev.id,
+        rc,
+        frame(1, vec![edit, command_step("toolu_1")], vec![]),
+    );
+    // Nothing has ended yet: the work shows, the check does not.
+    let p = f.core.crew_run_progress(&run);
+    assert_eq!(p.len(), 1);
+    assert_eq!((p[0].steps, p[0].commands, p[0].edits), (2, 1, 1));
+    assert_eq!(p[0].checks_passed + p[0].checks_failed, 0);
+    assert_eq!(
+        p[0].last_line.as_deref(),
+        Some("Bash cargo test --workspace")
+    );
+    assert_eq!(p[0].stage, "review");
+
+    // The command comes back green.
+    f.core.channel_frame(
+        &rev.id,
+        rc,
+        frame(
+            2,
+            vec![],
+            vec![StepUpdate {
+                id: "toolu_1".into(),
+                status: Some(StepStatus::Done),
+                exit_code: Some(0),
+                ended_at: Some(2),
+                output: Some("test result: ok".into()),
+                text: None,
+                input: None,
+                edit: None,
+            }],
+        ),
+    );
+    let p = f.core.crew_run_progress(&run);
+    assert_eq!((p[0].checks_passed, p[0].checks_failed), (1, 0));
+    assert_eq!(
+        p[0].last_check.as_deref(),
+        Some("`cargo test --workspace` passed")
+    );
+    assert!(p[0].last_check_at.is_some());
+    // The check is in the event log too, so it reaches the mates' feeds.
+    let checked: Vec<String> = f
+        .core
+        .crew_events(1, None, None, 200)
+        .unwrap()
+        .events
+        .into_iter()
+        .filter(|e| e.kind == "checked")
+        .map(|e| e.detail)
+        .collect();
+    assert_eq!(checked, ["`cargo test --workspace` passed"]);
+
+    // A red one is counted as red.
+    f.core
+        .channel_frame(&rev.id, rc, frame(3, vec![command_step("toolu_2")], vec![]));
+    f.core.channel_frame(
+        &rev.id,
+        rc,
+        frame(
+            4,
+            vec![],
+            vec![StepUpdate {
+                id: "toolu_2".into(),
+                status: Some(StepStatus::Failed),
+                exit_code: Some(101),
+                ended_at: Some(4),
+                output: Some("1 failed".into()),
+                text: None,
+                input: None,
+                edit: None,
+            }],
+        ),
+    );
+    let p = f.core.crew_run_progress(&run);
+    assert_eq!((p[0].checks_passed, p[0].checks_failed), (1, 1));
+    assert_eq!(
+        p[0].last_check.as_deref(),
+        Some("`cargo test --workspace` failed")
+    );
+
+    // And the Captain's line says what was observed.
+    let line = {
+        let inner = f.core.lock();
+        crew_progress::lines(&inner.db, &run, now_ms(), |id| id.to_owned())
+            .pop()
+            .unwrap()
+    };
+    assert!(line.contains("in review"), "{line}");
+    assert!(line.contains("3 steps"), "{line}");
+    assert!(line.contains("checks 1 passed, 1 failed"), "{line}");
+    assert!(line.contains("`cargo test --workspace` failed"), "{line}");
+    assert!(!line.contains("waiting on"), "{line}");
+}
+
+#[tokio::test]
+async fn the_captain_s_prompt_separates_what_was_observed_from_what_was_inferred() {
+    let (f, rev, rc) = holding();
+    f.core
+        .channel_frame(&rev.id, rc, frame(1, vec![command_step("toolu_1")], vec![]));
+    let block = crate::core::router_chat::live_progress(&f.core.lock().db, 1, now_ms());
+    // The numbers, and who they are about.
+    assert!(block.contains("in review"), "{block}");
+    assert!(
+        block.contains("1 steps") || block.contains("1 commands"),
+        "{block}"
+    );
+    // And the warning the Captain needs beside them, since its chat also
+    // carries `stuck` lines that are nothing but a clock.
+    assert!(block.contains("observed"), "{block}");
+    assert!(block.contains("`stuck`"), "{block}");
+    // A workspace with nothing live adds nothing to the prompt.
+    assert!(crate::core::router_chat::live_progress(&f.core.lock().db, 9, now_ms()).is_empty());
+}
+
+#[tokio::test]
+async fn an_open_approval_is_what_the_run_waits_on() {
+    let (f, rev, rc) = holding();
+    let run: String = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT run FROM crew_claims WHERE mate_id = ?1 AND state = 'claimed'",
+            [&rev.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    f.core
+        .channel_frame(&rev.id, rc, frame(1, vec![command_step("toolu_1")], vec![]));
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO approvals (id, mate_id, request_id, tool_name, description,
+                                    input_preview, created_at)
+             VALUES ('ap_1', ?1, 'r1', 'Bash', 'run it', 'git push', 1)",
+            [&rev.id],
+        )
+        .unwrap();
+    let p = f.core.crew_run_progress(&run);
+    assert_eq!(p[0].waiting_on.as_deref(), Some("the owner to allow Bash"));
+    // Answered: nothing holds it any more.
+    f.core
+        .lock()
+        .db
+        .execute("UPDATE approvals SET resolved_at = 2 WHERE id = 'ap_1'", [])
+        .unwrap();
+    assert_eq!(f.core.crew_run_progress(&run)[0].waiting_on, None);
+}
+
+#[tokio::test]
+async fn a_mate_holding_no_claim_records_no_progress() {
+    let f = fixture();
+    team_on(&f);
+    let a = named(&f.core, "eng", None);
+    let (c, rx) = connect(&f.core, &a.id);
+    std::mem::forget(rx);
+    f.core
+        .channel_frame(&a.id, c, frame(1, vec![command_step("toolu_1")], vec![]));
+    let rows: i64 = f
+        .core
+        .lock()
+        .db
+        .query_row("SELECT COUNT(*) FROM crew_progress", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rows, 0);
+}

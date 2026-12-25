@@ -1077,6 +1077,7 @@ fn prompt(
         out.push('\n');
     }
     out.push('\n');
+    out.push_str(&live_progress(db, n, now_ms()));
     out.push_str(known);
     let chat = messages(db, n, QUOTED + 1, true)?;
     // The owner's new line is already stored; it goes last, on its own.
@@ -1133,6 +1134,57 @@ fn prompt(
         }
     }
     Ok(out)
+}
+
+/// How the runs that someone is working on right now are going, for the
+/// Captain's prompt: what each holder started, has done, last ran and
+/// waits on, counted off its own tool steps (core/crew_progress.rs).
+///
+/// The block says plainly that these are observed, because the Captain
+/// also sees `stuck` lines in its chat, and those are inferred from the
+/// clock alone: a mate can be 40 minutes into a stage and still running a
+/// command a second ago. Without the distinction the Captain reports a
+/// quiet run and a hung one the same way.
+pub(super) fn live_progress(db: &Connection, n: u32, now: i64) -> String {
+    let runs: Vec<String> = db
+        .prepare(
+            "SELECT DISTINCT run FROM crew_claims WHERE workspace = ?1 AND state = 'claimed'
+             ORDER BY claimed_at DESC",
+        )
+        .and_then(|mut q| {
+            q.query_map(params![n], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<_>>()
+        })
+        .unwrap_or_default();
+    let label = |id: &str| -> String {
+        db.query_row(
+            "SELECT COALESCE('#' || number || COALESCE(' ' || name, ''), id) FROM mates
+             WHERE id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| id.to_owned())
+    };
+    let mut lines = Vec::new();
+    for run in runs {
+        for l in crew_progress::lines(db, &run, now, &label) {
+            lines.push(format!("- {} {l}", live_talks::run_tag(db, &run)));
+        }
+    }
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!(
+        "How the live runs are going. Every number below is observed: it counts steps the \
+         mate's own agent took, and what it waits on is work ttyld is holding. None of it is \
+         the mate's account of its work, and none of it is guessed from elapsed time — the \
+         `stuck` lines in the chat are. Tell the owner what you observed and what you inferred, \
+         and never report a run as stalled when its last step is minutes old.\n{}\n\n",
+        lines.join("\n")
+    )
 }
 
 /// The task a blocked-fanout card is about.

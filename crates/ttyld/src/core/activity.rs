@@ -8,8 +8,8 @@
 use super::*;
 use std::collections::HashSet;
 use ttyl_api::api::{
-    DraftAppend, EditPair, PlanItem, PlanState, StepEdit, StepUpdate, SubagentEntry,
-    SubagentEntryKind, TurnDraft, TurnMarks, TurnView,
+    DraftAppend, EditPair, PlanItem, PlanState, StepEdit, StepStatus, StepUpdate, SubagentEntry,
+    SubagentEntryKind, ToolKind, TurnDraft, TurnMarks, TurnView,
 };
 
 /// Finished turns kept per mate.
@@ -238,10 +238,15 @@ impl Core {
             .filter(|e| e.kind == SubagentEntryKind::Tool)
             .flat_map(|e| crew_touches::touches_of(&e.text, e.input.as_deref(), e.tool_kind))
             .collect();
+        // What the claim's holder has done (core/crew_progress.rs): the same
+        // steps, counted, so the Captain can read a live run's progress.
+        let mut progress = crew_progress::observe(&entries, &[]);
         let added = entries.len();
         a.entries.extend(entries);
         let over = a.entries.len().saturating_sub(MAX_ENTRIES);
         a.entries.drain(..over);
+        // Commands the frame closed, for the checks among them.
+        let mut ended: Vec<(Option<String>, Option<StepStatus>, Option<i32>)> = Vec::new();
         // An update names a step by id; one for a step we no longer keep,
         // or never had, is dropped rather than passed on.
         let updates: Vec<StepUpdate> = updates
@@ -283,10 +288,17 @@ impl Core {
                         step.tool_kind,
                     ));
                 }
+                // A command that just ended may have been a check: its
+                // result is this update's, its line the step's.
+                if step.tool_kind == Some(ToolKind::Run) {
+                    ended.push((step.input.clone(), u.status, u.exit_code));
+                }
                 true
             })
             .collect();
         crew_touches::record(&inner.db, mate_id, &touched);
+        progress.checks = crew_progress::observe(&[], &ended).checks;
+        crew_progress::record(&inner.db, mate_id, &mut l.progress, &progress);
         // The new steps go out as they stand now, so a step that started and
         // finished within this frame doesn't reach clients still running.
         let entries = a.entries[a.entries.len().saturating_sub(added)..].to_vec();

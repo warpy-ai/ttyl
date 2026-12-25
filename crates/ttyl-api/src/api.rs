@@ -5191,6 +5191,45 @@ pub struct CrewTask {
     pub task: String,
 }
 
+/// How the holder of a live claim is getting on, read off its own tool
+/// steps (`GET /v1/crew/runs/{run}/progress`, ttyld's core/crew_progress.rs).
+///
+/// Everything here is observed: each number counts steps that landed, and
+/// `waiting_on` names a row ttyld holds (an open approval, ask, merge card
+/// or required CI). Nothing is the mate's own account of its work, and
+/// nothing is inferred from how long the claim has been quiet — a reader
+/// that shows this beside a "stuck" note must say which is which.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewRunProgress {
+    pub run: String,
+    pub stage: String,
+    pub mate_id: String,
+    /// When the claim's first step landed, which is later than the claim
+    /// itself: a session has to spin up first.
+    pub started_at: i64,
+    /// When its last step landed.
+    pub last_at: i64,
+    pub steps: i64,
+    /// Steps that ran a command, edited a file, or ran a subagent.
+    pub commands: i64,
+    pub edits: i64,
+    pub subagents: i64,
+    /// Test, lint and build commands that finished, by how they exited.
+    pub checks_passed: i64,
+    pub checks_failed: i64,
+    /// The last of them, as `` `cargo test --workspace` passed ``.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_check: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_check_at: Option<i64>,
+    /// The last tool step's line: what the mate is doing now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_line: Option<String>,
+    /// What holds the claim, if anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_on: Option<String>,
+}
+
 /// What the owner decides for a task blocked by a failed dependency (#562):
 /// `retry` the failed slice, `continue` without it, or `cancel` the run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
