@@ -142,7 +142,7 @@ pub(super) fn check_of(cmd: &str) -> Option<String> {
         let checks = CHECKERS.contains(&program)
             || words.iter().skip(1).any(|w| names_check(w))
             // `cargo fmt` rewrites; only `cargo fmt --check` checks.
-            || (words.get(1) == Some(&"fmt") && words.iter().any(|w| *w == "--check"));
+            || (words.get(1) == Some(&"fmt") && words.contains(&"--check"));
         if checks {
             return Some(truncate(&words.join(" "), MAX_LINE));
         }

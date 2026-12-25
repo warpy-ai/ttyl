@@ -1309,7 +1309,7 @@ pub(super) fn live_progress(db: &Connection, n: u32, now: i64) -> String {
     };
     let mut lines = Vec::new();
     for run in runs {
-        for l in crew_progress::lines(db, &run, now, &label) {
+        for l in crew_progress::lines(db, &run, now, label) {
             lines.push(format!("- {} {l}", live_talks::run_tag(db, &run)));
         }
     }
