@@ -458,11 +458,15 @@ impl Idempotency {
 
 impl Core {
     pub fn new(cfg: Config, engine: Arc<dyn Engine>, db: Connection) -> Result<Arc<Self>> {
+        // A test never asks the agents installed on this machine: they are
+        // the owner's, and finding one is a new connection midway through.
+        // Those about asking bring their own (`new_with_agents`).
+        let ask = !cfg!(test) && std::env::var_os("TTYL_AGENT_MODELS").is_none_or(|v| v != "off");
         let agents = crate::agents::Catalog::new(
             &cfg.data_dir,
             crate::agents::search_dirs(&crate::paths::home()),
             std::env::var("TTYL_CLAUDE").unwrap_or_else(|_| "claude".into()),
-            std::env::var_os("TTYL_AGENT_MODELS").is_none_or(|v| v != "off"),
+            ask,
             crate::agents::skipped(&std::env::var("TTYL_SCAN_SKIP").unwrap_or_default()),
         );
         Self::new_with_catalog(cfg, engine, db, agents)
