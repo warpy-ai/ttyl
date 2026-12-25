@@ -120,6 +120,22 @@ test('a change on a timer offers Keep {model}, wait in place of Pin; an undone o
   ])
 })
 
+test('a mate the Captain started or closed says so, and its one button takes it back', async () => {
+  calls.length = 0
+  await render(
+    <>
+      <SteerCard bridge={bridge} workspace={2} line={steer({ id: 's5', from_label: 'eng-2', to_label: 'started', text: 'Two fixes wait', steer: { field: 'open', from: 'closed', to: 'open' } })} mate={{ ...eng, name: 'eng-2' }} card time="14:52" />
+      <SteerCard bridge={bridge} workspace={2} line={steer({ id: 's6', from_label: 'web', to_label: 'closed', text: 'Idle for 4 days', steer: { field: 'open', from: 'open', to: 'closed' } })} card time="14:53" />
+      <SteerCard bridge={bridge} workspace={2} line={steer({ id: 's7', from_label: 'web', to_label: 'closed', text: 'Idle', steer: { field: 'open', from: 'open', to: 'closed' } })} card={false} time="09:10" />
+    </>,
+  )
+  expect([...document.querySelectorAll('.steer-card-head')].map((h) => h.textContent)).toEqual([expect.stringContaining('eng-2started14:52'), 'webclosed14:53'])
+  expect(document.querySelector('.steer-line-text')!.textContent).toBe('web closed · Idle')
+  expect([...document.querySelectorAll('.steer-card button')].map((b) => b.textContent)).toEqual(['Close it', 'Bring it back'])
+  await act(async () => pill('Bring it back').click())
+  expect(calls).toEqual([['POST', '/v1/workspaces/2/router/steer/s6/undo', undefined]])
+})
+
 test('the mate’s box shows the Captain’s change as its own note', async () => {
   expect([isSteerNote('Captain raised effort High → XHigh · bounced twice'), isSteerNote('Captain says hi')]).toEqual([true, false])
   await render(<SteerNote text="Captain raised effort High → XHigh · bounced twice" time="14:52" />)

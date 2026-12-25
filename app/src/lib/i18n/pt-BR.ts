@@ -3045,6 +3045,9 @@ const ptBR: Record<string, string> = {
   'Keep {model}, wait': 'Manter {model}, esperar',
   'The Captain leaves it alone from now on': 'O Capitão não mexe mais nele',
   'Pin {mate}': 'Fixar {mate}',
+  'started': 'iniciado',
+  'Close it': 'Fechar',
+  'Bring it back': 'Trazer de volta',
   // views/WorkspaceSettings.tsx (the crew's bounds, read-only)
   'None: the Captain changes no mate’s settings.': 'Nenhum: o Capitão não muda as configurações de nenhum parça.',
   'In the Captain chat': 'No chat do Capitão',

@@ -127,7 +127,8 @@ export type RouterChatLine = {
 /**
  * One change the Captain made to a mate, inside the bounds: `field` is
  * `model`, `effort` or `permission_mode`; `""` is the default. A `timer`
- * change the Captain undoes on its own, at `until` when it is a time.
+ * change the Captain undoes on its own, at `until` when it is a time. Field
+ * `open` is a mate it started (`to` is `open`) or closed (`closed`).
  */
 export type RouterSteer = { field: string; from: string; to: string; timer?: boolean; until?: number }
 /**

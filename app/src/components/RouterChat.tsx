@@ -33,7 +33,7 @@ import { useCrewBounds } from '../lib/crewBounds.ts'
 import { useCrewBoard } from '../lib/crew.ts'
 import { CaptainWork } from './CaptainWork.tsx'
 import { MODES } from '../lib/commands-builtin.ts'
-import { BoundsBar, BoundsCard, BoundsLine, STEER_CARD_MS, SteerCard } from './CrewBounds.tsx'
+import { BoundsBar, BoundsCard, BoundsLine, SteerCard, steerCardMs } from './CrewBounds.tsx'
 import { RouterSide, type SideTab } from './RouterSide.tsx'
 import { InlinePeek, ProposalCard, Roster } from './RouterCards.tsx'
 import { TurnRail, type RailTurn } from '../views/TurnRail.tsx'
@@ -1196,7 +1196,7 @@ export function RouterPanel({
             ) : r.kind === 'bounds' ? (
               <BoundsLine key={r.line.id} line={r.line} time={hm(r.line.created_at)} undo={r.line.id === lastSet ? crewBounds.undo : undefined} />
             ) : r.kind === 'steer' ? (
-              <SteerCard key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} mate={r.line.mate_id ? byId.get(r.line.mate_id) : undefined} card={r.line.id === newestSteer.get(r.line.mate_id ?? '') && now - r.line.created_at < STEER_CARD_MS} time={hm(r.line.created_at)} />
+              <SteerCard key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} mate={r.line.mate_id ? byId.get(r.line.mate_id) : undefined} card={r.line.id === newestSteer.get(r.line.mate_id ?? '') && now - r.line.created_at < steerCardMs(r.line)} time={hm(r.line.created_at)} />
             ) : r.kind === 'fanout' ? (
               <Fanout key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} mates={byId} />
             ) : r.line.coding_turn ? (
