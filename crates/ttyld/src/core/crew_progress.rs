@@ -106,6 +106,17 @@ pub(super) struct Check {
     /// its result. False for a pipeline, a chain that goes on after it, a
     /// background run, or anything after a heredoc this stopped reading at.
     pub owns_result: bool,
+    /// It is the only check on the line. The step's output is the whole
+    /// line's, so with two checks on one line there is no telling whose
+    /// words are whose: `cargo test …; bun run lint …` prints cargo's
+    /// `test result: ok.` and eslint's unmarked `✖ 3 problems`, and reading
+    /// that output would call the lint passed.
+    pub only_check: bool,
+    /// Every filter after it keeps the end of its output, where a runner
+    /// puts its summary. `| head -60`, `grep -m1` and `grep -v` all drop
+    /// it, so what is left cannot vouch for a pass — though a failure it
+    /// does show is real.
+    pub keeps_end: bool,
 }
 
 /// One runnable piece of a command line, and whether anything runs after it.
@@ -165,6 +176,10 @@ fn segments(cmd: &str) -> Vec<Seg> {
                 stopped = true;
                 break;
             }
+            // `2>&1` and `&>log`: an `&` that belongs to a redirection is
+            // not a separator, and splitting there would leave `1` standing
+            // as the next command in the pipeline.
+            '&' if word.ends_with('>') || chars.peek() == Some(&'>') => word.push(c),
             ';' | '\n' | '|' | '&' => {
                 while chars.peek() == Some(&c) {
                     chars.next();
@@ -232,14 +247,19 @@ fn program_and_args(mut words: Vec<String>) -> Vec<String> {
 /// it is a good guess at intent, not proof that anything was verified: what
 /// it ran and how that ended is the fact, and the caller should say no more.
 pub(super) fn check_of(cmd: &str) -> Option<Check> {
-    let mut found: Option<Check> = None;
-    for seg in segments(cmd) {
-        let words = program_and_args(seg.words);
+    let segs = segments(cmd);
+    let mut found: Option<(usize, Check)> = None;
+    let mut checks = 0usize;
+    for (i, seg) in segs.iter().enumerate() {
+        let words = program_and_args(seg.words.clone());
         let Some(head) = words.first() else { continue };
         let program = head.rsplit('/').next().unwrap_or(head);
         let line = || Check {
             line: truncate(&words.join(" "), MAX_LINE),
             owns_result: seg.last,
+            // Filled in once the whole line has been read.
+            only_check: true,
+            keeps_end: true,
         };
         // `gh pr checks` asks GitHub how the change fared, which is a check
         // whoever reads the run cares about just as much. No other `gh`
@@ -248,7 +268,8 @@ pub(super) fn check_of(cmd: &str) -> Option<Check> {
             if words.get(1).map(String::as_str) == Some("pr")
                 && words.get(2).map(String::as_str) == Some("checks")
             {
-                found = Some(line());
+                checks += 1;
+                found = Some((i, line()));
             }
             continue;
         }
@@ -266,15 +287,44 @@ pub(super) fn check_of(cmd: &str) -> Option<Check> {
                 .any(|part| CHECK_WORDS.contains(&part))
         };
         let second = words.get(1).map(String::as_str);
-        let checks = CHECKERS.contains(&program)
+        let is_check = CHECKERS.contains(&program)
             || words.iter().skip(1).any(names_check)
             // `cargo fmt` rewrites; only `cargo fmt --check` checks.
             || (second == Some("fmt") && words.iter().any(|w| w == "--check"));
-        if checks {
-            found = Some(line());
+        if is_check {
+            checks += 1;
+            found = Some((i, line()));
         }
     }
-    found
+    let (at, mut check) = found?;
+    check.only_check = checks == 1;
+    check.keeps_end = segs[at + 1..]
+        .iter()
+        .all(|s| keeps_end(&program_and_args(s.words.clone())));
+    Some(check)
+}
+
+/// Whether a filter in the pipeline after a check leaves the end of its
+/// output in place. `tail` is the common one and does by definition; `grep`
+/// and `rg` do unless they invert the match or stop early. Anything else
+/// (`head`, `sed -n 1,20p`, `awk`) is assumed to cut it.
+fn keeps_end(words: &[String]) -> bool {
+    let Some(head) = words.first() else {
+        return true;
+    };
+    match head.rsplit('/').next().unwrap_or(head) {
+        "tail" | "cat" | "tee" | "sort" | "uniq" | "wc" => true,
+        "grep" | "rg" | "egrep" => !words.iter().skip(1).any(|w| {
+            w == "-v"
+                || w == "--invert-match"
+                || w == "-q"
+                || w == "-m"
+                || w.starts_with("--max-count")
+                || (w.starts_with('-') && !w.starts_with("--") && w.contains('v'))
+                || (w.starts_with('-') && !w.starts_with("--") && w.contains('m'))
+        }),
+        _ => false,
+    }
 }
 
 /// What a command step's output says about whether it has even finished.
@@ -294,17 +344,30 @@ fn backgrounded(output: &str) -> bool {
 /// stage's — or when the agent reports no result at all.
 ///
 /// This is the command's own words, so it is observed in the same way an
-/// exit code is. What keeps it safe is the order: a failure marker is
-/// looked for first, so a run whose output says both (one test binary
-/// green, another red) reads as failed. The output ttyld keeps is the
-/// **last** 4000 characters (`activity::printed`), which is where a
-/// runner's summary is. A marker this doesn't know leaves the check with no
-/// verdict rather than a guess.
-const FAIL_MARKS: [&str; 7] = [
+/// exit code is. Four things keep it from calling a red run green, each one
+/// a shape that reproduced before it was there:
+///
+/// - **Failures win.** A run that printed both (one test binary green,
+///   another red) reads as failed, and so does one whose own runner says
+///   `error: 1 target failed:` after several green summaries — which is what
+///   `cargo test --no-fail-fast` leaves in the 4000 characters ttyld keeps
+///   (`activity::printed`) once the failing target has scrolled out.
+/// - **Every count, not the first.** bun prints a summary per suite, so one
+///   line can carry `0 fail` and `3 fail`; any non-zero count fails. Its
+///   `N error` line counts too: bun exits 1 on an unhandled error with
+///   `0 fail`.
+/// - **One check per line.** The output is the whole line's, so with two
+///   checks on it there is no telling whose words are whose
+///   ([`Check::only_check`]).
+/// - **A pass needs the end of the output** ([`Check::keeps_end`]), where
+///   the summary is. A failure that got printed is real whatever the
+///   pipeline did to the rest.
+///
+/// A marker this doesn't know leaves the check with no verdict rather than
+/// a guess.
+const FAIL_MARKS: [&str; 4] = [
     "test result: FAILED",
-    "error: could not compile",
-    "error: test failed",
-    "error[E",
+    // A `src/x.ts(3,1): error TS2322` line, which does not start with `error:`.
     "error TS",
     // `cargo fmt --check` names each file it would rewrite.
     "Diff in ",
@@ -317,13 +380,33 @@ fn printed_verdict(out: &str) -> Option<bool> {
     if FAIL_MARKS.iter().any(|m| out.contains(m)) {
         return Some(false);
     }
-    // Bun counts its own: `0 fail` is green, anything else is not.
+    let mut counted = None;
     for line in out.lines() {
-        if let Some(n) = line.trim().strip_suffix(" fail") {
-            if let Ok(n) = n.trim().parse::<u32>() {
-                return Some(n == 0);
+        let line = line.trim();
+        // Cargo's own summary of a run that went on past a failure:
+        // `error: 1 target failed:` after several green `test result: ok.`
+        // lines, with the failing target's own line already scrolled out of
+        // the 4000 characters ttyld keeps. `error: could not compile` and
+        // `error: test failed` are the same rule.
+        if line.starts_with("error:") {
+            return Some(false);
+        }
+        // Bun counts its own, and a suite can print several summaries on one
+        // line (`bun test src …; bun test …`): any non-zero count fails, and
+        // only all-zero counts pass.
+        for suffix in [" fail", " error"] {
+            if let Some(n) = line.strip_suffix(suffix) {
+                if let Ok(n) = n.trim().parse::<u32>() {
+                    if n > 0 {
+                        return Some(false);
+                    }
+                    counted = Some(true);
+                }
             }
         }
+    }
+    if counted == Some(true) {
+        return Some(true);
     }
     if PASS_MARKS.iter().any(|m| out.contains(m)) {
         return Some(true);
@@ -340,9 +423,15 @@ fn verdict(
     status: Option<StepStatus>,
     exit: Option<i32>,
     output: Option<&str>,
-    owns_result: bool,
+    check: &Check,
     done_means_zero: bool,
 ) -> Option<Verdict> {
+    let &Check {
+        owns_result,
+        only_check,
+        keeps_end,
+        ..
+    } = check;
     if output.is_some_and(backgrounded) {
         return Some(Verdict::Ran);
     }
@@ -357,16 +446,22 @@ fn verdict(
         // Still running, or a status this build doesn't know: no check yet.
         _ => return None,
     };
-    let ok = match (owns_result, line) {
-        (true, Some(ok)) => ok,
-        // Either the line's result is not the check's, or the agent gave
-        // none: ask the check what it printed.
-        _ => match output.and_then(printed_verdict) {
-            Some(ok) => ok,
-            None => return Some(Verdict::Ran),
-        },
-    };
-    Some(if ok { Verdict::Passed } else { Verdict::Failed })
+    if let (true, Some(ok)) = (owns_result, line) {
+        return Some(if ok { Verdict::Passed } else { Verdict::Failed });
+    }
+    // Either the line's result is not the check's, or the agent gave none:
+    // ask the check what it printed. Only when it is the one check on the
+    // line, since the output is the whole line's.
+    if !only_check {
+        return Some(Verdict::Ran);
+    }
+    match output.and_then(printed_verdict) {
+        Some(false) => Some(Verdict::Failed),
+        // A failure that got printed is real whatever the pipeline did to
+        // the rest; a pass is only as good as what is left of the output.
+        Some(true) if keeps_end => Some(Verdict::Passed),
+        _ => Some(Verdict::Ran),
+    }
 }
 
 /// What one activity frame's steps observed. `entries` are the steps it
@@ -397,13 +492,7 @@ pub(super) fn observe(
         let Some(check) = input.as_deref().and_then(check_of) else {
             continue;
         };
-        if let Some(v) = verdict(
-            *status,
-            *exit,
-            output.as_deref(),
-            check.owns_result,
-            done_means_zero,
-        ) {
+        if let Some(v) = verdict(*status, *exit, output.as_deref(), &check, done_means_zero) {
             o.checks.push((check.line, v));
         }
     }

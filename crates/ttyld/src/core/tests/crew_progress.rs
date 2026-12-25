@@ -517,6 +517,117 @@ async fn a_parked_claim_reports_what_it_waits_on() {
     assert_eq!(p[0].waiting_note, None);
 }
 
+/// The ways a check's own output could still have called a red run green,
+/// each reproduced on a real runner before it was fixed (review round two).
+#[test]
+fn printed_output_never_calls_a_red_run_green() {
+    use crate::core::crew_progress::{observe, Verdict};
+    let read = |cmd: &str, out: &str| {
+        observe(
+            &[],
+            &[(
+                Some(cmd.to_owned()),
+                Some(StepStatus::Done),
+                None,
+                Some(out.to_owned()),
+            )],
+            true,
+        )
+        .checks
+        .pop()
+        .map(|(_, v)| v)
+    };
+
+    // 1. `cargo test --no-fail-fast`, as the reviewer reproduced it: the
+    // failing target's own `test result: FAILED` has scrolled out of the
+    // tail, and cargo's summary is an `error:` line.
+    let no_fail_fast = "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n         \n   Doc-tests nff\n\nrunning 0 tests\n\n         test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n\n         error: 1 target failed:\n    `--test a`\n";
+    assert_eq!(
+        read("cargo test --no-fail-fast 2>&1 | tail -12", no_fail_fast),
+        Some(Verdict::Failed)
+    );
+
+    // 2. bun exits 1 on an unhandled error while its fail count is 0.
+    let bun_error = " 1 pass\n 0 fail\n 1 error\nRan 1 tests across 1 files.\n";
+    assert_eq!(
+        read("bun test src 2>&1 | tail -5", bun_error),
+        Some(Verdict::Failed)
+    );
+
+    // 3. Several summaries on one line: the first one does not decide. (Two
+    // checks, so this is `Ran` for finding 4's reason as well — the counts
+    // are what finding 3 is about, so check them through one check too.)
+    let two_suites = " 120 pass\n 0 fail\n 40 pass\n 3 fail\n";
+    assert_eq!(
+        read("bun test src 2>&1 | tail -5", two_suites),
+        Some(Verdict::Failed)
+    );
+    assert_eq!(
+        read("bun test src 2>&1 | tail -5", " 120 pass\n 0 fail\n"),
+        Some(Verdict::Passed)
+    );
+
+    // 4. The output belongs to the whole line, so two checks on one line
+    // get no verdict from it: a failing eslint prints no marker this knows,
+    // and cargo's green summary must not speak for it.
+    let mixed = "test result: ok. 49 passed; 0 failed\n✖ 3 problems (3 errors, 0 warnings)\n";
+    assert_eq!(
+        read(
+            "cargo test 2>&1 | tail -5; bun run lint 2>&1 | tail -5",
+            mixed
+        ),
+        Some(Verdict::Ran)
+    );
+    let c = check_of("cargo test 2>&1 | tail -5; bun run lint 2>&1 | tail -5").unwrap();
+    assert_eq!((c.line.as_str(), c.only_check), ("bun run lint", false));
+
+    // 5. A filter that drops the end of the output drops the summary, so a
+    // pass cannot be read from what is left — but a printed failure is real.
+    assert_eq!(
+        read(
+            "cargo test --workspace 2>&1 | head -60",
+            "test result: ok. 49 passed; 0 failed"
+        ),
+        Some(Verdict::Ran)
+    );
+    assert_eq!(
+        read(
+            "cargo test --workspace 2>&1 | head -60",
+            "test result: FAILED. 1 failed"
+        ),
+        Some(Verdict::Failed)
+    );
+    assert_eq!(
+        read(
+            "cargo test --workspace 2>&1 | grep -m1 result",
+            "test result: ok. 49 passed"
+        ),
+        Some(Verdict::Ran)
+    );
+    assert_eq!(
+        read(
+            "cargo test --workspace 2>&1 | grep -v warning",
+            "test result: ok. 49 passed"
+        ),
+        Some(Verdict::Ran)
+    );
+    // `tail`, and `grep` that keeps every match, leave the summary in place.
+    assert_eq!(
+        read(
+            "cargo test --workspace 2>&1 | tail -40",
+            "test result: ok. 49 passed"
+        ),
+        Some(Verdict::Passed)
+    );
+    assert_eq!(
+        read(
+            "cargo test --workspace 2>&1 | grep -E '^test result'",
+            "test result: ok. 49 passed"
+        ),
+        Some(Verdict::Passed)
+    );
+}
+
 /// The throttle holds the last few seconds of a turn in memory. Those
 /// steps are the claim they were taken under, and a mate hands off and
 /// takes new work between frames, so they must not land on the next
