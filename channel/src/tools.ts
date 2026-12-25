@@ -472,6 +472,30 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: {} },
   },
   {
+    name: 'delegate',
+    description:
+      'Ask fast workers for independent text deliverables while you hold a configured crew stage. Choose small, self-contained pieces that can run in parallel and include all evidence needed. For a simpler independent task listed in the crew queue, provide its task id. Workers have the supplied text and return drafts. Verify and integrate their work yourself. A queued task still goes through its normal crew claim and closure.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        assignments: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 2,
+          items: {
+            type: 'object',
+            properties: {
+              task_id: { type: 'string', description: 'Queue task id. Omit for a piece of your current task.' },
+              instructions: { type: 'string', description: 'A narrow deliverable and the evidence it needs. Keep assignments independent.' },
+            },
+            required: ['instructions'],
+          },
+        },
+      },
+      required: ['assignments'],
+    },
+  },
+  {
     name: 'wait',
     description:
       "Park the crew task you hold until other tasks end (needs: the task ids handoffs answered with) or for some minutes, whichever comes first. You are free meanwhile and may get other work. End your turn after it answers: ttyl messages you here, with how each task ended, when it's time to go on. Don't call it for the person's answer (set_status blocked), a merge (request_merge) or required CI: those park the task by themselves.",
@@ -730,6 +754,7 @@ export const ArgsSchemas = {
   }),
   request_merge: z.object({ pr: z.string().min(1), summary: z.string().min(1) }),
   next: z.object({}),
+  delegate: z.object({ assignments: z.array(z.object({ task_id: z.string().optional(), instructions: z.string().min(1) })).min(1).max(2) }),
   feed: z.object({ why: z.boolean().optional() }),
   complete: z.object({ note: z.string().optional(), outcome: z.enum(['done', 'failed', 'blocked']).optional() }),
   start_branch: z.object({ name: z.string().min(1) }),
@@ -997,6 +1022,10 @@ args: unknown,
           ...(a.note?.trim() ? { note: a.note.trim() } : {}),
         })) || 'your task waits; end your turn'
       )
+    }
+    case 'delegate': {
+      const { assignments } = ArgsSchemas.delegate.parse(args)
+      return (await hub.request({ type: 'delegate', assignments })) || 'No drafts returned'
     }
     case 'next': {
       ArgsSchemas.next.parse(args)

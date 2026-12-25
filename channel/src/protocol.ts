@@ -26,6 +26,7 @@ export type ChannelFrame =
   | { type: 'wait'; req: number; needs?: string[]; minutes?: number; note?: string; epoch?: number }
   | { type: 'request_merge'; req: number; pr: string; summary: string; epoch?: number }
   | { type: 'next'; req: number; epoch?: number }
+  | { type: 'delegate'; req: number; epoch?: number; assignments: CrewAssignment[] }
   | { type: 'feed'; req: number; why?: boolean }
   | { type: 'complete'; req: number; epoch?: number; note?: string; outcome?: 'done' | 'failed' | 'blocked' }
   | { type: 'start_branch'; req: number; name: string }
@@ -254,6 +255,7 @@ export type Request =
   | { type: 'request_merge'; pr: string; summary: string }
   /** Done with the claimed stage without handing off (#561). */
   | { type: 'next' }
+  | { type: 'delegate'; assignments: CrewAssignment[] }
   /** What the Crew Feed held for this mate (#667). */
   | { type: 'feed'; why?: boolean }
   | { type: 'complete'; note?: string; outcome?: 'done' | 'failed' | 'blocked' }
@@ -472,3 +474,8 @@ export interface ActivityDraft {
 
 /** Senders the channel accepts events from. Anything else is dropped. */
 export const TRUSTED_SENDERS = new Set(['owner', 'ttyld', 'mate'])
+
+interface CrewAssignment {
+  task_id?: string
+  instructions: string
+}

@@ -875,6 +875,7 @@ const MIGRATIONS: &[&str] = &[
        WHERE review_task IS NULL",
 
     "ALTER TABLE crew_queue ADD COLUMN task_id TEXT",
+    "ALTER TABLE crew_queue ADD COLUMN delegate_draft TEXT",
     "ALTER TABLE crew_claims ADD COLUMN task_id TEXT",
     // Slices of one run can work the same stage side by side: a live claim
     // is unique per task, not per stage.

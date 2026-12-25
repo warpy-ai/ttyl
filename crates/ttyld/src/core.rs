@@ -308,6 +308,7 @@ struct Inner {
     router_model_resuming: HashSet<u32>,
     /// Workspaces whose feed batch is with the model (core/crew_feed_model.rs).
     feed_scoring: HashSet<u32>,
+    delegating: HashMap<String, crew_delegate::Batch>,
     /// Workspaces whose finished run is with the judge (core/crew_run_scores.rs).
     run_scoring: HashSet<u32>,
     /// Workspaces the Captain looks at by itself right now (core/captain.rs).
@@ -531,6 +532,7 @@ impl Core {
                 routing: HashSet::new(),
                 router_model_resuming: HashSet::new(),
                 feed_scoring: HashSet::new(),
+                delegating: HashMap::new(),
                 run_scoring: HashSet::new(),
                 captain_out: HashSet::new(),
                 active_set_merges: HashSet::new(),
@@ -3222,6 +3224,21 @@ impl Core {
                 },
             });
         }
+        if let ChannelFrame::Delegate {
+            req,
+            epoch,
+            assignments,
+        } = frame
+        {
+            tokio::spawn(Arc::clone(self).on_delegate(
+                mate_id.to_owned(),
+                conn,
+                req,
+                epoch,
+                assignments,
+            ));
+            return None;
+        }
         // What the Crew Feed held, from the log: a read, no waiting (#667).
         if let ChannelFrame::Feed { req, why } = frame {
             let current = self
@@ -3485,6 +3502,7 @@ impl Core {
                 | ChannelFrame::Recall { .. }
                 | ChannelFrame::Crew { .. }
                 | ChannelFrame::Next { .. }
+                | ChannelFrame::Delegate { .. }
                 | ChannelFrame::Feed { .. }
                 | ChannelFrame::Consult { .. }
                 | ChannelFrame::StartHelper { .. }
@@ -5241,6 +5259,9 @@ impl Core {
                 .and_then(|r| crew_claims::closing_note(&inner.db, mate_id, r))
             {
                 content.push_str(&note);
+                if let Some(delegation) = crew_delegate::note(inner, mate_id) {
+                    content.push_str(&delegation);
+                }
             }
             let epoch = run
                 .as_deref()
@@ -5924,6 +5945,7 @@ mod consult;
 pub mod crew;
 mod crew_baseline;
 mod crew_claims;
+mod crew_delegate;
 mod crew_drift;
 mod crew_events;
 mod crew_feed;

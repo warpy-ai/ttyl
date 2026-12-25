@@ -235,7 +235,7 @@ pub(super) fn has_free_lane(inner: &Inner, id: &str) -> bool {
 /// Until `prefer_until` only `prefer` may, while it has a free lane; a busy
 /// preferred mate doesn't hold the run back from idle mates of the role.
 #[allow(clippy::too_many_arguments)]
-fn pick_free(
+pub(super) fn pick_free(
     inner: &Inner,
     n: u32,
     role: &str,
@@ -685,8 +685,10 @@ impl Core {
                 .flatten()
                 .collect()
             };
-            for (id, h, stage, role, prefer, until, avoid, enqueued_at, task_id) in rows {
-                if held(&inner.db, h.workspace, &stage, &h.run) {
+            for (id, mut h, stage, role, prefer, until, avoid, enqueued_at, task_id) in rows {
+                if held(&inner.db, h.workspace, &stage, &h.run)
+                    || super::crew_delegate::reserved(&inner, &id, now)
+                {
                     continue;
                 }
                 // The mate whose claim lapsed isn't offered the work again
@@ -709,6 +711,7 @@ impl Core {
                     continue;
                 };
                 claim(&inner, &to, &h, &stage, &role, task_id.as_deref());
+                super::crew_delegate::with_draft(&inner.db, &id, &mut h);
                 if let Err(e) = self.receive_handoff(&mut inner, &h, &to, None, Some(&stage)) {
                     tracing::warn!("queued handoff {id} for {to}: {e}");
                     crew_claims::cancel(&inner.db, &to, &h.run, "the handoff was not delivered");
@@ -817,8 +820,9 @@ impl Core {
         // that held it only while that one has a free lane.
         let pick = rows
             .into_iter()
-            .find(|(_, h, stage, _, prefer, until, avoid, enq, _)| {
+            .find(|(id, h, stage, _, prefer, until, avoid, enq, _)| {
                 served.contains(stage)
+                    && !super::crew_delegate::reserved(&inner, id, now)
                     && !held(&inner.db, n, stage, &h.run)
                     && h.from != mate_id
                     && !crew_waits::parked_on(&inner.db, mate_id, &h.run)
@@ -828,7 +832,7 @@ impl Core {
                         _ => true,
                     }
             });
-        let Some((id, h, stage, role, _, _, _, _, task_id)) = pick else {
+        let Some((id, mut h, stage, role, _, _, _, _, task_id)) = pick else {
             let held: Vec<&String> = served
                 .iter()
                 .filter(|s| stage_held(&inner.db, n, s))
@@ -855,6 +859,7 @@ impl Core {
             ));
         };
         claim(&inner, mate_id, &h, &stage, &role, task_id.as_deref());
+        super::crew_delegate::with_draft(&inner.db, &id, &mut h);
         if let Err(e) = self.receive_handoff(&mut inner, &h, mate_id, None, Some(&stage)) {
             crew_claims::cancel(&inner.db, mate_id, &h.run, "the handoff was not delivered");
             return Err(e.to_string());

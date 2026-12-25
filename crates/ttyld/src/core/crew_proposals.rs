@@ -204,6 +204,11 @@ impl Core {
         mate_id: &str,
         note: Option<&str>,
     ) -> Result<()> {
+        if super::crew_delegate::reserved(inner, row, now_ms()) {
+            return Err(CoreError::Conflict(
+                "a fast worker is preparing this task".into(),
+            ));
+        }
         let (mut h, stage, task_id): (Handing, String, Option<String>) = inner.db.query_row(
             "SELECT workspace, run, from_id, from_label, task, context, handed_at, stage, task_id
              FROM crew_queue WHERE id = ?1",
@@ -231,6 +236,7 @@ impl Core {
             });
         }
         claim(inner, mate_id, &h, &stage, role, task_id.as_deref());
+        super::crew_delegate::with_draft(&inner.db, row, &mut h);
         if let Err(e) = self.receive_handoff(inner, &h, mate_id, None, Some(&stage)) {
             crew_claims::cancel(&inner.db, mate_id, &h.run, "the handoff was not delivered");
             return Err(e);

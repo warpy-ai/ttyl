@@ -149,9 +149,9 @@ export class HubClient {
 
   private ask(req: Request, timeoutMs = this.ackTimeoutMs): Promise<Reply> {
     // A handoff to a stage waits on the map's guard checks, which may run commands (#563).
-    if (req.type === 'handoff') timeoutMs = Math.max(timeoutMs, GUARD_TIMEOUT_MS)
+    if (req.type === 'handoff' || req.type === 'delegate') timeoutMs = Math.max(timeoutMs, GUARD_TIMEOUT_MS)
     const n = this.nextReq++
-    const fenced = req.type === 'handoff' || req.type === 'request_merge' || req.type === 'complete' || req.type === 'next' || req.type === 'wait'
+    const fenced = req.type === 'handoff' || req.type === 'request_merge' || req.type === 'complete' || req.type === 'next' || req.type === 'wait' || req.type === 'delegate'
     // A handoff carries the worker's folder, where the map's guard checks run (#563).
     const sent = fenced ? this.epoch : undefined
     const frame = {
