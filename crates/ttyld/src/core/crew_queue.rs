@@ -23,6 +23,7 @@ use ttyl_api::api::{
 };
 
 use super::captain;
+use super::captain_crew;
 use super::captain_sense;
 use super::crew_claims;
 use super::crew_guard;
@@ -582,7 +583,16 @@ impl Core {
             if elsewhere && captain::looked(&inner.db, n, oldest, false) {
                 continue;
             }
-            let due = if asked == 0 && mates.is_empty() && !elsewhere {
+            // With nobody free it starts one, and the same holds from when it
+            // may (core/captain_crew.rs).
+            let map = factory::crew_map(&inner.db, &inner.data_dir, n).map;
+            let its = captain_crew::spares_the_owner(&inner, n, &map, &role, oldest, now);
+            if its.is_some_and(|from| captain::looked(&inner.db, n, from, false)) {
+                continue;
+            }
+            let due = if let (0, Some(from)) = (asked, its) {
+                from - oldest + PROPOSE_AFTER_MS
+            } else if asked == 0 && mates.is_empty() && !elsewhere {
                 0
             } else if asked == 0 {
                 PROPOSE_AFTER_MS

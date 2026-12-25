@@ -9,8 +9,8 @@ use serde::Deserialize;
 use super::crew::CrewMap;
 use super::crew_claims::{self, LAPSED};
 use super::{
-    captain, crew_drift, crew_queue, crew_waits, factory, recall, router, truncate, Inner, Live,
-    Status,
+    captain, captain_crew, crew_drift, crew_queue, crew_waits, factory, recall, router, truncate,
+    Inner, Live, Status,
 };
 
 const MINUTE: i64 = 60_000;
@@ -25,8 +25,6 @@ const HITS: usize = 12;
 pub(super) const WAIT: i64 = 2 * MINUTE;
 /// Tasks a stage lost to idle mates in a day before that is worth a look.
 const LAPSES: i64 = 3;
-/// A mate that did nothing for this long is named as idle for long.
-const RESTING: i64 = 3 * DAY;
 
 /// Something the Captain asks to see before it answers.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -55,7 +53,7 @@ fn list<T>(
     })
 }
 
-fn ago(ms: i64) -> String {
+pub(super) fn ago(ms: i64) -> String {
     match ms.max(0) {
         m if m < 60 * MINUTE => format!("{} min", m / MINUTE),
         m if m < DAY => format!("{} h", m / (60 * MINUTE)),
@@ -143,11 +141,18 @@ pub(super) fn digest(inner: &Inner, n: u32, map: &CrewMap, now: i64) -> String {
     }
     out.push_str("Mates:\n");
     for l in router::seated(inner, n) {
-        let quiet = now - l.last_activity_at;
+        let quiet = captain_crew::quiet(inner, l, now);
         let state = match crew_queue::has_free_lane(inner, &l.rec.id) {
-            true if quiet >= RESTING => format!("free, did nothing for {}", ago(quiet)),
+            true if quiet >= captain_crew::RESTING => {
+                format!("free, did nothing for {}", ago(quiet))
+            }
             true => format!("free for {}", ago(quiet)),
+            false if captain_crew::coming(inner, l) => "starting up".to_owned(),
             false => occupied(inner, l, now),
+        };
+        let yours = match captain_crew::own(db, &l.rec.id) {
+            true => ", started by you",
+            false => "",
         };
         let stages: Vec<&str> = map
             .stages
@@ -156,7 +161,7 @@ pub(super) fn digest(inner: &Inner, n: u32, map: &CrewMap, now: i64) -> String {
             .map(|s| s.name.as_str())
             .collect();
         out.push_str(&format!(
-            "- {} (profile {}): {state}, {}\n",
+            "- {} (profile {}{yours}): {state}, {}\n",
             l.label(),
             l.rec.profile,
             match stages.is_empty() {
@@ -268,55 +273,85 @@ pub(super) fn free(inner: &Inner, n: u32) -> Vec<String> {
         .collect()
 }
 
-/// The queued tasks no mate of their stage can take now though another mate
-/// is free, as (key, words). The key changes each time the wait doubles, so
-/// a task that still waits comes up again.
-pub(super) fn waiting(inner: &Inner, n: u32, map: &CrewMap, now: i64) -> Vec<(String, String)> {
-    if free(inner, n).is_empty() {
-        return Vec::new();
+/// A queued task no mate of its stage can take now.
+pub(super) struct Stuck {
+    pub id: String,
+    pub stage: String,
+    pub role: String,
+    pub task: String,
+    /// Since when it waits.
+    pub at: i64,
+}
+
+impl Stuck {
+    /// How often its wait doubled. A key with it changes each time, so a
+    /// task that still waits comes up again.
+    pub(super) fn doubled(&self, now: i64) -> u32 {
+        ((now - self.at) / WAIT).max(1).ilog2()
     }
-    let rows = list(
+
+    pub(super) fn words(&self, now: i64) -> String {
+        format!(
+            "`{}` has waited {} in `{}`, whose mates ({}) can't take it now: {}",
+            self.id,
+            ago(now - self.at),
+            self.stage,
+            self.role,
+            line(&self.task, 200)
+        )
+    }
+}
+
+/// The queued tasks that wait for `least` or longer while no mate of their
+/// stage is free, but for those the owner holds.
+pub(super) fn stuck(inner: &Inner, n: u32, map: &CrewMap, least: i64, now: i64) -> Vec<Stuck> {
+    list(
         &inner.db,
         "SELECT task_id, stage, role, run, task, enqueued_at FROM crew_queue
          WHERE workspace = ?1 AND task_id IS NOT NULL AND enqueued_at <= ?2
          ORDER BY priority DESC, enqueued_at, rowid LIMIT 20",
-        params![n, now - WAIT],
+        params![n, now - least],
         |r| {
             Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
+                Stuck {
+                    id: r.get(0)?,
+                    stage: r.get(1)?,
+                    role: r.get(2)?,
+                    task: r.get(4)?,
+                    at: r.get(5)?,
+                },
                 r.get::<_, String>(3)?,
-                r.get::<_, String>(4)?,
-                r.get::<_, i64>(5)?,
             ))
         },
-    );
-    rows.into_iter()
-        .map(|(id, stage, role, run, task, at)| {
-            // The row follows a changed map only at the next tick.
-            match map.stage(&stage).or(map.stages.first()) {
-                Some(s) => (id, s.name.clone(), s.role.clone(), run, task, at),
-                None => (id, stage, role, run, task, at),
-            }
-        })
-        .filter(|(_, stage, role, run, _, _)| {
-            let mates = crew_queue::role_mates(inner, n, role);
-            !mates
-                .iter()
-                .any(|l| crew_queue::has_free_lane(inner, &l.rec.id))
-                && !crew_queue::held(&inner.db, n, stage, run)
-                && !captain::guarded(map, stage)
-        })
-        .map(|(id, stage, role, _, task, at)| {
-            let doubled = ((now - at) / WAIT).max(1).ilog2();
-            let words = format!(
-                "`{id}` has waited {} in `{stage}`, whose mates ({role}) can't take it now: {}",
-                ago(now - at),
-                line(&task, 200)
-            );
-            (format!("wait:{id}:{doubled}"), words)
-        })
+    )
+    .into_iter()
+    .map(|(mut t, run)| {
+        // The row follows a changed map only at the next tick.
+        if let Some(s) = map.stage(&t.stage).or(map.stages.first()) {
+            (t.stage, t.role) = (s.name.clone(), s.role.clone());
+        }
+        (t, run)
+    })
+    .filter(|(t, run)| {
+        !crew_queue::role_mates(inner, n, &t.role)
+            .iter()
+            .any(|l| crew_queue::has_free_lane(inner, &l.rec.id))
+            && !crew_queue::held(&inner.db, n, &t.stage, run)
+    })
+    .map(|(t, _)| t)
+    .collect()
+}
+
+/// The queued tasks no mate of their stage can take now though another mate
+/// is free, as (key, words).
+pub(super) fn waiting(inner: &Inner, n: u32, map: &CrewMap, now: i64) -> Vec<(String, String)> {
+    if free(inner, n).is_empty() {
+        return Vec::new();
+    }
+    stuck(inner, n, map, WAIT, now)
+        .into_iter()
+        .filter(|t| !captain::guarded(map, &t.stage))
+        .map(|t| (format!("wait:{}:{}", t.id, t.doubled(now)), t.words(now)))
         .collect()
 }
 

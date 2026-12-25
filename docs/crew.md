@@ -317,6 +317,7 @@ What it can do:
 - `move`: put queued work in another stage, never around a guard and never
   work a mate has in hand.
 - `map`: add, change or remove stages. Below.
+- `start` and `close`: add a mate, or close an idle one. Below.
 - `code`: make one self-contained change itself, in its own worktrees
   (`core/captain_coding.rs`). It is offered only on a Claude model, within the
   bounds and with a repository in the workspace. Work it turns out it can't
@@ -346,26 +347,60 @@ none over an open proposal, pinned lines and guards stay, no stage for a mate
 that isn't there, never the same map the owner undid or turned down, and none
 at all in **manual**.
 
+### The Captain starts and closes mates
+
+When the owner asks for that very mate, it starts one for any role (on the
+model they name, if its agent is installed and the crew's bounds allow it) and
+closes any mate of the workspace with nothing in hand: no open task, unanswered
+message, running command, or question or merge that waits for the owner. Its
+answer marks those with `asked`. With no room on this Mac for one more session,
+the mate waits for another to finish, and the Captain says so.
+
+What it comes up with itself, in an answer to the owner too, goes only as far
+as the work needs (`core/captain_crew.rs`):
+
+- it **starts** a mate for a role of the map when no mate is free for a task
+  there: at once in an answer to the owner, else after the task waited 5
+  minutes (2 when nobody fills the role). One mate per waiting task, only with
+  room on this Mac for one more session, and at most 3 of its own open at a
+  time. It runs on the profile and model of the role's other mates;
+- it **closes** a mate that had nothing to do for 3 days, or for 2 hours when
+  the Captain started it by itself. Never the lead, a global or pinned mate,
+  the last mate of a stage, one a routine writes to, or one in a terminal;
+- in map mode **manual** it does neither.
+
+Each is a `steer` line in the chat, field `open`, with a button that takes it
+back (`POST .../router/steer/{id}/undo`) for a day. A mate it closed stays in
+the archive for 30 days like any other, with its sessions, and its worktree is
+kept while it has uncommitted changes. When the owner closes a mate it
+started, it starts no other of that role by itself for a day; a mate the owner
+brings back is pinned, so the Captain leaves it alone. `captain_crew` keeps
+each start and close.
+
 ### It looks by itself
 
 - **Work waits.** A task queued for 2 minutes whose stage's mates can't take
   it, while any other mate is free, calls the Captain, in every map mode. It
   gives the work out and tells the owner after. What it leaves beside a free
   mate goes back to it once, and again each time the wait doubles.
+- **Nobody is free.** Work that only another mate would get going calls it, to
+  start one.
+- **A mate rests.** At most once an hour, outside **manual**: a mate it may
+  close.
 - **The map may be wrong.** At most once an hour, outside **manual**: three
   timeouts in a stage in a day, or a finding of the weekly check. The same
   trouble doesn't call it twice while it lasts.
 
 It starts no new tasks then. The "no free mate… Start lead-2?" card is posted
-only when no mate is free at all, or when the Captain couldn't run (its agent
-didn't answer) for 5 minutes. It closes when nothing waits in its stage.
+only when no mate is free and the Captain may not start one, or when it
+couldn't run (its agent didn't answer) for 5 minutes. It closes when nothing
+waits in its stage.
 
 When a mate or repo is added or removed and the map in use is one the Captain
 shaped, it is called in to look again instead of a scan drawing the map
 afresh. `captain_changes` keeps every change with its reason and its card.
 
-It can't start, close or give roles to mates, or drop a task: it says so to
-the owner.
+It can't give a mate another role, or drop a task: it says so to the owner.
 
 In the app it is the Crew tab's first view, Chat (#578): the owner's line
 shows at once while the router thinks, and the tasks an answer queued show

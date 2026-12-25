@@ -228,6 +228,22 @@ fn fingerprint(db: &Connection, n: u32) -> (String, String) {
     )
 }
 
+/// What the last look at workspace `n`'s mates and repos is compared with.
+pub(super) fn crew_print(db: &Connection, n: u32) -> String {
+    let (mates, repos) = fingerprint(db, n);
+    format!("{mates};{repos}")
+}
+
+/// The Captain changed who is in workspace `n`'s crew without a stage
+/// gaining or losing its role, so the map needs no new look. Not when
+/// something else had changed too since `before`, the print it had.
+pub(super) fn follow_crew(db: &Connection, n: u32, before: &str) {
+    let _ = db.execute(
+        "UPDATE workspaces SET map_fp = ?3 WHERE n = ?1 AND map_fp = ?2",
+        params![n, before, crew_print(db, n)],
+    );
+}
+
 /// The roles of `map` that no open mate of workspace `n` fills, with how
 /// many runs wait in the stages they work.
 pub(super) fn empty_roles(db: &Connection, n: u32, map: &CrewMap) -> Vec<(String, u32)> {
@@ -793,8 +809,7 @@ impl Core {
                             },
                         )
                         .unwrap_or((None, None, None));
-                    let (m, r) = fingerprint(&inner.db, n);
-                    (n, fp, new, Some(format!("{m};{r}")), at.unwrap_or(0))
+                    (n, fp, new, Some(crew_print(&inner.db, n)), at.unwrap_or(0))
                 })
                 .collect()
         };

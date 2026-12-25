@@ -93,45 +93,11 @@ impl Core {
         model: Option<String>,
         profile: Option<String>,
     ) -> Result<ProposalAnswered> {
-        let (role, first, profile) = {
+        let role = {
             let inner = self.lock();
-            let (_, role) = self.proposal_stage(&inner, n, card, false)?;
-            let mates = role_mates(&inner, n, &role);
-            // The new mate is named for the role or `{role}-N`, which serves
-            // the role under any profile. Default to its siblings' profile, else the role's
-            // own, else `default` (roles are often mate names, not profiles).
-            let profile = profile
-                .or_else(|| mates.first().map(|l| l.rec.profile.clone()))
-                .unwrap_or_else(|| {
-                    if self.cfg.profiles_dir.join(&role).join("CLAUDE.md").exists() {
-                        role.clone()
-                    } else {
-                        "default".into()
-                    }
-                });
-            let first = next_name(&mates, &role);
-            (role.clone(), first, profile)
+            self.proposal_stage(&inner, n, card, false)?.1
         };
-        let mut started = None;
-        for name in std::iter::once(first).chain((2..22).map(|k| format!("{role}-{k}"))) {
-            match self.create(CreateMate {
-                profile: Some(profile.clone()),
-                name: Some(name),
-                workspace: Some(n),
-                model: model.clone(),
-                ..Default::default()
-            }) {
-                Ok(m) => {
-                    started = Some(m);
-                    break;
-                }
-                Err(CoreError::Conflict(_)) => continue,
-                Err(e) => return Err(e),
-            }
-        }
-        let started = started.ok_or_else(|| {
-            CoreError::Conflict(format!("no free name `{role}-N` in workspace {n}"))
-        })?;
+        let started = self.open_for_role(n, &role, profile, model)?;
         let inner = self.lock();
         router_chat::answer_proposal(&inner.db, card, "started");
         Self::audit(&inner, "proposal_start", Some(&started.id), card);
@@ -140,6 +106,48 @@ impl Core {
             mate_id: Some(started.id.clone()),
             label: Some(started.name.clone().unwrap_or(started.id)),
         })
+    }
+
+    /// Starts a mate of `role` in workspace `n`, named for the role or
+    /// `{role}-N`, which serves the role under any profile. The profile
+    /// defaults to its siblings', else the role's own, else `default` (roles
+    /// are often mate names, not profiles).
+    pub(super) fn open_for_role(
+        &self,
+        n: u32,
+        role: &str,
+        profile: Option<String>,
+        model: Option<String>,
+    ) -> Result<MateView> {
+        let (first, profile) = {
+            let inner = self.lock();
+            let mates = role_mates(&inner, n, role);
+            let profile = profile
+                .or_else(|| mates.first().map(|l| l.rec.profile.clone()))
+                .unwrap_or_else(|| {
+                    if self.cfg.profiles_dir.join(role).join("CLAUDE.md").exists() {
+                        role.to_owned()
+                    } else {
+                        "default".into()
+                    }
+                });
+            (next_name(&mates, role), profile)
+        };
+        for name in std::iter::once(first).chain((2..22).map(|k| format!("{role}-{k}"))) {
+            match self.create(CreateMate {
+                profile: Some(profile.clone()),
+                name: Some(name),
+                workspace: Some(n),
+                model: model.clone(),
+                ..Default::default()
+            }) {
+                Err(CoreError::Conflict(_)) => continue,
+                done => return done,
+            }
+        }
+        Err(CoreError::Conflict(format!(
+            "no free name `{role}-N` in workspace {n}"
+        )))
     }
 
     fn send_for_proposal(&self, n: u32, card: &str, mate_id: &str) -> Result<ProposalAnswered> {

@@ -1073,6 +1073,19 @@ const MIGRATIONS: &[&str] = &[
         card       TEXT
     )",
     "CREATE INDEX IF NOT EXISTS captain_changes_at ON captain_changes(workspace, at)",
+    // The mates it started (`started` 1) and closed (0), whether the owner's
+    // message led to it, and the chat line that tells (core/captain_crew.rs).
+    "CREATE TABLE IF NOT EXISTS captain_crew (
+        id         TEXT PRIMARY KEY,
+        workspace  INTEGER NOT NULL,
+        at         INTEGER NOT NULL,
+        asked      INTEGER NOT NULL,
+        started    INTEGER NOT NULL,
+        mate_id    TEXT NOT NULL,
+        role       TEXT NOT NULL,
+        line       TEXT NOT NULL
+    )",
+    "CREATE INDEX IF NOT EXISTS captain_crew_mate ON captain_crew(mate_id)",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {
