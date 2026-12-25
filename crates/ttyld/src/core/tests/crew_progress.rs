@@ -611,7 +611,7 @@ fn printed_output_never_calls_a_red_run_green() {
         ),
         Some(Verdict::Ran)
     );
-    // `tail`, and `grep` that keeps every match, leave the summary in place.
+    // `tail` leaves the summary in place, so a green one speaks for itself.
     assert_eq!(
         read(
             "cargo test --workspace 2>&1 | tail -40",
@@ -619,12 +619,55 @@ fn printed_output_never_calls_a_red_run_green() {
         ),
         Some(Verdict::Passed)
     );
+
+    // 6. `grep` keeps the lines that match and drops the rest, so the line
+    // that would have shown the failure need not be among them. Both of
+    // these are real output the reviewer reproduced.
+    //
+    // (a) A test binary that aborts prints no `test result:` line at all,
+    // so grepping for one leaves only the earlier green summaries.
+    let aborted = "test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n";
+    assert_eq!(
+        read(
+            "cargo test --workspace 2>&1 | grep \"test result\"",
+            aborted
+        ),
+        Some(Verdict::Ran)
+    );
+    // (b) bun exits 1 on an unhandled error, and `pass|fail` does not match
+    // the ` 1 error` line that says so.
+    let bun_grepped = " 1789 pass\n 0 fail\n";
+    assert_eq!(
+        read("bun test 2>&1 | grep -E \"pass|fail\"", bun_grepped),
+        Some(Verdict::Ran)
+    );
+    // A failure grep did keep is still real.
     assert_eq!(
         read(
             "cargo test --workspace 2>&1 | grep -E '^test result'",
-            "test result: ok. 49 passed"
+            "test result: FAILED. 1 failed"
         ),
-        Some(Verdict::Passed)
+        Some(Verdict::Failed)
+    );
+
+    // 7. The agent saying the line came back non-zero outranks green
+    // output: something on that line went wrong, and this cannot say it
+    // was not the check.
+    assert_eq!(
+        observe(
+            &[],
+            &[(
+                Some("cargo test --workspace 2>&1 | tail -40".to_owned()),
+                Some(StepStatus::Failed),
+                None,
+                Some("test result: ok. 49 passed; 0 failed".to_owned()),
+            )],
+            true,
+        )
+        .checks
+        .pop()
+        .map(|(_, v)| v),
+        Some(Verdict::Ran)
     );
 }
 

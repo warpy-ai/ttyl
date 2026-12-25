@@ -112,10 +112,11 @@ pub(super) struct Check {
     /// `test result: ok.` and eslint's unmarked `✖ 3 problems`, and reading
     /// that output would call the lint passed.
     pub only_check: bool,
-    /// Every filter after it keeps the end of its output, where a runner
-    /// puts its summary. `| head -60`, `grep -m1` and `grep -v` all drop
-    /// it, so what is left cannot vouch for a pass — though a failure it
-    /// does show is real.
+    /// Every filter after it leaves its output whole. `| head -60` drops
+    /// the end, where a runner puts its summary, and every `grep` drops
+    /// whatever did not match the pattern — which is where the failure
+    /// usually is. What is left cannot vouch for a pass, though a failure
+    /// it does show is real.
     pub keeps_end: bool,
 }
 
@@ -304,27 +305,24 @@ pub(super) fn check_of(cmd: &str) -> Option<Check> {
     Some(check)
 }
 
-/// Whether a filter in the pipeline after a check leaves the end of its
-/// output in place. `tail` is the common one and does by definition; `grep`
-/// and `rg` do unless they invert the match or stop early. Anything else
-/// (`head`, `sed -n 1,20p`, `awk`) is assumed to cut it.
+/// Whether a filter in the pipeline after a check leaves the whole of its
+/// output in place. `tail` keeps the end by definition, where a summary is.
+///
+/// `grep` does not, however it is spelled: it keeps the lines that match a
+/// pattern and drops every other, so the line that would have shown the
+/// failure is gone unless the pattern happened to catch it. A test binary
+/// that aborts prints no `test result:` line at all, so
+/// `cargo test 2>&1 | grep "test result"` leaves only the earlier green
+/// summaries; `bun test 2>&1 | grep -E "pass|fail"` drops the ` 1 error`
+/// line bun exits 1 on. Both read as passed while the run was red.
 fn keeps_end(words: &[String]) -> bool {
     let Some(head) = words.first() else {
         return true;
     };
-    match head.rsplit('/').next().unwrap_or(head) {
-        "tail" | "cat" | "tee" | "sort" | "uniq" | "wc" => true,
-        "grep" | "rg" | "egrep" => !words.iter().skip(1).any(|w| {
-            w == "-v"
-                || w == "--invert-match"
-                || w == "-q"
-                || w == "-m"
-                || w.starts_with("--max-count")
-                || (w.starts_with('-') && !w.starts_with("--") && w.contains('v'))
-                || (w.starts_with('-') && !w.starts_with("--") && w.contains('m'))
-        }),
-        _ => false,
-    }
+    matches!(
+        head.rsplit('/').next().unwrap_or(head),
+        "tail" | "cat" | "tee" | "sort" | "uniq" | "wc"
+    )
 }
 
 /// What a command step's output says about whether it has even finished.
@@ -359,9 +357,13 @@ fn backgrounded(output: &str) -> bool {
 /// - **One check per line.** The output is the whole line's, so with two
 ///   checks on it there is no telling whose words are whose
 ///   ([`Check::only_check`]).
-/// - **A pass needs the end of the output** ([`Check::keeps_end`]), where
-///   the summary is. A failure that got printed is real whatever the
-///   pipeline did to the rest.
+/// - **A pass needs the whole output** ([`Check::keeps_end`]), because the
+///   line that would have shown the failure need not be the one a filter
+///   kept. A failure that got printed is real whatever the pipeline did to
+///   the rest.
+/// - **A failing line never prints a pass.** When the agent says the line
+///   itself came back non-zero, something on it went wrong, and output
+///   that reads green is not enough to say it was not the check.
 ///
 /// A marker this doesn't know leaves the check with no verdict rather than
 /// a guess.
@@ -458,8 +460,9 @@ fn verdict(
     match output.and_then(printed_verdict) {
         Some(false) => Some(Verdict::Failed),
         // A failure that got printed is real whatever the pipeline did to
-        // the rest; a pass is only as good as what is left of the output.
-        Some(true) if keeps_end => Some(Verdict::Passed),
+        // the rest; a pass is only as good as what is left of the output,
+        // and is never read off a line the agent says came back non-zero.
+        Some(true) if keeps_end && line != Some(false) => Some(Verdict::Passed),
         _ => Some(Verdict::Ran),
     }
 }
