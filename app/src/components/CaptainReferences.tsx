@@ -17,6 +17,19 @@ export function addArtifacts(first: CaptainArtifact[], more: CaptainArtifact[]) 
   return [...new Map([...first, ...more].map((a) => [key(a), a])).values()]
 }
 
+/**
+ * A Captain chip opens the artifact beside the chat, the same preview Settings
+ * › Artifacts (views/Artifacts.tsx) and a filename in a reply open. A chip
+ * carries no `mate_id` or `kind`, so the box it belongs to is read back by id;
+ * the version stays the one the chip names. Never `artifactFile('open')`: that
+ * hands the file to whichever app the machine opens its type with.
+ */
+export async function openArtifactChip(bridge: Bridge, a: CaptainArtifact) {
+  const view = await bridge.api<ArtifactView>('GET', `/v1/artifacts/${encodeURIComponent(a.id)}`)
+  if (!view?.mate_id) throw new Error('no such artifact')
+  await bridge.openArtifact(view.mate_id, { id: view.id, title: a.title || view.title, kind: view.kind, version: a.version })
+}
+
 export function CaptainArtifacts({ bridge, artifacts, remove }: { bridge: Bridge; artifacts: CaptainArtifact[]; remove?(a: CaptainArtifact): void }) {
   const [unavailable, setUnavailable] = useState<string | null>(null)
   if (!artifacts.length) return null
@@ -25,11 +38,9 @@ export function CaptainArtifacts({ bridge, artifacts, remove }: { bridge: Bridge
       <div className="inline-chips" aria-label={t('Artifact references')}>
         {artifacts.map((a) => (
           <span key={key(a)} className="inline-chip captain-artifact">
-            <button type="button" className="inline-chip-open" title={url(a)} onClick={() => {
+            <button type="button" className="inline-chip-open" title={t('Open {name}', { name: a.title || a.name })} onClick={() => {
               setUnavailable(null)
-              void bridge.artifactFile(a.id, a.version, a.name, 'open').then((opened) => {
-                if (!opened) setUnavailable(key(a))
-              }).catch(() => setUnavailable(key(a)))
+              void openArtifactChip(bridge, a).catch(() => setUnavailable(key(a)))
             }}>
               <span className="inline-chip-name">{a.title}</span>
               <span className="dim inline-chip-name">{detail(a)}</span>
