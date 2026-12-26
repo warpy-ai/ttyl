@@ -64,6 +64,8 @@ pub(super) enum Routed {
     Blocked(String, String),
 }
 
+/// Whether mate `mate_id` works the stages of `role`. A helper works none: it
+/// only does what its mate gave it.
 pub(super) fn has_role(
     db: &rusqlite::Connection,
     live: Option<&Live>,
@@ -71,10 +73,10 @@ pub(super) fn has_role(
     role: &str,
 ) -> bool {
     if let Some(l) = live {
-        return serves(l.rec.name.as_deref(), &l.rec.profile, role);
+        return l.rec.parent.is_none() && serves(l.rec.name.as_deref(), &l.rec.profile, role);
     }
     db.query_row(
-        "SELECT name, profile FROM mates WHERE id = ?1",
+        "SELECT name, profile FROM mates WHERE id = ?1 AND parent_id IS NULL",
         [mate_id],
         |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?)),
     )
@@ -144,13 +146,14 @@ pub(super) fn stages_served_by(inner: &Inner, from: &str, to_id: &str) -> Vec<St
         .collect()
 }
 
-/// Open mates of `role` in workspace `n`, by number.
+/// Open mates of `role` in workspace `n`, by number, helpers aside.
 pub(super) fn role_mates<'a>(inner: &'a Inner, n: u32, role: &str) -> Vec<&'a Live> {
     let mut v: Vec<&Live> = inner
         .live
         .values()
         .filter(|l| {
             !l.closing
+                && l.rec.parent.is_none()
                 && l.rec.workspace == n
                 && !super::captain_coding::is_coder(&inner.db, &l.rec.id)
                 && serves(l.rec.name.as_deref(), &l.rec.profile, role)
