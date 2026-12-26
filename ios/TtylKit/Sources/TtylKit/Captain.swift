@@ -138,16 +138,19 @@ public struct CaptainSay: Encodable, Equatable, Sendable {
     public var text: String
     public var attachments: [AttachIn]
     public var artifacts: [String]
+    /// Your name for this turn: the mates the Captain asks for it say so
+    /// (`LiveTalk.clientTurn`).
+    public var clientTurn: String?
 
-    public init(text: String, attachments: [AttachIn] = [], artifacts: [String] = []) {
-        self.text = text; self.attachments = attachments; self.artifacts = artifacts
+    public init(text: String, attachments: [AttachIn] = [], artifacts: [String] = [], clientTurn: String? = nil) {
+        self.text = text; self.attachments = attachments; self.artifacts = artifacts; self.clientTurn = clientTurn
     }
 
     public var isEmpty: Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty && artifacts.isEmpty
     }
 
-    enum CodingKeys: String, CodingKey { case text, attachments, artifacts }
+    enum CodingKeys: String, CodingKey { case text, attachments, artifacts, clientTurn }
 
     /// The lists only when they hold something, as ttyld writes them.
     public func encode(to encoder: Encoder) throws {
@@ -155,6 +158,7 @@ public struct CaptainSay: Encodable, Equatable, Sendable {
         try c.encode(text, forKey: .text)
         if !attachments.isEmpty { try c.encode(attachments, forKey: .attachments) }
         if !artifacts.isEmpty { try c.encode(artifacts, forKey: .artifacts) }
+        try c.encodeIfPresent(clientTurn, forKey: .clientTurn)
     }
 }
 
@@ -216,15 +220,138 @@ public func captainRows(_ lines: [CaptainLine]) -> [CaptainRow] {
     return out
 }
 
+/// Something you said to a project's Captain, until it answers.
+public struct CaptainTurn: Equatable, Sendable, Identifiable {
+    /// The turn's name, `CaptainSay.clientTurn`.
+    public var id: String
+    /// Your line as the phone wrote it, shown until ttyld's own comes.
+    public var line: CaptainLine
+    /// ttyld's id of your line, once it has it.
+    public var stored: String?
+    /// The mate the Captain is asking right now.
+    public var asking: String?
+    /// The call that would have brought the answer is gone, so the stream
+    /// or the next read of the chat does.
+    public var detached = false
+    /// The lines the chat had before yours: the same words said earlier.
+    var before: Set<String> = []
+
+    public var startedAt: Int64 { line.createdAt }
+
+    /// How far the Mac's clock may be behind the phone's.
+    static let slack: Int64 = 10 * 60_000
+
+    /// The most characters ttyld keeps of what you say (`SAY_CHARS` in
+    /// crates/ttyld/src/core/router_chat.rs).
+    static let kept = 4_000
+
+    /// `text` as ttyld keeps it: a longer one is cut and ends in `…`.
+    static func cut(_ text: String) -> String {
+        let chars = text.unicodeScalars
+        guard chars.count > kept else { return text }
+        return String(chars.prefix(kept - 1)) + "…"
+    }
+
+    /// Whether `l` is this turn's line as ttyld keeps it.
+    func owns(_ l: CaptainLine) -> Bool {
+        l.mine && l.id != line.id && !before.contains(l.id) && l.createdAt >= line.createdAt - Self.slack
+            && l.attachments.count == line.attachments.count && l.text == Self.cut(line.text)
+    }
+}
+
+/// Who asks whom right now (`talking`), with its end under the same id.
+public struct LiveTalk: Decodable, Equatable, Sendable {
+    public var id: String
+    public var kind: String
+    public var workspace: Int
+    /// `router` for the Captain.
+    public var fromId: String
+    public var toLabel: String
+    /// The Captain turn it is for.
+    public var clientTurn: String?
+    public var endedAt: Int64?
+
+    public init(id: String, kind: String, workspace: Int, fromId: String, toLabel: String,
+                clientTurn: String? = nil, endedAt: Int64? = nil) {
+        self.id = id; self.kind = kind; self.workspace = workspace; self.fromId = fromId
+        self.toLabel = toLabel; self.clientTurn = clientTurn; self.endedAt = endedAt
+    }
+}
+
 extension Board {
-    /// Sets project `n`'s Captain chat from `GET` or `POST`.
-    public mutating func load(captain chat: CaptainChat) {
-        captain[chat.workspace] = chat.messages
+    /// Call before `GET /v1/workspaces/{n}/router/chat`: lines the stream
+    /// brings until it answers are newer than its page. Returns the read's
+    /// number for `load` or `cancelLoad`: two of one chat can overlap.
+    public mutating func beginLoad(captain n: Int) -> Int {
+        captainReads += 1
+        loadingCaptain[n, default: [:]][captainReads] = []
+        return captainReads
+    }
+
+    /// The `GET` of `read` failed.
+    public mutating func cancelLoad(captain n: Int, read: Int) { loadingCaptain[n]?[read] = nil }
+
+    /// Sets project `n`'s Captain chat from the `GET` of `read`, keeping what
+    /// the stream brought since its `beginLoad` and your lines ttyld doesn't
+    /// have yet. A page older than one already set is left out.
+    public mutating func load(captain chat: CaptainChat, read: Int? = nil) {
+        let n = chat.workspace
+        var newer: Set<String> = []
+        if let read {
+            guard let since = loadingCaptain[n]?[read] else { return }
+            newer = since
+            loadingCaptain[n] = loadingCaptain[n]?.filter { $0.key > read }
+        }
+        let kept = (captain[n] ?? []).filter { newer.contains($0.id) }
+        captain[n] = chat.messages
+        for line in kept { insert(captain: n, line) }
+        for turn in captainTurns[n] ?? [] where turn.stored == nil { insert(captain: n, turn.line) }
+        settle(captain: n)
+    }
+
+    /// Adds the lines of a `POST`'s answer the chat misses. Those it has
+    /// came on the stream and may have moved on since.
+    public mutating func fill(captain chat: CaptainChat) {
+        let known = Set((captain[chat.workspace] ?? []).map(\.id))
+        for line in chat.messages where !known.contains(line.id) { insert(captain: chat.workspace, line) }
+        settle(captain: chat.workspace)
     }
 
     /// A line from the stream: a known one (same `id`) is replaced in
     /// place, a new one goes in by time.
     public mutating func merge(captain n: Int, _ line: CaptainLine) {
+        for read in (loadingCaptain[n] ?? [:]).keys { loadingCaptain[n]?[read]?.insert(line.id) }
+        insert(captain: n, line)
+        settle(captain: n)
+    }
+
+    /// You said `line`: it shows at once, and the Captain thinks.
+    public mutating func begin(captain n: Int, turn id: String, _ line: CaptainLine) {
+        let before = Set((captain[n] ?? []).map(\.id))
+        captainTurns[n, default: []].append(CaptainTurn(id: id, line: line, before: before))
+        insert(captain: n, line)
+    }
+
+    /// The turn is over: answered, or it failed. A line ttyld never got
+    /// leaves the chat.
+    public mutating func end(captain n: Int, turn id: String) {
+        guard let turn = captainTurns[n]?.first(where: { $0.id == id }) else { return }
+        captainTurns[n]?.removeAll { $0.id == id }
+        if turn.stored == nil { captain[n]?.removeAll { $0.id == turn.line.id } }
+    }
+
+    /// The call of turn `id` was lost on the way. Answers whether ttyld has
+    /// your words: then the Captain's answer is still to come, and the turn
+    /// ends with it.
+    public mutating func detach(captain n: Int, turn id: String) -> Bool {
+        guard let i = captainTurns[n]?.firstIndex(where: { $0.id == id }) else { return true }
+        guard captainTurns[n]![i].stored != nil else { return false }
+        captainTurns[n]![i].detached = true
+        settle(captain: n)
+        return true
+    }
+
+    private mutating func insert(captain n: Int, _ line: CaptainLine) {
         var lines = captain[n] ?? []
         if let i = lines.firstIndex(where: { $0.id == line.id }) {
             lines[i] = line
@@ -234,5 +361,35 @@ extension Board {
             lines.insert(line, at: at)
         }
         captain[n] = lines
+    }
+
+    /// Puts ttyld's line in the place of the phone's own copy, and ends the
+    /// turns without a call that the Captain has answered.
+    private mutating func settle(captain n: Int) {
+        guard var open = captainTurns[n], !open.isEmpty, var lines = captain[n] else { return }
+        var taken = Set(open.compactMap(\.stored))
+        for i in open.indices where open[i].stored == nil {
+            guard let l = lines.first(where: { !taken.contains($0.id) && open[i].owns($0) }) else { continue }
+            open[i].stored = l.id
+            taken.insert(l.id)
+            lines.removeAll { $0.id == open[i].line.id }
+        }
+        open.removeAll { turn in
+            guard turn.detached, let at = lines.firstIndex(where: { $0.id == turn.stored }) else { return false }
+            return lines[(at + 1)...].contains { $0.role == "router" && $0.kind == .text }
+        }
+        captain[n] = lines
+        captainTurns[n] = open
+    }
+
+    /// The open turn a talk of the Captain's is for.
+    func turn(of t: LiveTalk) -> Int? {
+        guard t.kind == "consult", t.fromId == "router", let id = t.clientTurn else { return nil }
+        return captainTurns[t.workspace]?.firstIndex { $0.id == id }
+    }
+
+    mutating func follow(talk t: LiveTalk) {
+        guard let i = turn(of: t) else { return }
+        captainTurns[t.workspace]![i].asking = t.endedAt == nil ? t.toLabel : nil
     }
 }

@@ -54,9 +54,11 @@ extension Turn {
 
     /// The group the turn is still in: its last segment, while it runs and
     /// isn't writing again.
-    public var liveGroup: StepGroup? {
-        let writing = draft.map { $0.kind == .text && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        guard isRunning, writing != true, case .group(let g) = segments.last else { return nil }
+    public var liveGroup: StepGroup? { liveGroup(writing: draft?.writes == .text) }
+
+    /// The same, for a turn kept apart from its draft.
+    public func liveGroup(writing: Bool) -> StepGroup? {
+        guard isRunning, !writing, case .group(let g) = segments.last else { return nil }
         return g
     }
 }

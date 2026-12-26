@@ -481,6 +481,16 @@
         }
       }
     },
+    "Asking {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perguntando a {name}"
+          }
+        }
+      }
+    },
     "Asks you to merge": {
       "localizations": {
         "pt-BR": {
