@@ -196,10 +196,7 @@ fn queued(
             "{task_id} is not independent ready work in your stage"
         ));
     };
-    let skip = avoid
-        .into_iter()
-        .filter(|_| now < q.enqueued_at + crew_queue::AFFINITY_MS)
-        .collect();
+    let avoid = avoid.filter(|_| now < q.enqueued_at + crew_queue::AFFINITY_MS);
     if q.run == parent.run
         || from == mate
         || crew_queue::held(&inner.db, parent.workspace, &parent.stage, &q.run)
@@ -210,10 +207,11 @@ fn queued(
             &q.role,
             &q.run,
             &from,
+            avoid.as_deref(),
             prefer.as_deref(),
             until,
             now,
-            &skip,
+            &Default::default(),
         )
         .is_some()
     {

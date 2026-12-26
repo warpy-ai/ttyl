@@ -256,7 +256,8 @@ pub(super) fn at_rest(inner: &Inner, l: &Live) -> bool {
             .iter()
             .any(|s| s.agent.status == ttyl_api::api::SubagentStatus::Running)
         && !inner.live.values().any(|h| {
-            h.rec.parent.as_deref() == Some(l.rec.id.as_str())
+            h.rec.is_helper()
+                && h.rec.parent.as_deref() == Some(l.rec.id.as_str())
                 && !h.closing
                 && h.derived.status != Status::Waiting
         })

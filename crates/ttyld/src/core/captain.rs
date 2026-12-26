@@ -44,7 +44,7 @@ use super::quick::Ask;
 use super::router_chat::{self, Answer};
 use super::{
     crew_map_apply as apply, crew_map_pins as pins, crew_map_route, crew_queue, crew_waits,
-    factory, new_id, now_ms, router, truncate, workspaces, Core, CoreError, Inner, Live,
+    factory, new_id, now_ms, router, second, truncate, workspaces, Core, CoreError, Inner, Live,
 };
 
 /// How the Captain reads what the mates it asked say back.
@@ -409,6 +409,14 @@ pub(super) fn find_mate<'a>(inner: &'a Inner, n: u32, want: &str) -> Result<&'a 
         .ok_or_else(|| format!("there is no mate `{want}` here"))
 }
 
+/// What giving a task to a mate came to.
+enum Given {
+    /// It is there, in these words.
+    To(String),
+    /// This mate is busy but may take it in a second worker, not started yet.
+    Beside(String),
+}
+
 /// Puts queued `task` of workspace `n` in stage `to`.
 fn move_task(inner: &Inner, n: u32, map: &CrewMap, m: &Move) -> Result<String, String> {
     let db = &inner.db;
@@ -455,6 +463,21 @@ impl Core {
     /// Hands queued task `g.task` of workspace `n` to mate `g.mate` now, in
     /// whatever stage it waits.
     pub(super) fn give_task(&self, n: u32, g: &Give) -> Result<String, String> {
+        match self.give_to(n, g, None)? {
+            Given::To(said) => Ok(said),
+            Given::Beside(mate) => {
+                let id = self.start_second(&mate).map_err(|e| e.to_string())?;
+                match self.give_to(n, g, Some(&id))? {
+                    Given::To(said) => Ok(said),
+                    Given::Beside(_) => Err(format!("`{}` found no mate", g.task.trim())),
+                }
+            }
+        }
+    }
+
+    /// [`Core::give_task`], to `started` when the mate got a second worker for
+    /// it.
+    fn give_to(&self, n: u32, g: &Give, started: Option<&str>) -> Result<Given, String> {
         let task = g.task.trim();
         let (id, label) = {
             let mut inner = self.lock();
@@ -492,21 +515,33 @@ impl Core {
             let l = find_mate(&inner, n, &g.mate)?;
             let own = crew_queue::serves(l.rec.name.as_deref(), &l.rec.profile, &role);
             let (id, label) = (l.rec.id.clone(), l.label());
-            // One that is starting gets it as its first message.
-            let coming = captain_crew::coming(&inner, l);
-            if !coming && !crew_queue::has_free_lane(&inner, &id) {
-                return Err(format!("{label} isn't free"));
-            }
-            if id == from {
+            if id == second::mate_of(&inner.db, &from) {
                 return Err(format!(
                     "{label} handed `{task}` on itself: someone else takes it"
                 ));
             }
-            if avoid.as_deref() == Some(id.as_str()) && now_ms() < at + crew_queue::AFFINITY_MS {
+            let avoid = avoid.map(|a| second::mate_of(&inner.db, &a));
+            if avoid.as_ref() == Some(&id) && now_ms() < at + crew_queue::AFFINITY_MS {
                 return Err(format!(
                     "{label} just let `{task}` lapse: pick another mate"
                 ));
             }
+            // One that is starting gets it as its first message; a busy one
+            // takes it in a second worker, when it may have one.
+            let free = captain_crew::coming(&inner, l) || crew_queue::has_free_lane(&inner, &id);
+            let beside = second::free(&inner, &id).first().map(|b| b.rec.id.clone());
+            let id = match started.map(str::to_owned) {
+                Some(new) => new,
+                None if free => id,
+                None => match beside {
+                    Some(b) => b,
+                    None if second::cant_start(&inner, l).is_none() => {
+                        return Ok(Given::Beside(id))
+                    }
+                    None => return Err(format!("{label} isn't free")),
+                },
+            };
+            let label = inner.live.get(&id).map_or(label, Live::label);
             let note = format!(
                 "The Captain gave you this because no mate of stage `{stage}` ({role}) was free. \
                  Do the whole task yourself as far as you can, and hand on only what needs \
@@ -520,8 +555,10 @@ impl Core {
             Self::audit(&inner, "captain_give", Some(&id), task);
             (id, label)
         };
-        self.switch_due(Some(&id));
-        Ok(format!("`{task}` is with {label} now"))
+        if started.is_none() {
+            self.switch_due(Some(&id));
+        }
+        Ok(Given::To(format!("`{task}` is with {label} now")))
     }
 
     /// Makes `edit` to workspace `n`'s map as far as its mode, its pins and
@@ -1073,7 +1110,7 @@ impl Core {
             p
         };
         // A look of its own starts no new work, a coding turn included.
-        let rules = router_chat::system(false);
+        let rules = router_chat::system(false, second::limit(&self.lock().db, n));
         let first = self.captain_ask(n, &pick, &rules, prompt.clone()).await?;
         let first = router_chat::parse(&first);
         let mut a = self
@@ -1096,9 +1133,13 @@ impl Core {
                 none if none.is_empty() => "nobody".to_owned(),
                 some => some.join(", "),
             };
+            let each = match second::limit(&self.lock().db, n) {
+                1 => "one task per mate".to_owned(),
+                k => format!("at most {k} tasks per mate"),
+            };
             let again = format!(
                 "{prompt}\n\nYou answered: {}\nBut these still wait:\n{}\nFree right now: {free}. \
-                 `give` each to one of them, one task per mate. Leave one waiting only when no \
+                 `give` each to one of them, {each}. Leave one waiting only when no \
                  mate could make any progress on it or a mate is on the same thing already, and say why in `reply`. Your reply here \
                  replaces the one before: cover all you did.\n",
                 a.reply,

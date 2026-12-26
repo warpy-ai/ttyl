@@ -115,6 +115,9 @@ struct Record {
     permission_mode: PermissionMode,
     /// For a helper: the mate that started it.
     parent: Option<String>,
+    /// Its `parent` is the mate it works beside (core/second.rs), not one it
+    /// helps.
+    second: bool,
     /// For a helper: the Claude Code agent it runs as (a plugin's agent).
     agent_type: Option<String>,
     /// It can be invited into any workspace (core/roster.rs).
@@ -774,6 +777,7 @@ impl Core {
             steer: l.rec.steer.clone(),
             model_running: l.reported_model.clone(),
             parent: l.rec.parent.clone(),
+            second_worker: l.rec.second,
             agent_type: l.rec.agent_type.clone(),
             attention: l.inbox.attention,
             later_until: l.inbox.later_until,
@@ -1001,7 +1005,7 @@ impl Core {
             let running = inner
                 .live
                 .values()
-                .any(|o| o.rec.parent.is_none() && !o.closing && o.asleep.is_none());
+                .any(|o| !o.rec.is_helper() && !o.closing && o.asleep.is_none());
             if !running {
                 return why.clone();
             }
@@ -1075,8 +1079,9 @@ impl Core {
     }
 
     /// Starts a mate, or with `helper` a helper of another mate
-    /// (core/helpers.rs). A mate past nine running sessions settles the
-    /// oldest idle one; a helper doesn't count. A mate starts on the
+    /// (core/helpers.rs) or its second worker (core/second.rs). A mate past
+    /// nine running sessions settles the oldest idle one; a helper doesn't
+    /// count, a second worker does. A mate starts on the
     /// owner's defaults (core/defaults.rs); a helper as its parent runs.
     fn create_with(
         &self,
@@ -1148,6 +1153,7 @@ impl Core {
                 effort: helper.as_ref().and_then(|h| h.effort.clone()),
                 permission_mode,
                 parent: helper.as_ref().map(|h| h.parent.clone()),
+                second: helper.as_ref().is_some_and(|h| h.second),
                 agent_type: helper.as_ref().and_then(|h| h.agent_type.clone()),
                 global: false,
                 invited: BTreeSet::new(),
@@ -1163,6 +1169,15 @@ impl Core {
             // With every running mate busy, it starts asleep: open mates
             // aren't capped, and its first message waits for room.
             let (settled, asleep) = match &helper {
+                // Nothing starts for a second worker with no room: its task
+                // waits in the queue instead.
+                Some(h) if h.second => {
+                    let mate = open_live(&inner, &h.parent)?;
+                    if let Some(why) = second::cant_start(&inner, mate) {
+                        return Err(CoreError::Conflict(why));
+                    }
+                    (self.make_room(&mut inner, Some(&h.parent))?, false)
+                }
                 Some(_) => (None, false),
                 None => match self.make_room(&mut inner, None) {
                     Ok(settled) => (settled, false),
@@ -1179,8 +1194,8 @@ impl Core {
             inner.db.execute(
                 "INSERT INTO mates (id, number, name, profile, slot, secret, created_at,
                                     workspace, model, effort, permission_mode, parent_id,
-                                    agent_type, session_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                                    agent_type, session_id, second)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
                 params![
                     rec.id,
                     rec.number,
@@ -1195,7 +1210,8 @@ impl Core {
                     rec.permission_mode.as_str(),
                     rec.parent,
                     rec.agent_type,
-                    session
+                    session,
+                    rec.second
                 ],
             )?;
             if let Some(repos) = captain_repos {
@@ -4812,7 +4828,7 @@ fn sleep_past_cap(
 ) -> Result<()> {
     let mut stmt = db.prepare(
         "SELECT m.id FROM mates m JOIN sessions s ON s.id = m.session_id
-         WHERE m.closed_at IS NULL AND m.parent_id IS NULL AND s.state != ?1
+         WHERE m.closed_at IS NULL AND (m.parent_id IS NULL OR m.second = 1) AND s.state != ?1
          ORDER BY s.updated_at DESC
          LIMIT ?2",
     )?;
@@ -4820,7 +4836,7 @@ fn sleep_past_cap(
         .query_map(params![SessionState::Done.as_str(), cap], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for l in live.values_mut() {
-        if l.rec.parent.is_none() && !awake.contains(&l.rec.id) {
+        if !l.rec.is_helper() && !awake.contains(&l.rec.id) {
             l.asleep = Some(now);
         }
     }
@@ -5723,7 +5739,7 @@ fn settings_frame(rec: &Record) -> DaemonFrame {
 /// The columns [`row_to_record`] reads, in its order.
 const MATE_COLUMNS: &str = "id, number, name, profile, slot, secret, window, suggested_name,
      suggested_once, created_at, workspace, model, effort, permission_mode, parent_id,
-     agent_type, global, role, steer_by, steer_at, steer_pinned";
+     agent_type, global, role, steer_by, steer_at, steer_pinned, second";
 
 /// A mate's row. Its invites are another table's: none until loaded.
 fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
@@ -5755,6 +5771,7 @@ fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
             at: r.get::<_, Option<i64>>(19)?.unwrap_or(0),
             pinned: r.get::<_, i64>(20)? != 0,
         },
+        second: r.get::<_, i64>(21)? != 0,
     })
 }
 
@@ -5981,6 +5998,7 @@ mod router_chat;
 mod routes;
 mod routines;
 pub(crate) mod scan;
+mod second;
 pub(crate) mod sessions;
 mod set;
 mod skills;

@@ -64,20 +64,20 @@ pub(super) enum Routed {
     Blocked(String, String),
 }
 
-/// Whether mate `mate_id` works the stages of `role`. A helper works none: it
-/// only does what its mate gave it.
+/// Whether mate `mate_id` works the stages of `role`: a second worker those
+/// of its mate. A helper works none: it only does what its mate gave it.
 pub(super) fn has_role(
     db: &rusqlite::Connection,
     live: Option<&Live>,
     mate_id: &str,
     role: &str,
 ) -> bool {
-    if let Some(l) = live {
+    if let Some(l) = live.filter(|l| !l.rec.second) {
         return l.rec.parent.is_none() && serves(l.rec.name.as_deref(), &l.rec.profile, role);
     }
     db.query_row(
         "SELECT name, profile FROM mates WHERE id = ?1 AND parent_id IS NULL",
-        [mate_id],
+        [second::mate_of(db, mate_id)],
         |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?)),
     )
     .optional()
@@ -146,7 +146,8 @@ pub(super) fn stages_served_by(inner: &Inner, from: &str, to_id: &str) -> Vec<St
         .collect()
 }
 
-/// Open mates of `role` in workspace `n`, by number, helpers aside.
+/// Open mates of `role` in workspace `n`, by number, without their helpers
+/// and second workers.
 pub(super) fn role_mates<'a>(inner: &'a Inner, n: u32, role: &str) -> Vec<&'a Live> {
     let mut v: Vec<&Live> = inner
         .live
@@ -239,8 +240,9 @@ pub(super) fn has_free_lane(inner: &Inner, id: &str) -> bool {
         && !crew_claims::holds_stage(&inner.db, id)
 }
 
-/// The mate to take work of `role` in `run`: a free one, not `exclude` or in
-/// `taken`, and without a task that waits in that run.
+/// The mate to take work of `role` in `run`: a free one, not `exclude`,
+/// `avoid` or in `taken`, and without a task that waits in that run. With none,
+/// a free second worker of such a mate (core/second.rs).
 /// Until `prefer_until` only `prefer` may, while it has a free lane; a busy
 /// preferred mate doesn't hold the run back from idle mates of the role.
 #[allow(clippy::too_many_arguments)]
@@ -250,24 +252,35 @@ pub(super) fn pick_free(
     role: &str,
     run: &str,
     exclude: &str,
+    avoid: Option<&str>,
     prefer: Option<&str>,
     prefer_until: i64,
     now: i64,
     taken: &HashSet<String>,
 ) -> Option<String> {
-    let free: Vec<&Live> = role_mates(inner, n, role)
+    let exclude = second::mate_of(&inner.db, exclude);
+    let avoid = avoid.map(|a| second::mate_of(&inner.db, a));
+    let mates: Vec<&Live> = role_mates(inner, n, role)
         .into_iter()
-        .filter(|l| {
-            l.rec.id != exclude
-                && !taken.contains(&l.rec.id)
-                && has_free_lane(inner, &l.rec.id)
-                && !crew_waits::parked_on(&inner.db, &l.rec.id, run)
-        })
+        .filter(|l| l.rec.id != exclude && Some(&l.rec.id) != avoid.as_ref())
         .collect();
-    if let Some(p) = prefer.filter(|p| *p != exclude) {
+    let beside = mates.iter().flat_map(|l| second::free(inner, &l.rec.id));
+    let free: Vec<&Live> = mates
+        .iter()
+        .copied()
+        .filter(|l| has_free_lane(inner, &l.rec.id))
+        .chain(beside)
+        .filter(|l| !taken.contains(&l.rec.id) && !crew_waits::parked_on(&inner.db, &l.rec.id, run))
+        .collect();
+    // The mate of a second worker that closed knows what that one did.
+    let prefer = prefer.map(|p| match inner.live.get(p) {
+        Some(l) if !l.closing => p.to_owned(),
+        _ => second::mate_of(&inner.db, p),
+    });
+    if let Some(p) = prefer.filter(|p| second::mate_of(&inner.db, p) != exclude) {
         if now < prefer_until
-            && has_free_lane(inner, p)
-            && !crew_waits::parked_on(&inner.db, p, run)
+            && has_free_lane(inner, &p)
+            && !crew_waits::parked_on(&inner.db, &p, run)
         {
             return free
                 .iter()
@@ -466,6 +479,7 @@ impl Core {
                 &st.role,
                 &h.run,
                 &h.from,
+                None,
                 prefer.as_deref(),
                 until,
                 h.at,
@@ -651,10 +665,14 @@ impl Core {
     }
 
     /// Gives queued work to the free mates of its role: highest priority,
-    /// then oldest, first. Run from the tick and after each enqueue.
+    /// then oldest, first. What none can take starts a second worker beside a
+    /// busy one, where the workspace allows several tasks per mate
+    /// (core/second.rs). Run from the tick and after each enqueue.
     pub(super) fn drain_queues(&self) {
         let mut taken = HashSet::new();
         let mut delivered = Vec::new();
+        let mut starts: Vec<(String, String, String)> = Vec::new();
+        let mut planned: HashMap<String, usize> = HashMap::new();
         {
             let mut inner = self.lock();
             let none: i64 = inner
@@ -718,21 +736,31 @@ impl Core {
                 }
                 // The mate whose claim lapsed isn't offered the work again
                 // for a while.
-                let mut skip = taken.clone();
-                if let Some(a) = avoid.filter(|_| now < enqueued_at + AFFINITY_MS) {
-                    skip.insert(a);
-                }
+                let avoid = avoid.filter(|_| now < enqueued_at + AFFINITY_MS);
                 let Some(to) = pick_free(
                     &inner,
                     h.workspace,
                     &role,
                     &h.run,
                     &h.from,
+                    avoid.as_deref(),
                     prefer.as_deref(),
                     until,
                     now,
-                    &skip,
+                    &taken,
                 ) else {
+                    if let Some(mate) = second::host(
+                        &inner,
+                        h.workspace,
+                        &role,
+                        &h.from,
+                        avoid.as_deref(),
+                        prefer.as_deref(),
+                        &planned,
+                    ) {
+                        *planned.entry(mate.clone()).or_default() += 1;
+                        starts.push((mate, id, role));
+                    }
                     continue;
                 };
                 claim(&inner, &to, &h, &stage, &role, task_id.as_deref());
@@ -752,6 +780,12 @@ impl Core {
         }
         for to in delivered {
             self.switch_due(Some(&to));
+        }
+        for (mate, row, role) in starts {
+            // The task stays queued, and the next tick tries again.
+            if let Err(e) = self.start_second_for(&mate, &row, &role) {
+                tracing::debug!("no second worker beside {mate} for {row}: {e}");
+            }
         }
     }
 
@@ -790,6 +824,14 @@ impl Core {
             .collect();
         if served.is_empty() {
             return Err("no stage of the crew map is served by your role".into());
+        }
+        let me = second::mate_of(&inner.db, mate_id);
+        if me != mate_id
+            && !second::free(&inner, &me)
+                .iter()
+                .any(|l| l.rec.id == mate_id)
+        {
+            return Err("you take no more work: end your turn".into());
         }
         let now = now_ms();
         type Row = (
@@ -849,9 +891,12 @@ impl Core {
                 served.contains(stage)
                     && !super::crew_delegate::reserved(&inner, id, now)
                     && !held(&inner.db, n, stage, &h.run)
-                    && h.from != mate_id
+                    && second::mate_of(&inner.db, &h.from) != me
                     && !crew_waits::parked_on(&inner.db, mate_id, &h.run)
-                    && !(avoid.as_deref() == Some(mate_id) && now < enq + AFFINITY_MS)
+                    && !(now < enq + AFFINITY_MS
+                        && avoid
+                            .as_deref()
+                            .is_some_and(|a| second::mate_of(&inner.db, a) == me))
                     && match prefer.as_deref() {
                         Some(p) if p != mate_id && now < *until => !has_free_lane(&inner, p),
                         _ => true,
@@ -1133,6 +1178,7 @@ impl Core {
         for s in &loaded.map.stages {
             let mates = role_mates(&inner, n, &s.role)
                 .into_iter()
+                .flat_map(|l| std::iter::once(l).chain(second::open(&inner, &l.rec.id)))
                 .map(|l| {
                     let busy = l.derived.status != Status::Waiting;
                     // The run it holds now (this stage's claim first, a direct

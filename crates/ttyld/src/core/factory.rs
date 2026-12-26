@@ -128,7 +128,9 @@ pub(super) fn crew_status(inner: &Inner, mate_id: &str) -> Result<String, String
         return Ok(String::new());
     }
     let loaded = crew_map(&inner.db, &inner.data_dir, n);
-    let mut out = loaded.map.render(&mate_role(&loaded.map, &me.rec));
+    let mut out = loaded
+        .map
+        .render(&mate_role(&loaded.map, second::behind(inner, &me.rec)));
     out.push_str("\n\nWho works each stage now:\n");
     for s in &loaded.map.stages {
         let mut mates: Vec<&Live> = inner
@@ -137,7 +139,7 @@ pub(super) fn crew_status(inner: &Inner, mate_id: &str) -> Result<String, String
             .filter(|l| {
                 !l.closing
                     && l.rec.workspace == n
-                    && crew_queue::serves(l.rec.name.as_deref(), &l.rec.profile, &s.role)
+                    && crew_queue::has_role(&inner.db, Some(l), &l.rec.id, &s.role)
             })
             .collect();
         mates.sort_by_key(|l| l.rec.number);
@@ -755,7 +757,11 @@ impl Core {
                 .id
             }
         };
-        if id == from {
+        let same = {
+            let inner = self.lock();
+            second::mate_of(&inner.db, &id) == second::mate_of(&inner.db, from)
+        };
+        if same {
             return Err("that's you; hand it to another mate".into());
         }
         Ok(Receiver::Mate(id))
@@ -870,9 +876,10 @@ impl Core {
                         .live
                         .get(from)
                         .map_or(1, |l| sessions::runs_in(&inner.db, &l.rec));
+                    let me = second::mate_of(&inner.db, from);
                     if crew_queue::role_mates(&inner, n, &st.role)
                         .iter()
-                        .any(|l| l.rec.id != from)
+                        .any(|l| l.rec.id != me)
                     {
                         (Some(st), to.to_owned(), None)
                     } else {
@@ -1559,7 +1566,7 @@ impl Core {
         } else {
             crew::CrewMap::default_map()
         };
-        mate_role(&map, &l.rec)
+        mate_role(&map, second::behind(inner, &l.rec))
     }
 
     /// The newest runs, each with its steps and merge cards. With

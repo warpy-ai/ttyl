@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, Connection, OptionalExtension};
 use ttyl_api::api::{MemCap, MemCaps, MemState, MemUse};
 
-use super::{Core, CoreError, Inner, Live, Result};
+use super::{second, Core, CoreError, Inner, Live, Result};
 use crate::procstats;
 
 /// How often footprints are read: one `ps` for every mate.
@@ -37,9 +37,10 @@ fn row(db: &Connection, scope: &str, key: &str) -> (Option<u64>, Option<u64>) {
     .unwrap_or((None, None))
 }
 
-/// The caps for a mate: its own row, else its profile's, a value at a time.
+/// The caps for a mate: its own row, else its profile's, a value at a time. A
+/// second worker is under its mate's.
 fn mate_caps(db: &Connection, l: &Live) -> (Option<u64>, Option<u64>) {
-    let own = row(db, "mate", &l.rec.id);
+    let own = row(db, "mate", l.rec.mate_id());
     let profile = row(db, "profile", &l.rec.profile);
     let (soft, hard) = (own.0.or(profile.0), own.1.or(profile.1));
     // Values mixed from two rows can cross: the soft one never passes the hard.
@@ -55,6 +56,17 @@ fn state_of(bytes: u64, (soft, hard): (Option<u64>, Option<u64>)) -> MemState {
     } else {
         MemState::Ok
     }
+}
+
+/// The mate's footprint, with its second workers'. One of those alone weighs
+/// its own.
+fn footprint(inner: &Inner, l: &Live) -> Option<u64> {
+    let own = *inner.footprints.get(&l.rec.id)?;
+    let beside = second::open(inner, &l.rec.id);
+    let more = beside
+        .iter()
+        .filter_map(|b| inner.footprints.get(&b.rec.id));
+    Some(own + more.sum::<u64>())
 }
 
 /// What the live mates of workspace `n` weigh together.
@@ -77,7 +89,7 @@ fn workspace_state(inner: &Inner, n: u32) -> MemState {
 impl Core {
     /// The mate's footprint against its caps and its workspace's.
     pub(super) fn mem_use_of(inner: &Inner, l: &Live) -> Option<MemUse> {
-        let bytes = *inner.footprints.get(&l.rec.id)?;
+        let bytes = footprint(inner, l)?;
         let caps = mate_caps(&inner.db, l);
         Some(MemUse {
             footprint_bytes: bytes,
@@ -233,11 +245,13 @@ impl Core {
         {
             let inner = self.lock();
             for l in inner.live.values().filter(|l| !l.closing) {
-                let Some(b) = inner.footprints.get(&l.rec.id) else {
+                let Some(b) = footprint(&inner, l) else {
                     continue;
                 };
-                if state_of(*b, mate_caps(&inner.db, l)) != MemState::Ok {
-                    scopes.push(HashSet::from([l.rec.id.clone()]));
+                if state_of(b, mate_caps(&inner.db, l)) != MemState::Ok {
+                    let beside = second::open(&inner, &l.rec.id);
+                    let all = std::iter::once(l).chain(beside);
+                    scopes.push(all.map(|l| l.rec.id.clone()).collect());
                 }
             }
             let mut seen = HashSet::new();

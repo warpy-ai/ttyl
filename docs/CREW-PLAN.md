@@ -16,7 +16,7 @@ The crew fixes that with one map per workspace, stage queues that free mates pul
 | 3. For You feed | #567 | Engine and view done; #569, #571, #572, #699 left |
 | 4. Router chat | #573 | Chat, stuck note and proposal done; #575-#577, #659/#660 buttons, #663, #717, #719 and #720 left |
 | 5. Map view in the app | #579 | Done (all sub-issues closed) |
-| 6. Sessions as the backend | #582 | Not started: #583-#586 |
+| 6. Sessions as the backend | #582 | Engine done as second workers, off by default |
 | 7. Crew and feed visualization | #587 | Done |
 | 8. Scorers | #590 | Score store (#646), rubrics (#591) and run scoring (#592) done |
 | 9. Factory mode | #593 | Closed, not planned |
@@ -188,13 +188,13 @@ Decisions from the design brief (#644) and the Quiet frames:
 
 ## Sessions are the backend: one mate, several lanes
 
-Not started. A mate is an identity: role, memory, profile and agent. A session is one piece of work: a claimed task, its conversation, its checkout and, while it runs, its own worker. The crew map routes tasks to roles, a mate with a free lane claims them, and each claim opens or resumes a session. The full gap list is in the sessions database plan, and slots come from the worktree rework. Neither document is in the repo yet; both are needed before #582 starts.
+A mate is an identity: role, memory, profile and agent. A session is one piece of work: a claimed task, its conversation, its checkout and, while it runs, its own worker. The crew map routes tasks to roles, a free mate claims them, and each claim opens or resumes a session.
 
-A parked session costs nothing but a row and a branch: only running lanes hold a worker and a checkout. Lanes cap per mate, and MAX_RUNNING (9 today) caps the machine.
+A mate works on several tasks at once through second workers ([crew.md](crew.md), "Several tasks per mate"), off by default. The first try at this, a worker per session inside one mate (`core/lanes.rs`), was never used and is gone: a second worker is a mate row under its mate, as a helper is, so it has its own session, checkout, approvals and place in the apps already.
 
 ### How the pieces line up
 
-- **Claims belong to sessions, not mates.** Phase 2 stores the session on every claim, with one lane per mate. Phase 6 only raises the lane count.
+- **Claims belong to sessions, not mates.** Phase 2 stores the session on every claim.
 - **Event cursors are per session** (#704), so a mate that clears doesn't re-read the whole log. Cursors idle for 30 days are dropped so they don't pin retention (#711).
 - **Feed scores per session.** Each lane's digest will be filtered to its own run and files.
 - **Memory is the mate's, conversation is the session's.**
@@ -206,11 +206,11 @@ A parked session costs nothing but a row and a branch: only running lanes hold a
 | --- | --- | --- |
 | 1 Session touches table | 2 | Done (#714); ACP edit paths, subagent branches and the 200-character clip left (#722) |
 | 2 Query API, tool, MCP | 2 | The `crew` and `feed` tools read the log; touches not yet read |
-| 3 Worker per session | 6 | #583 |
-| 4 Checkout per running session (slots) | 6 | #584, with the worktree rework |
-| 5 Limits and clash warnings | 3, 6 | #585 |
-| 6 App lanes | 7 | Lanes view built (#633) for one lane per mate |
-| 7 Parallel wrap-up | 6 | #586 |
+| 3 Worker per session | 6 | Done as second workers |
+| 4 Checkout per running session (slots) | 6 | Done: each second worker has its own worktrees |
+| 5 Limits and clash warnings | 3, 6 | Limit done (`mate_tasks`); two workers of one mate on the same files still only show as a clash |
+| 6 App lanes | 7 | Lanes view built (#633); the setting has no switch in the apps yet |
+| 7 Parallel wrap-up | 6 | A second worker files its outcome with no wrap-up turn |
 | 8 Knowledge graph edges | after 7 | Not filed |
 
 ## Warp's Open Factory Spec vs our crew map
@@ -278,7 +278,7 @@ Decisions made while building, which the sections above now include:
 
 **5. Map view in the app (#579): done.** The map in the Crew tab with live counts, a form and raw editor, and the workspace's Routines tab.
 
-**6. Sessions as the backend (#582): next after Round 5.** Several lanes per mate: a worker and a warm checkout slot per running session, lane limits, parallel wrap-up (#583-#586). Claims already sit on sessions, so this only raises the lane count. Needs the sessions database plan and the worktree rework in the repo first.
+**6. Sessions as the backend (#582): engine done, off by default.** Several tasks per mate through second workers. Left: the switch in the apps, and whether it should be on.
 
 **7. Crew and feed visualization (#587): done.** The Crew tab: graph, lanes, event stream, feed with scores and reasons, the full view and run detail.
 

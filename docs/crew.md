@@ -277,6 +277,39 @@ stage. A role nobody fills gets its "Start one?" card at once.
 that one; a paused run is forgotten with its last task. A task that needs it
 asks the owner, as after a failure.
 
+## Several tasks per mate
+
+A mate works on one task at a time. `mate_tasks` in `PUT /v1/workspaces/{n}`
+(1, the default, to 3) lets a busy one take more, each in a worker of its own
+beside it (`core/second.rs`). A task only starts one when no mate of its role
+is free: first the free mates, then a second worker that is free, then a new
+one beside the mate the run was with before, or the one with the fewest.
+
+A second worker is the same mate on another task:
+
+- it works its mate's stages, and holds claims, hands on and closes tasks
+  itself. Its name is the mate's with a letter (`eng-b`), it is in `/v1/mates`
+  with the mate as `parent` and `second_worker` set, and it asks for its own
+  approvals. It runs on the mate's profile, model, effort and mode;
+- it has a session, a folder and worktrees of its own. Without worktrees it
+  works in the workspace's folders, as every mate there does. Two tasks that
+  change the same files can still conflict when they merge;
+- it reads and writes the mate's memory, its sessions are in the mate's
+  journal, and what it spends and weighs counts in the mate's budget and memory
+  cap;
+- what one of them handed on or let lapse isn't offered to the other.
+
+It counts as a running session. With no room for one more on this machine, or
+the mate past a memory cap or budget, nothing starts and the task stays queued.
+
+It closes 10 minutes after it has nothing left: no open task (one that waits
+counts), message, approval or merge card. That way a review that comes back
+finds it; later the mate itself takes it, with the memory of both. Once the
+setting is back to 1, or the mate's model, effort or mode changed, it takes no
+more work and closes when it is done. One the owner wrote to stays open.
+Closing the mate closes it too. As when any mate is closed with a task open,
+that task ends with it and isn't queued again.
+
 ## The `crew` tool
 
 Read-only, and available to every mate; in a workspace without a coding team it answers that there is no crew map. Otherwise it returns the map and, per stage, its mates with busy or idle and
@@ -314,6 +347,7 @@ What it can do:
 - `give`: hand queued work to a free mate, whatever stages it works. The mate
   is told to do the whole task as far as it can. Not a run or stage the owner
   holds, not a stage behind a guard, and not back to the mate that sent it.
+  Where a mate may have several tasks, a busy one takes it in a second worker.
 - `move`: put queued work in another stage, never around a guard and never
   work a mate has in hand.
 - `map`: add, change or remove stages. Below.

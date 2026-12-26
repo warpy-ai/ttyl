@@ -206,7 +206,7 @@ impl Core {
     /// and idle (not mid-turn, nothing on its way to it, no subagent or
     /// background command running).
     fn idle(&self, inner: &Inner, l: &Live, now: i64) -> bool {
-        l.rec.parent.is_none()
+        !l.rec.is_helper()
             && !l.closing
             && l.asleep.is_none()
             && l.wrap_up.is_none()
@@ -236,7 +236,7 @@ impl Core {
         let running: Vec<&Live> = inner
             .live
             .values()
-            .filter(|l| l.rec.parent.is_none() && !l.closing && l.asleep.is_none())
+            .filter(|l| !l.rec.is_helper() && !l.closing && l.asleep.is_none())
             .collect();
         let loading = running
             .iter()
@@ -264,7 +264,7 @@ impl Core {
         let running: Vec<&Live> = inner
             .live
             .values()
-            .filter(|l| l.rec.parent.is_none() && !l.closing && l.asleep.is_none())
+            .filter(|l| !l.rec.is_helper() && !l.closing && l.asleep.is_none())
             .collect();
         let loading = running
             .iter()

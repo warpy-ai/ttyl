@@ -17,7 +17,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use ttyl_api::api::{BudgetCap, BudgetLine, BudgetView};
 
-use super::{now_ms, router_chat, Core, CoreError, Inner, Result};
+use super::{now_ms, router_chat, second, Core, CoreError, Inner, Result};
 
 const DAY_MS: i64 = 86_400_000;
 const SCOPES: [&str; 3] = ["profile", "workspace", "mate"];
@@ -61,8 +61,10 @@ fn usd(v: f64) -> String {
 
 impl Inner {
     /// Whether `l` is held by either its own daily budget or its workspace's.
+    /// A second worker spends its mate's.
     pub(super) fn is_mate_budget_paused(&self, l: &super::Live) -> bool {
-        l.budget_paused.is_some() || self.budget_ws_paused.contains_key(&l.rec.workspace)
+        let mate = self.live.get(l.rec.mate_id()).unwrap_or(l);
+        mate.budget_paused.is_some() || self.budget_ws_paused.contains_key(&l.rec.workspace)
     }
 }
 
@@ -74,6 +76,8 @@ impl Core {
         if !cost.is_finite() || cost <= 0.0 {
             return;
         }
+        let mate = second::mate_of(&inner.db, mate_id);
+        let mate_id = mate.as_str();
         let Some((n, profile)) = inner
             .live
             .get(mate_id)
@@ -188,8 +192,8 @@ impl Core {
         self.refresh(inner, id, true);
     }
 
-    /// Lifts a mate's own hold, settles its card, and delivers what waited
-    /// unless its workspace is also held.
+    /// Lifts a mate's own hold, settles its card, and delivers what waited for
+    /// it and its second workers unless its workspace is also held.
     fn release_mate_hold(&self, inner: &mut Inner, id: &str, state: &str) {
         let Some((_, card)) = inner.live.get_mut(id).and_then(|l| l.budget_paused.take()) else {
             return;
@@ -198,6 +202,13 @@ impl Core {
             router_chat::set_map_card(&inner.db, &card, state);
         }
         self.deliver_if_unpaused(inner, id);
+        let beside: Vec<String> = second::open(inner, id)
+            .iter()
+            .map(|l| l.rec.id.clone())
+            .collect();
+        for id in beside {
+            self.deliver_if_unpaused(inner, &id);
+        }
     }
 
     /// Lifts a workspace's hold, settles its shared card, and delivers what
@@ -232,7 +243,7 @@ impl Core {
                         .live
                         .get(m)
                         .filter(|l| !l.closing)
-                        .map(|l| l.rec.id.clone())
+                        .map(|l| l.rec.mate_id().to_owned())
                         .ok_or_else(|| CoreError::NotFound(format!("no open mate `{m}`")))?;
                     if let Some(l) = inner.live.get_mut(&id) {
                         l.budget_resumed_day = Some(day);

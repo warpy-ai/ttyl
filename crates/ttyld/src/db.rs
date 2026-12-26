@@ -1111,6 +1111,10 @@ const MIGRATIONS: &[&str] = &[
         last_line      TEXT
     )",
     "CREATE INDEX IF NOT EXISTS crew_progress_run ON crew_progress(run)",
+    // How many tasks each mate may work on at once (core/second.rs); NULL is
+    // one. A mate with `second` set works its `parent`'s stages beside it.
+    "ALTER TABLE workspaces ADD COLUMN mate_tasks INTEGER",
+    "ALTER TABLE mates ADD COLUMN second INTEGER NOT NULL DEFAULT 0",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

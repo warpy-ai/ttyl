@@ -146,7 +146,7 @@ impl Core {
                 .filter(|l| !kept.contains(l.rec.id.as_str()))
                 .filter(|l| within.is_none_or(|w| w.contains(&l.rec.id)))
                 .filter(|l| {
-                    let idle = if l.rec.parent.is_some() {
+                    let idle = if l.rec.is_helper() {
                         helper_ms
                     } else {
                         mate_ms
