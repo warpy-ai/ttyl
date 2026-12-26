@@ -34,8 +34,10 @@ public struct Board: Equatable, Sendable {
     /// oldest first.
     public internal(set) var captainTurns: [Int: [CaptainTurn]] = [:]
     /// The Captain lines the stream brought while a `GET` of their chat was
-    /// on its way (`beginLoad(captain:)`).
-    var loadingCaptain: [Int: Set<String>] = [:]
+    /// on its way, by project and read (`beginLoad(captain:)`).
+    var loadingCaptain: [Int: [Int: Set<String>]] = [:]
+    /// The number of the last read of a Captain chat.
+    var captainReads = 0
     /// The newest runs, as `GET /v1/runs` listed them.
     public var runs: [RunView] = []
     /// Where to resume after a reconnect.

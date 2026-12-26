@@ -178,18 +178,48 @@ final class CaptainTurnTests: XCTestCase {
         XCTAssertTrue(b.detach(captain: 1, turn: "t1"))
         XCTAssertEqual(b.captainTurns[1]?.count, 1)
         // The phone was away: the answer comes with the next read.
-        b.beginLoad(captain: 1)
-        b.load(captain: CaptainChat(workspace: 1, messages: [mine("o1", "hi", 990), reply("r1", "On it", 1500)]))
+        let read = b.beginLoad(captain: 1)
+        b.load(captain: CaptainChat(workspace: 1, messages: [mine("o1", "hi", 990), reply("r1", "On it", 1500)]), read: read)
         XCTAssertEqual(b.captainTurns[1], [])
         XCTAssertEqual(ids(b), ["o1", "r1"])
     }
 
     func testAReadKeepsWhatCameMeanwhile() {
         var b = said()
-        b.beginLoad(captain: 1)
+        let read = b.beginLoad(captain: 1)
         b.merge(captain: 1, reply("s1", "from the stream", 1200))
-        b.load(captain: CaptainChat(workspace: 1, messages: [mine("c1", "hi", 10)]))
+        b.load(captain: CaptainChat(workspace: 1, messages: [mine("c1", "hi", 10)]), read: read)
         XCTAssertEqual(ids(b), ["c1", "pending:t1", "s1"])
+    }
+
+    func testReadsThatOverlapKeepWhatCameMeanwhile() {
+        let page = CaptainChat(workspace: 1, messages: [mine("c1", "hi", 10)])
+        var b = Board()
+        let first = b.beginLoad(captain: 1)
+        let second = b.beginLoad(captain: 1)
+        b.load(captain: page, read: first)
+        b.merge(captain: 1, reply("s1", "from the stream", 20))
+        b.load(captain: page, read: second)
+        XCTAssertEqual(ids(b), ["c1", "s1"])
+    }
+
+    func testAReadThatFailsLeavesTheOtherAlone() {
+        var b = Board()
+        let first = b.beginLoad(captain: 1)
+        let second = b.beginLoad(captain: 1)
+        b.cancelLoad(captain: 1, read: first)
+        b.merge(captain: 1, reply("s1", "from the stream", 20))
+        b.load(captain: CaptainChat(workspace: 1, messages: [mine("c1", "hi", 10)]), read: second)
+        XCTAssertEqual(ids(b), ["c1", "s1"])
+    }
+
+    func testAnOlderPageDoesntReplaceANewerOne() {
+        var b = Board()
+        let first = b.beginLoad(captain: 1)
+        let second = b.beginLoad(captain: 1)
+        b.load(captain: CaptainChat(workspace: 1, messages: [mine("c1", "hi", 10), reply("r1", "On it", 20)]), read: second)
+        b.load(captain: CaptainChat(workspace: 1, messages: [mine("c1", "hi", 10)]), read: first)
+        XCTAssertEqual(ids(b), ["c1", "r1"])
     }
 
     func testALongMessageIsKnownByWhatTtyldKeepsOfIt() {

@@ -280,17 +280,28 @@ public struct LiveTalk: Decodable, Equatable, Sendable {
 
 extension Board {
     /// Call before `GET /v1/workspaces/{n}/router/chat`: lines the stream
-    /// brings until it answers are newer than its page.
-    public mutating func beginLoad(captain n: Int) { loadingCaptain[n] = [] }
+    /// brings until it answers are newer than its page. Returns the read's
+    /// number for `load` or `cancelLoad`: two of one chat can overlap.
+    public mutating func beginLoad(captain n: Int) -> Int {
+        captainReads += 1
+        loadingCaptain[n, default: [:]][captainReads] = []
+        return captainReads
+    }
 
-    /// The `GET` failed.
-    public mutating func cancelLoad(captain n: Int) { loadingCaptain[n] = nil }
+    /// The `GET` of `read` failed.
+    public mutating func cancelLoad(captain n: Int, read: Int) { loadingCaptain[n]?[read] = nil }
 
-    /// Sets project `n`'s Captain chat from `GET`, keeping what the stream
-    /// brought since `beginLoad` and your lines ttyld doesn't have yet.
-    public mutating func load(captain chat: CaptainChat) {
+    /// Sets project `n`'s Captain chat from the `GET` of `read`, keeping what
+    /// the stream brought since its `beginLoad` and your lines ttyld doesn't
+    /// have yet. A page older than one already set is left out.
+    public mutating func load(captain chat: CaptainChat, read: Int? = nil) {
         let n = chat.workspace
-        let newer = loadingCaptain.removeValue(forKey: n) ?? []
+        var newer: Set<String> = []
+        if let read {
+            guard let since = loadingCaptain[n]?[read] else { return }
+            newer = since
+            loadingCaptain[n] = loadingCaptain[n]?.filter { $0.key > read }
+        }
         let kept = (captain[n] ?? []).filter { newer.contains($0.id) }
         captain[n] = chat.messages
         for line in kept { insert(captain: n, line) }
@@ -309,7 +320,7 @@ extension Board {
     /// A line from the stream: a known one (same `id`) is replaced in
     /// place, a new one goes in by time.
     public mutating func merge(captain n: Int, _ line: CaptainLine) {
-        loadingCaptain[n]?.insert(line.id)
+        for read in (loadingCaptain[n] ?? [:]).keys { loadingCaptain[n]?[read]?.insert(line.id) }
         insert(captain: n, line)
         settle(captain: n)
     }

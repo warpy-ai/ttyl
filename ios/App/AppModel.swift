@@ -1144,11 +1144,11 @@ final class AppModel: ObservableObject {
 
     private func readCaptain(_ n: Int) async throws {
         guard let client else { return }
-        store.beginLoad(captain: n)
+        let read = store.beginLoad(captain: n)
         do {
-            board.load(captain: try await client.captain(n))
+            board.load(captain: try await client.captain(n), read: read)
         } catch {
-            store.cancelLoad(captain: n)
+            store.cancelLoad(captain: n, read: read)
             throw error
         }
     }
