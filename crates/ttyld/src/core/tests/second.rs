@@ -277,6 +277,27 @@ async fn it_closes_when_quiet_and_not_while_it_holds_something() {
 }
 
 #[tokio::test]
+async fn one_that_lost_its_worker_closes_after_its_task_went_back() {
+    let b = bench(2);
+    b.hand("PR 1");
+    let (id, conn, _rx) = b.up("rev-b");
+    b.f.core.channel_closed(&id, conn);
+    b.f.core.age(&id, 60 * 60_000);
+    {
+        let mut inner = b.f.core.lock();
+        inner.live.get_mut(&id).unwrap().disconnected_since = Some(now_ms() - 60 * 60_000);
+        b.f.core.refresh(&mut inner, &id, false);
+    }
+    assert_eq!(b.f.core.get(&id).unwrap().status, Status::Error);
+    let later = now_ms() + 11 * 60_000;
+    b.f.core.close_finished_helpers(later);
+    assert!(b.f.core.get(&id).is_ok(), "it still holds the task");
+    b.sql("UPDATE crew_claims SET state = 'canceled' WHERE state = 'claimed'");
+    b.f.core.close_finished_helpers(later);
+    assert!(b.f.core.get(&id).is_err());
+}
+
+#[tokio::test]
 async fn one_that_may_take_no_more_work_closes_once_it_is_done() {
     for off in [
         "UPDATE workspaces SET mate_tasks = NULL",

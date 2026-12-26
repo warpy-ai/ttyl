@@ -116,7 +116,12 @@ impl Work {
 
     /// Nothing waits on it or on the owner, and no turn runs.
     pub(super) fn nothing_open(&self) -> bool {
-        self.unanswered == 0 && self.approvals == 0 && self.merges == 0 && !self.in_turn
+        self.unanswered == 0 && self.stopped()
+    }
+
+    /// No turn runs and the owner has nothing of its to decide on.
+    pub(super) fn stopped(&self) -> bool {
+        self.approvals == 0 && self.merges == 0 && !self.in_turn
     }
 
     /// ttyld closes it on its own: finished and quiet for

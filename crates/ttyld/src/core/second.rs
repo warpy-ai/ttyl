@@ -262,8 +262,9 @@ impl Core {
 
     /// Whether second worker `l` is done and closes: nothing in hand, nothing
     /// waiting on it or on the owner, and quiet for a while, so work that
-    /// comes back finds it. At once when it may take no more work. One the
-    /// owner wrote to stays, as a helper does.
+    /// comes back finds it. At once when it may take no more work. One that
+    /// failed closes with its message unanswered: its task went back to the
+    /// queue. One the owner wrote to stays, as a helper does.
     pub(super) fn second_done(inner: &Inner, l: &Live, now: i64) -> bool {
         if l.starting
             || !matches!(l.derived.status, Status::Waiting | Status::Error)
@@ -272,8 +273,9 @@ impl Core {
         {
             return false;
         }
+        let failed = l.derived.status == Status::Error;
         helpers::Work::of(inner, l).is_ok_and(|w| {
-            w.nothing_open()
+            (w.nothing_open() || failed && w.stopped())
                 && !w.owner_wrote
                 && (!current(inner, l) || now - w.quiet_since >= helpers::CLOSE_FINISHED_AFTER_MS)
         })
