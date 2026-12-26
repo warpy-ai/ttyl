@@ -108,9 +108,6 @@ fn keep_tail(pipe: impl Read, tail: &Mutex<VecDeque<String>>) {
 #[derive(Debug, Clone)]
 pub struct LaunchSpec {
     pub mate_id: String,
-    /// The session this worker is for when it is one of a mate's extra
-    /// lanes (core/lanes.rs); `None` for the mate's own worker.
-    pub lane: Option<String>,
     pub profile_dir: PathBuf,
     /// The mate's own folder: its worktrees live here.
     pub workspace: PathBuf,
@@ -156,22 +153,6 @@ pub struct LaunchSpec {
     pub plugins: Vec<PathBuf>,
     /// `plugins.json`, which the SDK worker re-reads before each turn.
     pub plugins_file: PathBuf,
-}
-
-/// What an engine knows a worker by: the mate's id for its own worker,
-/// `mate#session` for a lane's, so one mate can have several.
-pub fn worker_key(mate_id: &str, lane: Option<&str>) -> String {
-    match lane {
-        Some(session) => format!("{mate_id}#{session}"),
-        None => mate_id.to_string(),
-    }
-}
-
-impl LaunchSpec {
-    /// The key this worker is started, stopped and looked up by.
-    pub fn key(&self) -> String {
-        worker_key(&self.mate_id, self.lane.as_deref())
-    }
 }
 
 pub trait Engine: Send + Sync {
@@ -244,7 +225,7 @@ impl TmuxEngine {
             "new-session".into(),
             "-d".into(),
             "-s".into(),
-            tmux_session(&spec.key()),
+            tmux_session(&spec.mate_id),
             "-c".into(),
             spec.cwd.display().to_string(),
             "-e".into(),
@@ -261,12 +242,6 @@ impl TmuxEngine {
         if let Some(dir) = &spec.mate_memory {
             cmd.push("-e".into());
             cmd.push(format!("TTYL_MATE_MEMORY={}", dir.display()));
-        }
-        // A lane's hello must name its session, or channel_hello would
-        // attach it to the mate's own channel.
-        if let Some(lane) = &spec.lane {
-            cmd.push("-e".into());
-            cmd.push(format!("TTYL_SESSION={lane}"));
         }
         for (k, v) in &spec.env {
             cmd.push("-e".into());
@@ -385,9 +360,6 @@ impl CommandEngine {
         set("TTYL_SDK_HOME", spec.sdk_home.clone().into());
         set("TTYL_MCP_CONFIG", spec.mcp_config.clone().into());
         set("TTYL_PLUGINS", spec.plugins_file.clone().into());
-        if let Some(lane) = &spec.lane {
-            set("TTYL_SESSION", lane.into());
-        }
         set("TTYL_MODEL", spec.model.as_deref().unwrap_or("").into());
         if let Some(d) = cli_dir() {
             set("TTYL_CLI_DIR", d.into());
@@ -656,7 +628,7 @@ impl Engine for CommandEngine {
                         from_spare = true;
                     }
                     Err(e) => {
-                        tracing::warn!("the spare worker wouldn't take {}: {e:#}", spec.key())
+                        tracing::warn!("the spare worker wouldn't take {}: {e:#}", spec.mate_id)
                     }
                 }
             }
@@ -677,12 +649,15 @@ impl Engine for CommandEngine {
         {
             let mut spared = self.spared.lock().unwrap();
             if from_spare {
-                spared.insert(spec.key());
+                spared.insert(spec.mate_id.clone());
             } else {
-                spared.remove(&spec.key());
+                spared.remove(&spec.mate_id);
             }
         }
-        self.children.lock().unwrap().insert(spec.key(), worker);
+        self.children
+            .lock()
+            .unwrap()
+            .insert(spec.mate_id.clone(), worker);
         Ok(())
     }
 
@@ -793,13 +768,16 @@ impl Engine for ModeEngine {
             spec.mode
         };
         // A mate restarted in another mode leaves nothing behind.
-        if let Some(old) = self.of(&spec.key()) {
+        if let Some(old) = self.of(&spec.mate_id) {
             if old != mode {
-                self.pick(old).stop(&spec.key());
+                self.pick(old).stop(&spec.mate_id);
             }
         }
         self.pick(mode).start(spec)?;
-        self.started.lock().unwrap().insert(spec.key(), mode);
+        self.started
+            .lock()
+            .unwrap()
+            .insert(spec.mate_id.clone(), mode);
         Ok(())
     }
 
@@ -871,7 +849,6 @@ mod tests {
         };
         let spec = LaunchSpec {
             mate_id: "c_abc".into(),
-            lane: None,
             profile_dir: "/p/default".into(),
             workspace: "/p/default/workspaces/c_abc".into(),
             cwd: "/p/default/workspaces/c_abc".into(),
@@ -905,40 +882,6 @@ mod tests {
         assert!(cmd.contains("--add-dir /d/c_abc/artifacts"));
         assert!(cmd.contains("--model sonnet"));
         assert!(!cmd.contains("skip-permissions"));
-        assert!(!cmd.contains("TTYL_SESSION"));
-    }
-
-    #[test]
-    fn tmux_command_gives_a_lane_its_session() {
-        let e = TmuxEngine {
-            claude: "claude".into(),
-            extra_args: vec![],
-        };
-        let spec = LaunchSpec {
-            mate_id: "c_abc".into(),
-            lane: Some("s_lane1".into()),
-            profile_dir: "/p/default".into(),
-            workspace: "/p/default/workspaces/c_abc".into(),
-            cwd: "/p/default/workspaces/c_abc".into(),
-            env: vec![],
-            model: None,
-            env_file: "/d/c_abc/env".into(),
-            mcp_config: "/d/c_abc/mcp.json".into(),
-            mode: ProfileMode::Subscription,
-            sdk_home: "/d/c_abc/sdk".into(),
-            repos: vec![],
-            shared: vec![],
-            owner_dir: None,
-            plugins: vec![],
-            plugins_file: "/d/plugins.json".into(),
-            add_dirs: vec![],
-            artifacts: "/d/c_abc/artifacts".into(),
-            project_memory: "/m/projects/1".into(),
-            mate_memory: None,
-            team_memory: vec![],
-        };
-        let cmd = e.command(&spec).join(" ");
-        assert!(cmd.contains("-e TTYL_SESSION=s_lane1 "));
     }
 
     #[derive(Default)]
@@ -984,7 +927,6 @@ mod tests {
         );
         let mut spec = LaunchSpec {
             mate_id: "c_1".into(),
-            lane: None,
             profile_dir: "/p".into(),
             workspace: "/p/w".into(),
             cwd: "/p/w".into(),
@@ -1045,7 +987,6 @@ mod tests {
         let d = tmp.path();
         e.start(&LaunchSpec {
             mate_id: "c_1".into(),
-            lane: None,
             profile_dir: d.into(),
             workspace: d.join("w"),
             cwd: d.into(),
@@ -1109,7 +1050,6 @@ mod tests {
     fn spec(d: &std::path::Path, id: &str, model: Option<&str>) -> LaunchSpec {
         LaunchSpec {
             mate_id: id.into(),
-            lane: None,
             profile_dir: d.into(),
             workspace: d.join("w"),
             cwd: d.into(),

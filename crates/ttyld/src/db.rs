@@ -151,7 +151,7 @@ CREATE TABLE IF NOT EXISTS budgets (
 
 -- Memory caps in MB (core/mem_caps.rs, #825): a default per profile, a
 -- total per workspace, an override per mate. Soft puts the idlest mates to
--- sleep; hard refuses new lanes and helpers.
+-- sleep; hard refuses new helpers.
 CREATE TABLE IF NOT EXISTS mem_caps (
     scope    TEXT NOT NULL,
     key      TEXT NOT NULL,

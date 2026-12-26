@@ -392,7 +392,7 @@ impl Core {
     /// Records `session`'s outcome and refreshes the mate's memory from its
     /// transcript, if anything happened there since its last wrap-up.
     /// Helpers have no wrap-up or journal of their own, so they are skipped
-    /// by both `wrap_up_without_a_turn` and `wrap_up_lane`.
+    /// here.
     fn wrap_up_session_if_new(&self, inner: &Inner, id: &str, session: &str) -> Result<()> {
         if is_helper(inner, id) {
             return Ok(());
@@ -401,19 +401,6 @@ impl Core {
             self.record_outcome(inner, id, session, None)?;
         }
         Ok(())
-    }
-
-    /// Wraps up a lane's session once it parks on its own (#586): with no
-    /// turn, the same fallback a mate's own session gets when it sleeps
-    /// mid-turn, since a lane has no message routing yet (#585) to ask it
-    /// anything. Memory stays the mate's, written once from whichever of
-    /// its sessions last filed it; the outcome and transcript stay this
-    /// session's alone. Several lanes finishing together each get their
-    /// own call, so none of their outcomes is lost to the others'.
-    pub(super) fn wrap_up_lane(&self, inner: &Inner, mate_id: &str, session: &str) {
-        if let Err(e) = self.wrap_up_session_if_new(inner, mate_id, session) {
-            tracing::warn!("couldn't wrap up {mate_id}'s lane {session}: {e}");
-        }
     }
 
     fn run_after(&self, id: &str, after: After) -> Result<()> {

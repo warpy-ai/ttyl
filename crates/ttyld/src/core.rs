@@ -373,11 +373,6 @@ pub struct Core {
     agents: Arc<crate::agents::Catalog>,
     /// Free places for quick calls (core/quick.rs).
     quick_slots: tokio::sync::Semaphore,
-    /// Each mate's extra workers, one per running session (core/lanes.rs).
-    lanes: Mutex<lanes::Lanes>,
-    /// Each mate's warm worktree slots: leased to a running lane, freed
-    /// (but kept on disk) when it parks (core/lanes.rs, #584).
-    lane_slots: Mutex<lanes::Slots>,
     /// Quick-call workers started ahead for the router (core/quick.rs).
     warm: quick::Warm,
     /// How long the router waits for its answer (core/router.rs), in ms.
@@ -570,8 +565,6 @@ impl Core {
             captain_coding_start: Default::default(),
             agents,
             quick_slots: tokio::sync::Semaphore::new(quick::SLOTS),
-            lanes: Mutex::new(HashMap::new()),
-            lane_slots: Mutex::new(HashMap::new()),
             warm: quick::Warm::default(),
             router_deadline_ms: router::deadline_from_env().into(),
             importing: tokio::sync::Mutex::new(()),
@@ -1364,7 +1357,6 @@ impl Core {
         };
         Ok(LaunchSpec {
             mate_id: rec.id.clone(),
-            lane: None,
             mode,
             add_dirs: layout
                 .add_dirs
@@ -1778,20 +1770,17 @@ impl Core {
         let removed = {
             let mut inner = self.lock();
             match inner.live.get(id) {
-                Some(l) if l.closing => {
-                    self.wrap_up_lanes(&inner, id);
-                    inner.live.remove(id).map(|l| {
-                        let settled_card = if let Some((_, Some(card))) = l.budget_paused {
-                            router_chat::set_map_card(&inner.db, &card, "budget_ended");
-                            true
-                        } else {
-                            false
-                        };
-                        let ws = workspaces::load(&inner.db, sessions::runs_in(&inner.db, &l.rec));
-                        let coding_repos = captain_coding::repos_of(&inner.db, id).ok().flatten();
-                        (l.rec.profile, ws, settled_card, coding_repos)
-                    })
-                }
+                Some(l) if l.closing => inner.live.remove(id).map(|l| {
+                    let settled_card = if let Some((_, Some(card))) = l.budget_paused {
+                        router_chat::set_map_card(&inner.db, &card, "budget_ended");
+                        true
+                    } else {
+                        false
+                    };
+                    let ws = workspaces::load(&inner.db, sessions::runs_in(&inner.db, &l.rec));
+                    let coding_repos = captain_coding::repos_of(&inner.db, id).ok().flatten();
+                    (l.rec.profile, ws, settled_card, coding_repos)
+                }),
                 _ => None,
             }
         };
@@ -1802,8 +1791,6 @@ impl Core {
             // Only now: the wrap-up turn may still have printed after the
             // mate left the roster.
             self.step_outputs.forget(id);
-            self.park_lanes(id);
-            self.lane_slots.lock().unwrap().remove(id);
             self.engine.stop(id);
             let profile_dir = self.cfg.profiles_dir.join(profile);
             let repos = coding_repos.unwrap_or_else(|| {
@@ -1957,10 +1944,6 @@ impl Core {
         if let Some(s) = settled {
             self.engine.stop(&s);
         }
-        // Restarting stops lane workers without wrapping their sessions up:
-        // the sessions aren't ending, and `between` may be switching the
-        // mate's own session to one of those lanes.
-        self.park_lanes(id);
         self.engine.stop(id);
         self.publish_folders(id, ended_turn.as_ref());
         let context = {
@@ -4552,7 +4535,6 @@ impl Core {
     /// `error` if it stalls again after that.
     pub fn tick(&self) {
         let now = now_ms();
-        self.reap_lanes();
         self.settle_wrap_ups(now);
         self.settle_memory_passes(now);
         self.tick_routines(now);
@@ -5979,7 +5961,6 @@ mod grants;
 mod helpers;
 mod host;
 mod import;
-mod lanes;
 mod live_talks;
 mod locale;
 mod mem_caps;

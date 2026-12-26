@@ -6393,7 +6393,7 @@ pub enum MemState {
     Ok,
     /// Past the soft cap: the idlest mates are put to sleep.
     Soft,
-    /// Past the hard cap: no new lanes or helpers.
+    /// Past the hard cap: no new helpers.
     Hard,
 }
 
@@ -6410,7 +6410,7 @@ pub struct MemUse {
     /// The mate's own state against those.
     pub state: MemState,
     /// Its workspace's state against the workspace caps; `hard` there also
-    /// refuses the mate's new lanes and helpers.
+    /// refuses the mate's new helpers.
     pub workspace_state: MemState,
 }
 

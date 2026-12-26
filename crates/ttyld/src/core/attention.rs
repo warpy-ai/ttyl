@@ -226,9 +226,7 @@ impl Core {
     /// idle mate that has been quiet longest, which settles to make room.
     /// `except` is left out of the candidates, not the count: it is
     /// already running (or, woken, about to be), so it still costs
-    /// memory, but settling it to make room for itself wouldn't help. A
-    /// running lane (core/lanes.rs, #585) counts toward the cap too, but
-    /// holds no idle mate of its own to settle in its place.
+    /// memory, but settling it to make room for itself wouldn't help.
     pub(super) fn room(
         &self,
         inner: &Inner,
@@ -240,12 +238,11 @@ impl Core {
             .values()
             .filter(|l| l.rec.parent.is_none() && !l.closing && l.asleep.is_none())
             .collect();
-        let lanes_running = self.lanes.lock().unwrap().len() as u32;
         let loading = running
             .iter()
             .filter(|l| now - l.started_at < cap::LOADING_MS)
             .count();
-        let n = running.len() as u32 + lanes_running;
+        let n = running.len() as u32;
         let cap = cap::cap(&self.memory(), n, loading as u32, cap::setting());
         if n < cap.n {
             return Ok(None);
@@ -273,7 +270,7 @@ impl Core {
             .iter()
             .filter(|l| now - l.started_at < cap::LOADING_MS)
             .count();
-        let n = running.len() as u32 + self.lanes.lock().unwrap().len() as u32;
+        let n = running.len() as u32;
         cap::cap(&self.memory(), n, loading as u32, cap::setting()).n
     }
 
