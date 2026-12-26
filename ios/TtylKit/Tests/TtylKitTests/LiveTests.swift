@@ -192,6 +192,17 @@ final class CaptainTurnTests: XCTestCase {
         XCTAssertEqual(ids(b), ["c1", "pending:t1", "s1"])
     }
 
+    func testALongMessageIsKnownByWhatTtyldKeepsOfIt() {
+        let exact = String(repeating: "é", count: 4_000)
+        for (said, kept) in [(exact, exact), (exact + "é", String(exact.dropLast()) + "…")] {
+            var b = Board()
+            b.begin(captain: 1, turn: "t1", mine("pending:t1", said, 1000))
+            b.merge(captain: 1, mine("o1", kept, 1001))
+            XCTAssertEqual(ids(b), ["o1"])
+            XCTAssertTrue(b.detach(captain: 1, turn: "t1"), "the Mac has it")
+        }
+    }
+
     func testItSaysWhomTheCaptainAsks() throws {
         var b = said()
         let ask = #"{"type":"talking","talk":{"id":"k1","kind":"consult","workspace":1,"from_id":"router","from_label":"Router","to_id":"m2","to_label":"eng","summary":"why?","client_turn":"t1","started_at":5"#

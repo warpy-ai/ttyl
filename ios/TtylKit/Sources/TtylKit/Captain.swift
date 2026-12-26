@@ -241,10 +241,21 @@ public struct CaptainTurn: Equatable, Sendable, Identifiable {
     /// How far the Mac's clock may be behind the phone's.
     static let slack: Int64 = 10 * 60_000
 
+    /// The most characters ttyld keeps of what you say (`SAY_CHARS` in
+    /// crates/ttyld/src/core/router_chat.rs).
+    static let kept = 4_000
+
+    /// `text` as ttyld keeps it: a longer one is cut and ends in `…`.
+    static func cut(_ text: String) -> String {
+        let chars = text.unicodeScalars
+        guard chars.count > kept else { return text }
+        return String(chars.prefix(kept - 1)) + "…"
+    }
+
     /// Whether `l` is this turn's line as ttyld keeps it.
     func owns(_ l: CaptainLine) -> Bool {
-        l.mine && l.id != line.id && !before.contains(l.id) && l.text == line.text && l.createdAt >= line.createdAt - Self.slack
-            && l.attachments.count == line.attachments.count
+        l.mine && l.id != line.id && !before.contains(l.id) && l.createdAt >= line.createdAt - Self.slack
+            && l.attachments.count == line.attachments.count && l.text == Self.cut(line.text)
     }
 }
 
