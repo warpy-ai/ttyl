@@ -207,6 +207,12 @@ pub(super) fn stage_held(db: &rusqlite::Connection, n: u32, stage: &str) -> bool
     .is_ok()
 }
 
+/// Where `meta` keeps how long `stage` had waited when its last "no free
+/// mate" card was posted.
+fn propose_key(n: u32, stage: &str) -> String {
+    format!("crew_propose:{n}:{stage}")
+}
+
 /// Whether `run` of workspace `n` may not be handed to a mate now: its
 /// stage is held (#948), or the owner paused the run itself.
 pub(super) fn held(db: &rusqlite::Connection, n: u32, stage: &str, run: &str) -> bool {
@@ -531,14 +537,17 @@ impl Core {
     /// mate… Start review-2?`). A stage whose mates are all busy once its
     /// oldest task has waited [`PROPOSE_AFTER_MS`]; asked again only when
     /// that wait has doubled since the last card. A role nobody fills gets its
-    /// card at once: no wait ends that.
+    /// card at once: no wait ends that. Runs the owner paused don't count.
     pub(super) fn propose_mates(&self, now: i64) {
         let inner = self.lock();
         type Row = (u32, String, String, String, i64, i64);
         let rows: Vec<Row> = {
             let Ok(mut stmt) = inner.db.prepare(
                 "SELECT workspace, stage, role, run, MIN(enqueued_at), COUNT(*)
-                 FROM crew_queue GROUP BY workspace, stage",
+                 FROM crew_queue q
+                 WHERE NOT EXISTS (SELECT 1 FROM crew_run_holds h
+                                   WHERE h.workspace = q.workspace AND h.run = q.run)
+                 GROUP BY workspace, stage",
             ) else {
                 return;
             };
@@ -557,10 +566,23 @@ impl Core {
             .flatten()
             .collect()
         };
-        let mut waiting: HashSet<String> = HashSet::new();
+        // Paused runs count here: a pause doesn't empty the queue, and its
+        // end must not ask again before the wait has doubled.
+        let waiting: rusqlite::Result<HashSet<String>> = inner
+            .db
+            .prepare("SELECT DISTINCT workspace, stage FROM crew_queue")
+            .and_then(|mut s| {
+                s.query_map([], |r| {
+                    let (n, stage): (u32, String) = (r.get(0)?, r.get(1)?);
+                    Ok(propose_key(n, &stage))
+                })?
+                .collect()
+            });
+        let Ok(waiting) = waiting else {
+            return;
+        };
         for (n, stage, role, run, oldest, count) in rows {
-            let key = format!("crew_propose:{n}:{stage}");
-            waiting.insert(key.clone());
+            let key = propose_key(n, &stage);
             if stage_held(&inner.db, n, &stage) {
                 continue;
             }
