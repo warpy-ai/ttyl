@@ -9437,7 +9437,6 @@ mod defaults;
 mod finished_helpers;
 mod grants;
 mod import;
-mod lanes;
 mod launch;
 mod lead;
 mod mate_busy;
@@ -9454,6 +9453,7 @@ mod roster;
 mod router;
 mod router_chat;
 mod routes;
+mod second;
 #[cfg(unix)]
 mod sign_in;
 mod steer;

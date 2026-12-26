@@ -476,13 +476,7 @@ impl Core {
                     .or_else(|| super::by_name(&inner, &name, Some(workspace)));
                 let serves_review = recipient.map_or_else(
                     || name == review.role,
-                    |live| {
-                        crew_queue::serves(
-                            live.rec.name.as_deref(),
-                            &live.rec.profile,
-                            &review.role,
-                        )
-                    },
+                    |live| crew_queue::has_role(&inner.db, Some(live), &live.rec.id, &review.role),
                 );
                 if !serves_review {
                     return None;

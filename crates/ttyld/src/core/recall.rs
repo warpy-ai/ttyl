@@ -73,7 +73,7 @@ impl Core {
         let found = (|| {
             let session = wrap_up::current_session(&inner.db, id)?;
             let who = Asker {
-                mate: id,
+                mate: rec.mate_id(),
                 workspace,
                 session: session.as_deref(),
                 team: &team,
@@ -103,7 +103,7 @@ impl Core {
             )?;
             let team = teammates(inner, rec, workspace);
             let who = Asker {
-                mate: &rec.id,
+                mate: rec.mate_id(),
                 workspace,
                 session: Some(session),
                 team: &team,
@@ -120,7 +120,7 @@ impl Core {
 /// The other open mates in workspace `n`'s roster, helpers aside.
 pub(super) fn teammates(inner: &Inner, rec: &Record, n: u32) -> Vec<String> {
     let mut ids: Vec<String> = roster::roster(inner, n)
-        .filter(|l| l.rec.id != rec.id && l.rec.parent.is_none())
+        .filter(|l| l.rec.id != rec.mate_id() && l.rec.parent.is_none())
         .map(|l| l.rec.id.clone())
         .collect();
     ids.sort();
@@ -213,11 +213,12 @@ const STALE_WITH_ROWS: &str = "recall_stale x JOIN sessions s ON s.id = x.sessio
          WHERE m.session_id = s.id AND m.role = 'user'
            AND m.kind IN ('chat', 'handoff', 'routine')
          ORDER BY m.seq LIMIT 1)
-    WHERE (t.id IS NOT NULL AND t.parent_id IS NULL
+    WHERE (t.id IS NOT NULL AND (t.parent_id IS NULL OR t.second = 1)
            OR s.mate_id IS NULL AND s.state = 'backlog')
       AND (f.id IS NOT NULL OR s.outcome IS NOT NULL)";
 
-/// One row per session of a mate that isn't a helper, and per backlog
+/// One row per session of a mate that isn't a helper (a second worker's is
+/// its mate's), and per backlog
 /// session (with no mate), once it has a first request or an outcome: its
 /// title, then the outcome, the first request, and its later owner messages
 /// in the order they came, cut to their newest 2,000 characters. A backlog
@@ -239,7 +240,8 @@ fn sync_sessions(db: &Connection) -> rusqlite::Result<()> {
                 COALESCE(outcome || char(10), '') || COALESCE(first, '')
                     || COALESCE(char(10) || substr(later, -{LATER_REQUESTS_CHARS}), ''),
                 COALESCE(later_at, first_at, wrapped_at, updated_at)
-         FROM (SELECT s.id, s.mate_id, s.workspace, s.title, s.outcome, s.wrapped_at,
+         FROM (SELECT s.id, CASE WHEN t.second = 1 THEN t.parent_id ELSE s.mate_id END AS mate_id,
+                      s.workspace, s.title, s.outcome, s.wrapped_at,
                       s.updated_at, substr(f.text, 1, {FIRST_REQUEST_CHARS}) AS first,
                       f.created_at AS first_at,
                       CASE WHEN s.mate_id IS NOT NULL THEN

@@ -151,7 +151,7 @@ CREATE TABLE IF NOT EXISTS budgets (
 
 -- Memory caps in MB (core/mem_caps.rs, #825): a default per profile, a
 -- total per workspace, an override per mate. Soft puts the idlest mates to
--- sleep; hard refuses new lanes and helpers.
+-- sleep; hard refuses new helpers.
 CREATE TABLE IF NOT EXISTS mem_caps (
     scope    TEXT NOT NULL,
     key      TEXT NOT NULL,
@@ -1111,6 +1111,10 @@ const MIGRATIONS: &[&str] = &[
         last_line      TEXT
     )",
     "CREATE INDEX IF NOT EXISTS crew_progress_run ON crew_progress(run)",
+    // How many tasks each mate may work on at once (core/second.rs); NULL is
+    // one. A mate with `second` set works its `parent`'s stages beside it.
+    "ALTER TABLE workspaces ADD COLUMN mate_tasks INTEGER",
+    "ALTER TABLE mates ADD COLUMN second INTEGER NOT NULL DEFAULT 0",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

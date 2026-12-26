@@ -81,10 +81,11 @@ impl Core {
     /// started.
     fn begin(&self, inner: &mut Inner, id: &str, after: &After) -> Result<bool> {
         let l = inner.live.get(id).unwrap();
-        if l.rec.parent.is_some() {
+        if l.rec.is_helper() {
             return Ok(false);
         }
-        let connected = l.channel.is_some() && !inner.is_mate_budget_paused(l);
+        // A second worker's outcome goes in its mate's journal, with no turn.
+        let connected = !l.rec.second && l.channel.is_some() && !inner.is_mate_budget_paused(l);
         let Some(session) = current_session(&inner.db, id)? else {
             return Ok(false);
         };
@@ -211,13 +212,14 @@ impl Core {
     /// The mate's memory folders for a session in `workspace`, with its
     /// `JOURNAL.md` rewritten from its sessions and both indexes rebuilt
     /// (core/memory.rs), the mate's with the "See also" lines its wrap-ups
-    /// found (core/recall.rs).
+    /// found (core/recall.rs). A second worker has its mate's.
     pub(super) fn memory_of(
         &self,
         inner: &Inner,
         rec: &Record,
         workspace: u32,
     ) -> Result<memory::Folders> {
+        let rec = second::behind(inner, rec);
         let (journal, see_also) = match rec.parent {
             Some(_) => Default::default(),
             None => (
@@ -392,7 +394,7 @@ impl Core {
     /// Records `session`'s outcome and refreshes the mate's memory from its
     /// transcript, if anything happened there since its last wrap-up.
     /// Helpers have no wrap-up or journal of their own, so they are skipped
-    /// by both `wrap_up_without_a_turn` and `wrap_up_lane`.
+    /// here.
     fn wrap_up_session_if_new(&self, inner: &Inner, id: &str, session: &str) -> Result<()> {
         if is_helper(inner, id) {
             return Ok(());
@@ -401,19 +403,6 @@ impl Core {
             self.record_outcome(inner, id, session, None)?;
         }
         Ok(())
-    }
-
-    /// Wraps up a lane's session once it parks on its own (#586): with no
-    /// turn, the same fallback a mate's own session gets when it sleeps
-    /// mid-turn, since a lane has no message routing yet (#585) to ask it
-    /// anything. Memory stays the mate's, written once from whichever of
-    /// its sessions last filed it; the outcome and transcript stay this
-    /// session's alone. Several lanes finishing together each get their
-    /// own call, so none of their outcomes is lost to the others'.
-    pub(super) fn wrap_up_lane(&self, inner: &Inner, mate_id: &str, session: &str) {
-        if let Err(e) = self.wrap_up_session_if_new(inner, mate_id, session) {
-            tracing::warn!("couldn't wrap up {mate_id}'s lane {session}: {e}");
-        }
     }
 
     fn run_after(&self, id: &str, after: After) -> Result<()> {
@@ -456,19 +445,21 @@ impl Core {
     }
 }
 
-/// The mate's wrapped-up sessions for its journal, newest first.
+/// The mate's wrapped-up sessions for its journal, newest first, with those
+/// of its second workers.
 fn journal_of(db: &Connection, id: &str) -> rusqlite::Result<memory::Journal> {
+    const ITS: &str = "wrapped_at IS NOT NULL AND (mate_id = ?1 OR mate_id IN
+        (SELECT id FROM mates WHERE parent_id = ?1 AND second = 1))";
     let total: i64 = db.query_row(
-        "SELECT COUNT(*) FROM sessions WHERE mate_id = ?1 AND wrapped_at IS NOT NULL",
+        &format!("SELECT COUNT(*) FROM sessions WHERE {ITS}"),
         [id],
         |r| r.get(0),
     )?;
     let entries = db
-        .prepare(
-            "SELECT updated_at, title, state, outcome FROM sessions
-             WHERE mate_id = ?1 AND wrapped_at IS NOT NULL
-             ORDER BY updated_at DESC, id LIMIT ?2",
-        )?
+        .prepare(&format!(
+            "SELECT updated_at, title, state, outcome FROM sessions WHERE {ITS}
+             ORDER BY updated_at DESC, id LIMIT ?2"
+        ))?
         .query_map(params![id, memory::JOURNAL_SESSIONS as i64], |r| {
             Ok(memory::Entry {
                 at: r.get(0)?,
@@ -487,11 +478,11 @@ fn journal_of(db: &Connection, id: &str) -> rusqlite::Result<memory::Journal> {
 /// Whether `id` is a helper (which has no journal or wrap-up of its own).
 fn is_helper(inner: &Inner, id: &str) -> bool {
     match inner.live.get(id) {
-        Some(l) => l.rec.parent.is_some(),
+        Some(l) => l.rec.is_helper(),
         None => inner
             .db
             .query_row(
-                "SELECT parent_id IS NOT NULL FROM mates WHERE id = ?1",
+                "SELECT parent_id IS NOT NULL AND second = 0 FROM mates WHERE id = ?1",
                 [id],
                 |r| r.get(0),
             )

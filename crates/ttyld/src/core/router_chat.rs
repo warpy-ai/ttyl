@@ -171,12 +171,26 @@ them to accept: nothing changes until they do. Any other change to the map is a 
 `map`.\n\
 - Keep the reply to a few lines.";
 
+/// What [`SYSTEM`] says of a mate's tasks, unless it may have several.
+const ONE_TASK: &str = "A mate takes one task at a time.";
+
 /// The Captain's rules for this turn. `coding` is whether a coding turn is
-/// possible here at all.
-pub(super) fn system(coding: bool) -> String {
-    match coding {
+/// possible here at all, `tasks` how many a mate works on at once.
+pub(super) fn system(coding: bool, tasks: u32) -> String {
+    let rules = match coding {
         true => format!("{SYSTEM}{CODING}{REST}"),
         false => format!("{SYSTEM}{REST}"),
+    };
+    match tasks {
+        0 | 1 => rules,
+        k => rules.replace(
+            ONE_TASK,
+            &format!(
+                "A mate works on up to {k} tasks at once, each in a worker of its own: a busy \
+                 one with room takes one more. Tasks that would change the same files go one \
+                 after the other."
+            ),
+        ),
     }
 }
 
@@ -2510,7 +2524,7 @@ impl Core {
         };
         self.flush_router_chat();
         let asked_prompt = prompt.clone();
-        let rules = system(can_code);
+        let rules = system(can_code, super::second::limit(&self.lock().db, n));
         let answer = match &pick {
             Some(pick) => {
                 self.quick_ask(

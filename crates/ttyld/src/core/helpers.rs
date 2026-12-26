@@ -32,11 +32,11 @@ const MAX_REPORT: usize = 8000;
 pub const CLOSE_FINISHED_AFTER_MS: i64 = 10 * 60_000;
 
 /// What ttyld knows of a helper's work, to tell whether it is done.
-struct Work {
+pub(super) struct Work {
     status: Status,
     /// The latest of: its status changing, its last sign of life, its last
     /// turn ending, its parent answering one of its reports.
-    quiet_since: i64,
+    pub quiet_since: i64,
     /// The `seq` of the last message it was given: by its parent, another
     /// mate or the owner.
     last_given: Option<i64>,
@@ -51,14 +51,14 @@ struct Work {
     /// A turn of its own runs or is about to, or one of its subagents runs.
     in_turn: bool,
     /// The owner wrote to it directly, not through its parent.
-    owner_wrote: bool,
+    pub owner_wrote: bool,
     /// Its parent hasn't answered a report of its yet: closing it now
     /// would leave the parent nobody to follow up with.
     parent_reading: bool,
 }
 
 impl Work {
-    fn of(inner: &Inner, l: &Live) -> rusqlite::Result<Work> {
+    pub(super) fn of(inner: &Inner, l: &Live) -> rusqlite::Result<Work> {
         let id = &l.rec.id;
         let (last_given, last_reply, unanswered, approvals, owner_wrote) = inner.db.query_row(
             "SELECT
@@ -111,10 +111,17 @@ impl Work {
     fn finished(&self) -> bool {
         self.status == Status::Waiting
             && matches!((self.last_given, self.last_reply), (Some(g), Some(r)) if r > g)
-            && self.unanswered == 0
-            && self.approvals == 0
-            && self.merges == 0
-            && !self.in_turn
+            && self.nothing_open()
+    }
+
+    /// Nothing waits on it or on the owner, and no turn runs.
+    pub(super) fn nothing_open(&self) -> bool {
+        self.unanswered == 0 && self.stopped()
+    }
+
+    /// No turn runs and the owner has nothing of its to decide on.
+    pub(super) fn stopped(&self) -> bool {
+        self.approvals == 0 && self.merges == 0 && !self.in_turn
     }
 
     /// ttyld closes it on its own: finished and quiet for
@@ -128,13 +135,16 @@ impl Work {
     }
 }
 
-/// What a helper takes from its parent.
+/// What a helper, or a mate's second worker (core/second.rs), takes from
+/// its parent.
 pub(super) struct HelperSpec {
     pub parent: String,
     pub slot: u32,
     pub effort: Option<String>,
     pub permission_mode: PermissionMode,
     pub agent_type: Option<String>,
+    /// A second worker, not a helper.
+    pub second: bool,
 }
 
 /// The lowest helper number not in use, from 10.
@@ -206,7 +216,9 @@ impl Core {
             let live = inner
                 .live
                 .values()
-                .filter(|l| !l.closing && l.rec.parent.as_deref() == Some(parent_id))
+                .filter(|l| {
+                    !l.closing && l.rec.is_helper() && l.rec.parent.as_deref() == Some(parent_id)
+                })
                 .count();
             if live >= MAX_HELPERS {
                 return Err(CoreError::Conflict(format!(
@@ -244,6 +256,7 @@ impl Core {
                     effort: p.rec.effort.clone(),
                     permission_mode: p.rec.permission_mode,
                     agent_type,
+                    second: false,
                 },
                 CreateMate {
                     profile: Some(p.rec.profile.clone()),
@@ -313,6 +326,7 @@ impl Core {
         let Some((parent, label)) = inner
             .live
             .get(helper)
+            .filter(|l| l.rec.is_helper())
             .and_then(|l| l.rec.parent.clone().map(|p| (p, l.label())))
         else {
             return;
@@ -329,7 +343,7 @@ impl Core {
         }
     }
 
-    /// A mate's open helpers, by id.
+    /// A mate's open helpers and second workers, by id.
     pub(super) fn helpers_of(inner: &Inner, parent: &str) -> Vec<String> {
         inner
             .live
@@ -347,7 +361,8 @@ impl Core {
             .trim_start_matches(['@', '#'])
             .to_ascii_lowercase();
         let n = want.parse::<u32>().ok();
-        let ids = Self::helpers_of(&inner, parent);
+        let mut ids = Self::helpers_of(&inner, parent);
+        ids.retain(|id| inner.live[id].rec.is_helper());
         ids.iter()
             .find(|id| {
                 let l = &inner.live[*id];
@@ -420,9 +435,9 @@ impl Core {
     }
 
     /// Closes, as `close_helper` does, every helper that [`Work::closes`]
-    /// says is done. From the watchdog. Each is judged and leaves the
-    /// roster under one lock, so a message or approval can't reach it in
-    /// between and be lost.
+    /// says is done, and every second worker that is. From the watchdog. Each
+    /// is judged and leaves the roster under one lock, so a message or
+    /// approval can't reach it in between and be lost.
     pub(super) fn close_finished_helpers(&self, now: i64) {
         let mut closed = Vec::new();
         {
@@ -431,7 +446,10 @@ impl Core {
                 .live
                 .values()
                 .filter(|l| !l.closing && l.rec.parent.is_some())
-                .filter(|l| Work::of(&inner, l).is_ok_and(|w| w.closes(now)))
+                .filter(|l| match l.rec.second {
+                    true => Self::second_done(&inner, l, now),
+                    false => Work::of(&inner, l).is_ok_and(|w| w.closes(now)),
+                })
                 .map(|l| l.rec.id.clone())
                 .collect();
             for id in done {

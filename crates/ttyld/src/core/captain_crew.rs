@@ -27,8 +27,8 @@ use super::router_chat::Wanted;
 use super::steer::{Settings, OWNER};
 use super::{
     bounds, captain, captain_sense, crew_map_apply as apply, crew_queue, crew_waits, factory,
-    new_id, now_ms, roster, router, router_chat, sleep, Core, CoreError, Inner, Live, Result,
-    Status,
+    new_id, now_ms, roster, router, router_chat, second, sleep, Core, CoreError, Inner, Live,
+    Result, Status,
 };
 
 /// The field of a `steer` line that tells of a mate started or closed.
@@ -242,10 +242,12 @@ fn needed(inner: &Inner, n: u32, map: &CrewMap, role: &str, tasks: &[Wanted], no
     let work: Vec<(String, String)> = new.chain(queued).collect();
     // One that was only just started counts: it has its task coming.
     let can = |l: &&Live| crew_queue::has_free_lane(inner, &l.rec.id) || coming(inner, l);
-    let own = crew_queue::role_mates(inner, n, role)
+    // And a busy one may have room for another task beside its own.
+    let takes = |l: &Live| usize::from(can(&l)) + second::spots(inner, l);
+    let own: usize = crew_queue::role_mates(inner, n, role)
         .into_iter()
-        .filter(can)
-        .count();
+        .map(takes)
+        .sum();
     let theirs = || work.iter().filter(|(_, r)| r == role);
     // Behind a guard only a mate of the role can take it, else anyone free.
     theirs().count() > own
@@ -262,6 +264,11 @@ fn in_hand(inner: &Inner, l: &Live, now: i64) -> Option<String> {
     }
     if crew_waits::holds_any(db, id) {
         return Some(format!("{who} still has a task open"));
+    }
+    // Its second workers close with it.
+    let mut beside = second::open(inner, id).into_iter();
+    if let Some(why) = beside.find_map(|b| in_hand(inner, b, now)) {
+        return Some(why);
     }
     if sleep::pending(inner, id, now) {
         return Some(format!("{who} has a message to answer"));

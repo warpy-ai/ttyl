@@ -1042,3 +1042,47 @@ async fn a_held_stage_hands_nothing_out_until_released() {
     // An unknown stage is refused.
     assert!(f.core.crew_stage_hold(1, "nope", true).is_err());
 }
+
+#[tokio::test]
+async fn a_helper_with_the_roles_profile_takes_no_stage_work() {
+    let f = fixture();
+    team_on(&f);
+    review_profile(&f);
+    let eng = named(&f.core, "eng", None);
+    let r = named(&f.core, "rev", Some("review"));
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (rc, _rrx) = connect(&f.core, &r.id);
+    // Its helper runs on its profile, which is the stage's role.
+    helper_frame(
+        &f.core,
+        &r.id,
+        rc,
+        start("look at the tests", Some("tests")),
+    )
+    .unwrap();
+    let h = f
+        .core
+        .list()
+        .into_iter()
+        .find(|m| m.name.as_deref() == Some("tests"))
+        .unwrap();
+    let (hc, _hrx) = connect(&f.core, &h.id);
+    free(&f, &h.id, hc);
+    busy(&f, &r.id);
+
+    assert!(said(&f, &eng.id, ec, "review", "PR 1").contains("queued in stage `review`"));
+    f.core.drain_queues();
+    assert_eq!(taken_by(&f, "PR 1"), None);
+    assert_eq!(queued(&f), ["PR 1"]);
+    // Nor by asking for it.
+    let next = helper_frame(
+        &f.core,
+        &h.id,
+        hc,
+        ChannelFrame::Next {
+            req: 4,
+            epoch: None,
+        },
+    );
+    assert!(next.unwrap_err().contains("no stage"), "helpers serve none");
+}

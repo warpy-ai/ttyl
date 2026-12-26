@@ -9,8 +9,8 @@ use serde::Deserialize;
 use super::crew::CrewMap;
 use super::crew_claims::{self, LAPSED};
 use super::{
-    captain, captain_crew, crew_drift, crew_queue, crew_waits, factory, recall, router, truncate,
-    Inner, Live, Status,
+    captain, captain_crew, crew_drift, crew_queue, crew_waits, factory, recall, router, second,
+    truncate, Inner, Live, Status,
 };
 
 const MINUTE: i64 = 60_000;
@@ -149,6 +149,10 @@ pub(super) fn digest(inner: &Inner, n: u32, map: &CrewMap, now: i64) -> String {
             true => format!("free for {}", ago(quiet)),
             false if captain_crew::coming(inner, l) => "starting up".to_owned(),
             false => occupied(inner, l, now),
+        };
+        let state = match second::words(inner, l) {
+            Some(tasks) => format!("{state} ({tasks})"),
+            None => state,
         };
         let yours = match captain_crew::own(db, &l.rec.id) {
             true => ", started by you",

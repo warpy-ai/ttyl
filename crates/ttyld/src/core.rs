@@ -115,6 +115,9 @@ struct Record {
     permission_mode: PermissionMode,
     /// For a helper: the mate that started it.
     parent: Option<String>,
+    /// Its `parent` is the mate it works beside (core/second.rs), not one it
+    /// helps.
+    second: bool,
     /// For a helper: the Claude Code agent it runs as (a plugin's agent).
     agent_type: Option<String>,
     /// It can be invited into any workspace (core/roster.rs).
@@ -373,11 +376,6 @@ pub struct Core {
     agents: Arc<crate::agents::Catalog>,
     /// Free places for quick calls (core/quick.rs).
     quick_slots: tokio::sync::Semaphore,
-    /// Each mate's extra workers, one per running session (core/lanes.rs).
-    lanes: Mutex<lanes::Lanes>,
-    /// Each mate's warm worktree slots: leased to a running lane, freed
-    /// (but kept on disk) when it parks (core/lanes.rs, #584).
-    lane_slots: Mutex<lanes::Slots>,
     /// Quick-call workers started ahead for the router (core/quick.rs).
     warm: quick::Warm,
     /// How long the router waits for its answer (core/router.rs), in ms.
@@ -570,8 +568,6 @@ impl Core {
             captain_coding_start: Default::default(),
             agents,
             quick_slots: tokio::sync::Semaphore::new(quick::SLOTS),
-            lanes: Mutex::new(HashMap::new()),
-            lane_slots: Mutex::new(HashMap::new()),
             warm: quick::Warm::default(),
             router_deadline_ms: router::deadline_from_env().into(),
             importing: tokio::sync::Mutex::new(()),
@@ -781,6 +777,7 @@ impl Core {
             steer: l.rec.steer.clone(),
             model_running: l.reported_model.clone(),
             parent: l.rec.parent.clone(),
+            second_worker: l.rec.second,
             agent_type: l.rec.agent_type.clone(),
             attention: l.inbox.attention,
             later_until: l.inbox.later_until,
@@ -1008,7 +1005,7 @@ impl Core {
             let running = inner
                 .live
                 .values()
-                .any(|o| o.rec.parent.is_none() && !o.closing && o.asleep.is_none());
+                .any(|o| !o.rec.is_helper() && !o.closing && o.asleep.is_none());
             if !running {
                 return why.clone();
             }
@@ -1082,8 +1079,9 @@ impl Core {
     }
 
     /// Starts a mate, or with `helper` a helper of another mate
-    /// (core/helpers.rs). A mate past nine running sessions settles the
-    /// oldest idle one; a helper doesn't count. A mate starts on the
+    /// (core/helpers.rs) or its second worker (core/second.rs). A mate past
+    /// nine running sessions settles the oldest idle one; a helper doesn't
+    /// count, a second worker does. A mate starts on the
     /// owner's defaults (core/defaults.rs); a helper as its parent runs.
     fn create_with(
         &self,
@@ -1155,6 +1153,7 @@ impl Core {
                 effort: helper.as_ref().and_then(|h| h.effort.clone()),
                 permission_mode,
                 parent: helper.as_ref().map(|h| h.parent.clone()),
+                second: helper.as_ref().is_some_and(|h| h.second),
                 agent_type: helper.as_ref().and_then(|h| h.agent_type.clone()),
                 global: false,
                 invited: BTreeSet::new(),
@@ -1170,6 +1169,15 @@ impl Core {
             // With every running mate busy, it starts asleep: open mates
             // aren't capped, and its first message waits for room.
             let (settled, asleep) = match &helper {
+                // Nothing starts for a second worker with no room: its task
+                // waits in the queue instead.
+                Some(h) if h.second => {
+                    let mate = open_live(&inner, &h.parent)?;
+                    if let Some(why) = second::cant_start(&inner, mate) {
+                        return Err(CoreError::Conflict(why));
+                    }
+                    (self.make_room(&mut inner, Some(&h.parent))?, false)
+                }
                 Some(_) => (None, false),
                 None => match self.make_room(&mut inner, None) {
                     Ok(settled) => (settled, false),
@@ -1186,8 +1194,8 @@ impl Core {
             inner.db.execute(
                 "INSERT INTO mates (id, number, name, profile, slot, secret, created_at,
                                     workspace, model, effort, permission_mode, parent_id,
-                                    agent_type, session_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                                    agent_type, session_id, second)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
                 params![
                     rec.id,
                     rec.number,
@@ -1202,7 +1210,8 @@ impl Core {
                     rec.permission_mode.as_str(),
                     rec.parent,
                     rec.agent_type,
-                    session
+                    session,
+                    rec.second
                 ],
             )?;
             if let Some(repos) = captain_repos {
@@ -1364,7 +1373,6 @@ impl Core {
         };
         Ok(LaunchSpec {
             mate_id: rec.id.clone(),
-            lane: None,
             mode,
             add_dirs: layout
                 .add_dirs
@@ -1778,20 +1786,17 @@ impl Core {
         let removed = {
             let mut inner = self.lock();
             match inner.live.get(id) {
-                Some(l) if l.closing => {
-                    self.wrap_up_lanes(&inner, id);
-                    inner.live.remove(id).map(|l| {
-                        let settled_card = if let Some((_, Some(card))) = l.budget_paused {
-                            router_chat::set_map_card(&inner.db, &card, "budget_ended");
-                            true
-                        } else {
-                            false
-                        };
-                        let ws = workspaces::load(&inner.db, sessions::runs_in(&inner.db, &l.rec));
-                        let coding_repos = captain_coding::repos_of(&inner.db, id).ok().flatten();
-                        (l.rec.profile, ws, settled_card, coding_repos)
-                    })
-                }
+                Some(l) if l.closing => inner.live.remove(id).map(|l| {
+                    let settled_card = if let Some((_, Some(card))) = l.budget_paused {
+                        router_chat::set_map_card(&inner.db, &card, "budget_ended");
+                        true
+                    } else {
+                        false
+                    };
+                    let ws = workspaces::load(&inner.db, sessions::runs_in(&inner.db, &l.rec));
+                    let coding_repos = captain_coding::repos_of(&inner.db, id).ok().flatten();
+                    (l.rec.profile, ws, settled_card, coding_repos)
+                }),
                 _ => None,
             }
         };
@@ -1802,8 +1807,6 @@ impl Core {
             // Only now: the wrap-up turn may still have printed after the
             // mate left the roster.
             self.step_outputs.forget(id);
-            self.park_lanes(id);
-            self.lane_slots.lock().unwrap().remove(id);
             self.engine.stop(id);
             let profile_dir = self.cfg.profiles_dir.join(profile);
             let repos = coding_repos.unwrap_or_else(|| {
@@ -1957,10 +1960,6 @@ impl Core {
         if let Some(s) = settled {
             self.engine.stop(&s);
         }
-        // Restarting stops lane workers without wrapping their sessions up:
-        // the sessions aren't ending, and `between` may be switching the
-        // mate's own session to one of those lanes.
-        self.park_lanes(id);
         self.engine.stop(id);
         self.publish_folders(id, ended_turn.as_ref());
         let context = {
@@ -4552,7 +4551,6 @@ impl Core {
     /// `error` if it stalls again after that.
     pub fn tick(&self) {
         let now = now_ms();
-        self.reap_lanes();
         self.settle_wrap_ups(now);
         self.settle_memory_passes(now);
         self.tick_routines(now);
@@ -4830,7 +4828,7 @@ fn sleep_past_cap(
 ) -> Result<()> {
     let mut stmt = db.prepare(
         "SELECT m.id FROM mates m JOIN sessions s ON s.id = m.session_id
-         WHERE m.closed_at IS NULL AND m.parent_id IS NULL AND s.state != ?1
+         WHERE m.closed_at IS NULL AND (m.parent_id IS NULL OR m.second = 1) AND s.state != ?1
          ORDER BY s.updated_at DESC
          LIMIT ?2",
     )?;
@@ -4838,7 +4836,7 @@ fn sleep_past_cap(
         .query_map(params![SessionState::Done.as_str(), cap], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for l in live.values_mut() {
-        if l.rec.parent.is_none() && !awake.contains(&l.rec.id) {
+        if !l.rec.is_helper() && !awake.contains(&l.rec.id) {
             l.asleep = Some(now);
         }
     }
@@ -5741,7 +5739,7 @@ fn settings_frame(rec: &Record) -> DaemonFrame {
 /// The columns [`row_to_record`] reads, in its order.
 const MATE_COLUMNS: &str = "id, number, name, profile, slot, secret, window, suggested_name,
      suggested_once, created_at, workspace, model, effort, permission_mode, parent_id,
-     agent_type, global, role, steer_by, steer_at, steer_pinned";
+     agent_type, global, role, steer_by, steer_at, steer_pinned, second";
 
 /// A mate's row. Its invites are another table's: none until loaded.
 fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
@@ -5773,6 +5771,7 @@ fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
             at: r.get::<_, Option<i64>>(19)?.unwrap_or(0),
             pinned: r.get::<_, i64>(20)? != 0,
         },
+        second: r.get::<_, i64>(21)? != 0,
     })
 }
 
@@ -5979,7 +5978,6 @@ mod grants;
 mod helpers;
 mod host;
 mod import;
-mod lanes;
 mod live_talks;
 mod locale;
 mod mem_caps;
@@ -6000,6 +5998,7 @@ mod router_chat;
 mod routes;
 mod routines;
 pub(crate) mod scan;
+mod second;
 pub(crate) mod sessions;
 mod set;
 mod skills;

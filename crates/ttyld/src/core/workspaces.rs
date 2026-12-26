@@ -53,6 +53,8 @@ pub(crate) struct Settings {
     pub crew: bool,
     /// Mates and router, or Router only (brief #644, R6).
     pub chat_with: ChatWith,
+    /// Tasks each mate works on at once (core/second.rs); `None` is one.
+    pub mate_tasks: Option<u32>,
 }
 
 /// Where a mate's session runs and what else it may use, worked out from
@@ -221,7 +223,7 @@ pub(crate) fn load(db: &Connection, n: u32) -> Settings {
     };
     db.query_row(
         "SELECT name, dir, repos, context, sources, team, team_issues, dirs, worktrees, crew,
-                chat_with
+                chat_with, mate_tasks
          FROM workspaces WHERE n = ?1",
         [n],
         |r| {
@@ -265,6 +267,7 @@ pub(crate) fn load(db: &Connection, n: u32) -> Settings {
                 chat_with: r
                     .get::<_, Option<String>>(10)?
                     .map_or(ChatWith::Mates, |c| ChatWith::parse(&c)),
+                mate_tasks: r.get(11)?,
             })
         },
     )
@@ -441,6 +444,7 @@ impl Core {
             worktrees: s.worktrees,
             crew: s.crew,
             chat_with: s.chat_with,
+            mate_tasks: s.mate_tasks.unwrap_or(1),
             sources: s.sources,
             resolved,
             folders: folders.iter().map(|f| f.display().to_string()).collect(),
@@ -683,6 +687,15 @@ impl Core {
             if let Some(c) = req.chat_with {
                 s.chat_with = c;
             }
+            if let Some(k) = req.mate_tasks {
+                if !(1..=second::MAX_MATE_TASKS).contains(&k) {
+                    return Err(CoreError::BadRequest(format!(
+                        "a mate works on 1 to {} tasks at once",
+                        second::MAX_MATE_TASKS
+                    )));
+                }
+                s.mate_tasks = Some(k);
+            }
             if let Some(list) = &req.sources {
                 if list.len() > MAX_SOURCES {
                     return Err(CoreError::BadRequest(format!(
@@ -729,11 +742,11 @@ impl Core {
             // `dir` and `repos` are from before directories: left empty.
             inner.db.execute(
                 "INSERT INTO workspaces (n, name, dir, repos, dirs, worktrees, context, sources, updated_at, crew,
-                     chat_with)
-                 VALUES (?1, ?2, NULL, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                     chat_with, mate_tasks)
+                 VALUES (?1, ?2, NULL, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
                  ON CONFLICT(n) DO UPDATE SET name = ?2, dir = NULL, repos = NULL, dirs = ?3,
                      worktrees = ?4, context = ?5, sources = ?6, updated_at = ?7, crew = ?8,
-                     chat_with = ?9",
+                     chat_with = ?9, mate_tasks = ?10",
                 params![
                     n,
                     s.name,
@@ -743,7 +756,8 @@ impl Core {
                     srcs,
                     now_ms(),
                     s.crew as i64,
-                    s.chat_with.as_str()
+                    s.chat_with.as_str(),
+                    s.mate_tasks
                 ],
             )?;
             if s.crew != before.crew {
@@ -938,7 +952,7 @@ pub(crate) fn push_context(inner: &mut Inner, id: &str) {
     };
     let n = sessions::runs_in(&inner.db, &l.rec);
     let loaded = factory::crew_map(&inner.db, &inner.data_dir, n);
-    let role = factory::mate_role(&loaded.map, &inner.live[id].rec);
+    let role = factory::mate_role(&loaded.map, second::behind(inner, &inner.live[id].rec));
     let text = context_text(
         n,
         &load(&inner.db, n),

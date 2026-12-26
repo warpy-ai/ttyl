@@ -80,6 +80,15 @@ impl Core {
                 if l.rec.parent.is_some() {
                     return Err(CoreError::BadRequest("helpers stay with their mate".into()));
                 }
+                if let Some(b) = second::open(&inner, id)
+                    .into_iter()
+                    .find(|b| crew_waits::holds_any(&inner.db, &b.rec.id))
+                {
+                    return Err(CoreError::Conflict(format!(
+                        "{} works beside it and still has a task open",
+                        b.label()
+                    )));
+                }
                 matches!(
                     l.derived.status,
                     Status::Running | Status::Stalled | Status::Ask
@@ -259,6 +268,7 @@ impl Core {
                 effort: exp.effort.clone(),
                 permission_mode: exp.permission_mode,
                 parent: None,
+                second: false,
                 agent_type: None,
                 global: false,
                 invited: BTreeSet::new(),

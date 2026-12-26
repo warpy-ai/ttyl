@@ -341,6 +341,7 @@ mod tests {
             effort: None,
             permission_mode: Default::default(),
             parent: parent.map(Into::into),
+            second: false,
             agent_type: None,
             global: false,
             invited: Default::default(),

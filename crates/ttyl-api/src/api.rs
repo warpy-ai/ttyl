@@ -112,6 +112,10 @@ pub struct MateView {
     /// parent's box, not in the workspace row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    /// It isn't a helper but its `parent`'s second worker: the same mate, on
+    /// another task (docs/crew.md, "Several tasks per mate").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub second_worker: bool,
     /// For a helper: the Claude Code agent it runs as, e.g. a plugin's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_type: Option<String>,
@@ -4404,6 +4408,10 @@ pub struct SkillProfiles {
     pub profiles: Option<Vec<String>>,
 }
 
+fn one_task() -> u32 {
+    1
+}
+
 /// A workspace: one of the owner's projects, a numbered group of mates and
 /// where they work (docs/SPEC.md, "Workspaces").
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -4429,6 +4437,10 @@ pub struct WorkspaceView {
     /// is on; there is no router without it.
     #[serde(default)]
     pub chat_with: ChatWith,
+    /// How many crew tasks each mate works on at once, each in a worker of
+    /// its own (docs/crew.md, "Several tasks per mate").
+    #[serde(default = "one_task")]
+    pub mate_tasks: u32,
     /// The first of `dirs`, for older clients.
     pub dir: Option<String>,
     /// The branch its first repository has checked out, for the Project
@@ -5830,6 +5842,9 @@ pub struct PutWorkspace {
     /// Mates and router, or Router only (brief #644, R6).
     #[serde(default)]
     pub chat_with: Option<ChatWith>,
+    /// Tasks each mate works on at once, from 1 (the default) to 3.
+    #[serde(default)]
+    pub mate_tasks: Option<u32>,
     /// Older clients: sets the first directory; `Some("")` drops it.
     #[serde(default)]
     pub dir: Option<String>,
@@ -6393,7 +6408,7 @@ pub enum MemState {
     Ok,
     /// Past the soft cap: the idlest mates are put to sleep.
     Soft,
-    /// Past the hard cap: no new lanes or helpers.
+    /// Past the hard cap: no new helpers.
     Hard,
 }
 
@@ -6410,7 +6425,7 @@ pub struct MemUse {
     /// The mate's own state against those.
     pub state: MemState,
     /// Its workspace's state against the workspace caps; `hard` there also
-    /// refuses the mate's new lanes and helpers.
+    /// refuses the mate's new helpers.
     pub workspace_state: MemState,
 }
 

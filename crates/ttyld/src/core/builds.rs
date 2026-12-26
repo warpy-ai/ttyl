@@ -94,19 +94,11 @@ impl Core {
             artifact: None,
         };
         let mut inner = self.lock();
-        // The mate's own worker, or one of its lanes.
         let conns: std::collections::HashSet<u64> = inner
             .live
             .values()
             .filter(|l| !l.closing && l.asleep.is_none())
             .filter_map(|l| l.channel.as_ref().map(|c| c.0))
-            .chain(
-                self.lanes
-                    .lock()
-                    .unwrap()
-                    .values()
-                    .filter_map(|l| l.channel.as_ref().map(|c| c.0)),
-            )
             .collect();
         let own = inner
             .live
@@ -114,13 +106,7 @@ impl Core {
             .and_then(|l| l.channel.as_ref())
             .map(|c| c.0)
             == Some(conn);
-        let lane = self
-            .lanes
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|((m, _), l)| m == id && l.channel.as_ref().map(|c| c.0) == Some(conn));
-        if !own && !lane {
+        if !own {
             return fail("this session was replaced");
         }
         let now = now_ms();
