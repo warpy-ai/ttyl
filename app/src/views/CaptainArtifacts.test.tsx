@@ -19,11 +19,14 @@ describe("the Captain's line takes artifact references", () => {
   let root: Root
   const says: { text: string; paths: { path: string }[]; artifacts: unknown }[] = []
   let ok = true
+  const opened: { mate: string; ref: unknown }[] = []
+  const launched: unknown[][] = []
+  const all = [view('a_first', 'c_1', 'production.md', 3), view('a_second', 'c_2', 'alternate.md', 1), view('a_other', 'c_1', 'elsewhere.md', 1, 2)]
   const bridge = {
     api: async (_m: string, path: string) =>
-      path === '/v1/artifacts?workspace=1'
-        ? [view('a_first', 'c_1', 'production.md', 3), view('a_second', 'c_2', 'alternate.md', 1), view('a_other', 'c_1', 'elsewhere.md', 1, 2)]
-        : [],
+      path === '/v1/artifacts?workspace=1' ? all : all.find((a) => path === `/v1/artifacts/${a.id}`) ?? [],
+    openArtifact: async (mate: string, ref: unknown) => void opened.push({ mate, ref }),
+    artifactFile: async (...args: unknown[]) => (launched.push(args), true),
     onFileDrop: () => () => {},
     onSnapshot: () => () => {},
     onQuote: () => () => {},
@@ -59,6 +62,8 @@ describe("the Captain's line takes artifact references", () => {
     act(() => root.render(null))
     ;(await import('./InlineComposer.tsx')).forgetDrafts()
     says.length = 0
+    opened.length = 0
+    launched.length = 0
     ok = true
     const { InlineComposer } = await import('./InlineComposer.tsx')
     act(() => root.render(createElement(InlineComposer, { bridge, captain })))
@@ -120,6 +125,25 @@ describe("the Captain's line takes artifact references", () => {
     // Back in the line after the failure, retried as it was.
     expect(chips()).toEqual(['Launch plan#1 eng · production.md · v3'])
     expect(field().value).toBe(`${URL} `)
+  })
+
+  // warpy-ai/ttyl#1066 fixed the chip in the Captain panel's lines; the chip
+  // sitting above the composer is the same component and the one the owner
+  // clicks first, right after picking it, so it gets its own guard.
+  test('a chip in the composer opens the artifact beside the chat, never in another app', async () => {
+    await type('see #')
+    const row = [...document.querySelectorAll<HTMLElement>('.captain-reference-menu .row')].find((r) => r.textContent!.includes('production.md'))!
+    await act(async () => void row.click())
+    const chip = document.querySelector<HTMLElement>('.captain-artifact .inline-chip-open')!
+    // The tooltip says what the click does, rather than the raw bytes URL.
+    expect(chip.title).toBe('Open Launch plan')
+    await act(async () => void chip.click())
+    await settle()
+    expect(opened).toEqual([{ mate: 'c_1', ref: { id: 'a_first', title: 'Launch plan', kind: 'doc', version: 3 } }])
+    expect(launched).toEqual([])
+    // Opening it is not picking it up: the chip still goes with the message.
+    expect(chips()).toEqual(['Launch plan#1 eng · production.md · v3'])
+    expect(document.querySelector('.inline-error')).toBeNull()
   })
 
   test('a mate reference with # still inserts its number in the words', async () => {
