@@ -120,6 +120,11 @@ public struct TurnDraft: Codable, Equatable, Sendable {
     public init(kind: TurnEntryKind, text: String, rev: UInt32? = nil) {
         self.kind = kind; self.text = text; self.rev = rev
     }
+
+    /// What it writes, once there is a word of it.
+    public var writes: TurnEntryKind? {
+        text.contains { !$0.isWhitespace } ? kind : nil
+    }
 }
 
 /// Words added to the end of the draft at `rev - 1`.
@@ -166,6 +171,8 @@ public struct Turn: Equatable, Sendable, Decodable {
     public var isRunning: Bool { endedAt == nil }
     /// Tool calls, for "Worked for 1m 04s · 12 steps".
     public var steps: Int { entries.filter { $0.kind == .tool }.count }
+    /// The last words it said between tools: its line on home and in the story.
+    public var lastSaid: String? { entries.last { $0.kind == .text }?.text }
 }
 
 /// One `turn` frame. `draft` tells keep (absent), clear (null) and set apart.

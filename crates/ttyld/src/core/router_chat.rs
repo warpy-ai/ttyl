@@ -58,7 +58,8 @@ const MAX_REFS: usize = 3;
 /// Hits of the mates' memory and sessions the prompt quotes.
 const KNOWN: usize = 6;
 /// What one owner message, one reply and one listed task may be, in
-/// characters.
+/// characters. The phone cuts its copy the same way to know its own line
+/// (`CaptainTurn.cut` in TtylKit).
 const SAY_CHARS: usize = 4_000;
 /// How much of the owner's words the recall chip quotes.
 const RECALL_QUERY_CHARS: usize = 60;

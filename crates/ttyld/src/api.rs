@@ -1013,7 +1013,10 @@ async fn router_say(
     Path(n): Path<u32>,
     Json(req): Json<ttyl_api::api::RouterChatSay>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(
+    // Its own task: a client that drops the connection while the Captain
+    // thinks (the phone in the background) must not cancel its answer, which
+    // the owner's stored line would then wait on forever.
+    let task = tokio::spawn(async move {
         core.router_say_turn(
             n,
             &req.text,
@@ -1021,8 +1024,12 @@ async fn router_say(
             &req.artifacts,
             req.client_turn.as_deref(),
         )
-        .await?,
-    ))
+        .await
+    });
+    let chat = task
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(chat))
 }
 
 async fn captain_code(

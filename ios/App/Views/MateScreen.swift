@@ -26,6 +26,7 @@ struct MateScreen: View {
     /// The end of the conversation is well below the screen. Set only when
     /// that flips, so scrolling doesn't redraw the screen every frame.
     @State private var scrolledUp = false
+    @State private var follow = ChatFollow()
     @FocusState private var typing: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -169,7 +170,8 @@ struct MateScreen: View {
         let messages = model.board.messages[m.id] ?? []
         let approval = model.board.approval(for: m.id)
         let merge = model.board.merge(for: m.id)
-        let turn = model.board.turns[m.id]
+        let live = model.live(m.id)
+        let turn = live.turn
         // A finished turn folds in just above the reply it led to.
         let anchor = turn.flatMap { t in
             t.isRunning ? nil : messages.first { $0.role == .mate && $0.createdAt >= t.startedAt }?.id
@@ -194,14 +196,14 @@ struct MateScreen: View {
                     }
                     ForEach(messages) { msg in
                         if msg.id == firstWhileAway { AwayDivider() }
-                        if msg.id == anchor, let turn { TurnSteps(turn: turn) { steps = $0 }.padding(.vertical, 4) }
+                        if msg.id == anchor, let turn { TurnSteps(turn: turn, live: live) { steps = $0 }.padding(.vertical, 4) }
                         MessageRow(message: msg)
                     }
                     if let pr = m.prs.last, m.finishedPr == nil, pr.state != .closed {
                         PullChips(pr: pr, loads: isCurrent)
                     }
-                    if let turn, turn.isRunning || anchor == nil, turn.entries.count > 0 || turn.draft != nil {
-                        TurnSteps(turn: turn) { steps = $0 }.padding(.vertical, 4)
+                    if let turn, turn.isRunning || anchor == nil, turn.entries.count > 0 || live.writing != nil {
+                        TurnSteps(turn: turn, live: live) { steps = $0 }.padding(.vertical, 4)
                     }
                     if let last = messages.last(where: { $0.role == .mate }), !last.options.isEmpty,
                        last.id == messages.last?.id {
@@ -225,15 +227,12 @@ struct MateScreen: View {
                         }
                     }
                     .padding(.vertical, 8)
-                    Color.clear.frame(height: 1).id("end")
-                        .onGeometryChange(for: Bool.self) { g in
-                            g.frame(in: .scrollView).minY > (g.bounds(of: .scrollView)?.height ?? .infinity) + 240
-                        } action: { scrolledUp = $0 }
+                    // The composer's top is 32 pt under the last line, as the canvas has it.
+                    Color.clear.frame(height: 32).id("end")
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 4)
-                // The composer's top is 32 pt under the last line, as the canvas has it.
-                .padding(.bottom, 31)
+                .followsEnd(follow, proxy, scrolledUp: $scrolledUp)
                 .animation(reduceMotion ? nil : Motion.settle, value: model.board.proposals.map(\.id))
             }
             // Scrolling keeps the keyboard up, to read back while typing. A tap
@@ -243,37 +242,17 @@ struct MateScreen: View {
             // Open at the latest.
             .defaultScrollAnchor(.bottom)
             .onChange(of: messages.count) { old, _ in
-                // The first load jumps; later messages glide in.
-                if old == 0 { jumpToEnd(proxy) } else { withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+                // The first load jumps; later messages glide in. Yours takes
+                // you to the end, another leaves you where you read back.
+                if old == 0 { return follow.jump(proxy) }
+                if messages.last?.role == .user { follow.resume() }
+                follow.glide(proxy)
             }
-            .onChange(of: turn?.entries.count) { _, _ in
-                withAnimation { proxy.scrollTo("end", anchor: .bottom) }
-            }
-            .onChange(of: approval?.id) { _, _ in
-                withAnimation { proxy.scrollTo("end", anchor: .bottom) }
-            }
-            .onChange(of: merge?.id) { _, _ in
-                withAnimation { proxy.scrollTo("end", anchor: .bottom) }
-            }
-            .onAppear { jumpToEnd(proxy) }
-            .overlay(alignment: .bottom) {
-                // Scrolled up from the end: one tap back to the latest.
-                if scrolledUp {
-                    Button { jumpToEnd(proxy) } label: {
-                        Image(systemName: "arrow.down").font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.text)
-                            .frame(width: 40, height: 40)
-                            .background(.ultraThinMaterial, in: Circle())
-                            .overlay(Circle().stroke(Theme.edge))
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.bottom, 10)
-                    .transition(Motion.slide(.bottom, reduce: reduceMotion))
-                    .accessibilityLabel("Jump to latest")
-                }
-            }
-            .animation(reduceMotion ? nil : Motion.fade, value: scrolledUp)
+            .onChange(of: turn?.entries.count) { _, _ in follow.glide(proxy) }
+            .onChange(of: approval?.id) { _, _ in follow.glide(proxy) }
+            .onChange(of: merge?.id) { _, _ in follow.glide(proxy) }
+            .onAppear { follow.jump(proxy) }
+            .jumpsToLatest(follow, proxy, scrolledUp: scrolledUp, reduceMotion: reduceMotion)
         }
         // Each conversation scrolls on its own: a helper's tab opens at its
         // latest, not at the offset the last one was left at.
@@ -288,24 +267,13 @@ struct MateScreen: View {
     /// The steps sheet follows the turn as it moves on: new steps, their
     /// output, their end. A run the turn no longer has stays as it was.
     private func stepsSheet(_ tapped: StepGroup) -> some View {
-        let turn = model.board.turns[shownId]
+        let live = model.live(shownId)
+        let turn = live.turn
         let now = turn?.segments.lazy.compactMap { s -> StepGroup? in
             if case .group(let g) = s, g.id == tapped.id { return g } else { return nil }
         }.first
-        return StepsSheet(group: now ?? tapped, live: now != nil && turn?.liveGroup?.id == tapped.id,
+        return StepsSheet(group: now ?? tapped, live: now != nil && turn?.liveGroup(writing: live.writing == .text)?.id == tapped.id,
                           running: now != nil && turn?.isRunning == true)
-    }
-
-    /// Scroll to the end, then again shortly after: images and cards that
-    /// load in a moment later grow the rows above it.
-    private func jumpToEnd(_ proxy: ScrollViewProxy) {
-        proxy.scrollTo("end", anchor: .bottom)
-        Task { @MainActor in
-            for delay in [30, 150] {
-                try? await Task.sleep(for: .milliseconds(delay))
-                proxy.scrollTo("end", anchor: .bottom)
-            }
-        }
     }
 }
 

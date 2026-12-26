@@ -212,11 +212,11 @@ public final class Client: @unchecked Sendable {
     public func captain(_ n: Int) async throws -> CaptainChat { try await get("/v1/workspaces/\(n)/router/chat") }
 
     /// Says something to project `n`'s Captain, with what goes with it.
-    /// ttyld answers once the Captain has (up to 45 s), with the chat as it
-    /// then stands.
+    /// ttyld answers once the Captain has, with the chat as it then stands.
+    /// The Captain may ask its mates first, each up to 45 s.
     public func say(_ say: CaptainSay, toCaptain n: Int) async throws -> CaptainChat {
         let body = try Wire.encoder().encode(say)
-        return try Wire.decoder().decode(CaptainChat.self, from: try await raw("POST", "/v1/workspaces/\(n)/router/chat", body: body, timeout: 60))
+        return try Wire.decoder().decode(CaptainChat.self, from: try await raw("POST", "/v1/workspaces/\(n)/router/chat", body: body, timeout: 300))
     }
 
     /// An attached image's bytes, by its path on the Mac (`POST /v1/previews`).

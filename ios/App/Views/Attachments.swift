@@ -20,6 +20,8 @@ final class Attachments {
     var takingPhoto = false
     /// Something was put here from elsewhere: the field takes the keyboard.
     var wantsFocus = false
+    /// Words the Mac never got, on their way back to the field.
+    var unsent: String?
 
     var isEmpty: Bool { files.isEmpty }
     var full: Bool { files.count >= Self.most }
@@ -30,6 +32,12 @@ final class Attachments {
 
     func remove(_ id: UUID) { files.removeAll { $0.id == id } }
     func clear() { files = [] }
+
+    /// A message that didn't go out comes back, before what was picked since.
+    func putBack(_ text: String, _ sent: [PendingFile]) {
+        files = Array((sent + files).prefix(Self.most))
+        if !text.isEmpty { unsent = text }
+    }
 
     #if DEBUG
     /// The demo's: a file the made-up Mac already has.

@@ -30,6 +30,14 @@ public struct Board: Equatable, Sendable {
     public var projectSessions: [Int: [SessionView]] = [:]
     /// Each project's Captain chat the phone opened, oldest line first.
     public var captain: [Int: [CaptainLine]] = [:]
+    /// What you said to a Captain that it hasn't answered yet, by project,
+    /// oldest first.
+    public internal(set) var captainTurns: [Int: [CaptainTurn]] = [:]
+    /// The Captain lines the stream brought while a `GET` of their chat was
+    /// on its way, by project and read (`beginLoad(captain:)`).
+    var loadingCaptain: [Int: [Int: Set<String>]] = [:]
+    /// The number of the last read of a Captain chat.
+    var captainReads = 0
     /// The newest runs, as `GET /v1/runs` listed them.
     public var runs: [RunView] = []
     /// Where to resume after a reconnect.
@@ -50,6 +58,43 @@ public struct Board: Equatable, Sendable {
     }
 
     public init() {}
+
+    /// What a frame did (`take(_:)`).
+    public struct Taken: Equatable, Sendable {
+        public var alerts: [Alert] = []
+        /// Something a screen draws from the board changed.
+        public var redraws = false
+    }
+
+    /// Applies one frame and says whether the screens need to draw again.
+    /// While mates write, most frames only grow a draft, which its own
+    /// conversation follows apart from the board: those say no.
+    public mutating func take(_ frame: StreamFrame) -> Taken {
+        guard case .turn(let u) = frame.event else {
+            let redraws = changes(frame.event)
+            return Taken(alerts: apply(frame), redraws: redraws)
+        }
+        let said = turns[u.mateId]?.lastSaid
+        let alerts = apply(frame)
+        return Taken(alerts: alerts, redraws: turns[u.mateId]?.lastSaid != said)
+    }
+
+    /// Whether `event` leaves the board other than it is. A kind that isn't
+    /// cheap to compare counts as a change.
+    private func changes(_ event: StreamEvent) -> Bool {
+        switch event {
+        case .hello(let h): return host != h.host
+        case .mate(let m): return mates[m.id] != m
+        case .approval(let a): return approvals[a.id] != a
+        case .approvalResolved(let id, _): return approvals[id] != nil
+        case .merge(let m): return merges[m.id] != m
+        case .usage(let u): return usage != u
+        case .workspace(let w): return workspaces[w.n] != w
+        case .talking(let t): return turn(of: t) != nil
+        case .alert, .appearance, .other: return false
+        default: return true
+        }
+    }
 
     /// Applies one frame. Returns the alerts it carried, for notifications.
     @discardableResult
@@ -75,6 +120,10 @@ public struct Board: Equatable, Sendable {
             artifacts = artifacts.filter { mates[$0.value.mateId] != nil }
             comments = comments.filter { artifacts[$0.key] != nil }
             sessions = sessions.filter { mates[$0.key] != nil }
+            // Whom a Captain was asking may have answered while the phone was away.
+            for n in captainTurns.keys {
+                for i in captainTurns[n]!.indices { captainTurns[n]![i].asking = nil }
+            }
         case .mate(let m):
             mates[m.id] = m
         case .mateClosed(let id):
@@ -152,6 +201,8 @@ public struct Board: Equatable, Sendable {
             merge(session: s)
         case .captain(let n, let line):
             merge(captain: n, line)
+        case .talking(let t):
+            follow(talk: t)
         case .appearance, .other:
             break
         }

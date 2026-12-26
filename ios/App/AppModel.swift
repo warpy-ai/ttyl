@@ -68,16 +68,43 @@ final class AppModel: ObservableObject {
 
     /// The host letter on `m`'s bubble, or `nil` with one host.
     func hostTag(of m: Mate) -> String? { board.hostTag(of: m, hub: pairing?.macName) }
-    @Published private(set) var board = Board() {
-        // A version the mate publishes meanwhile turns an edit stale before you save.
-        didSet {
-            for (id, e) in edits {
-                guard let latest = board.artifacts[id]?.latest else { continue }
-                let next = e.next(.latest(latest))
-                if next != e { edits[id] = next }
-            }
-            askMoved()
+    /// What the screens draw from. Setting or changing it redraws them; the
+    /// stream changes `store` instead and redraws only for what they show
+    /// (`take(_:from:)`). A running turn's words are read from `live(_:)`.
+    private(set) var board: Board {
+        get { store }
+        _modify {
+            objectWillChange.send()
+            defer { boardMoved() }
+            yield &store
         }
+    }
+    private var store = Board()
+    /// The turns of the conversations that were on screen, by mate.
+    private var lives: [String: LiveTurn] = [:]
+
+    /// Mate `id`'s turn, live.
+    func live(_ id: String) -> LiveTurn {
+        if let l = lives[id] { return l }
+        let l = LiveTurn()
+        l.show(store.turns[id])
+        lives[id] = l
+        return l
+    }
+
+    private func showTurns() {
+        for (id, l) in lives { l.show(store.turns[id]) }
+    }
+
+    private func boardMoved() {
+        // A version the mate publishes meanwhile turns an edit stale before you save.
+        for (id, e) in edits {
+            guard let latest = store.artifacts[id]?.latest else { continue }
+            let next = e.next(.latest(latest))
+            if next != e { edits[id] = next }
+        }
+        askMoved()
+        showTurns()
     }
     /// Your last ask, while home shows where it went.
     @Published private(set) var asked: Asked?
@@ -337,45 +364,88 @@ final class AppModel: ObservableObject {
             if socket === ws { socket = nil }
             ws.cancel(with: .goingAway, reason: nil)
         }
-        while !Task.isCancelled {
-            let msg: URLSessionWebSocketTask.Message
-            do {
-                msg = try await ws.receive()
-            } catch {
-                if (ws.response as? HTTPURLResponse)?.statusCode == 401 {
-                    throw ClientError(status: 401, message: "unpaired")
-                }
-                throw error
+        // Read and decoded off the main actor, so drawing never holds the
+        // socket back and decoding never holds drawing back.
+        let inbox = FrameInbox()
+        let reader = Task.detached { await Self.read(ws, into: inbox) }
+        defer { reader.cancel() }
+        try await withTaskCancellationHandler {
+            while !Task.isCancelled {
+                let frames = try await inbox.take()
+                if frames.isEmpty { return }
+                take(frames, from: client)
+                // What comes within two screen frames is drawn once.
+                try await Task.sleep(for: .milliseconds(33))
             }
-            guard case .string(let text) = msg, let frame = StreamFrame.parse(text) else { continue }
-            if case .hello(let h) = frame.event {
-                connection = .live
+        } onCancel: {
+            reader.cancel()
+            ws.cancel(with: .goingAway, reason: nil)
+        }
+    }
+
+    private nonisolated static func read(_ ws: URLSessionWebSocketTask, into inbox: FrameInbox) async {
+        do {
+            while true {
+                guard case .string(let text) = try await ws.receive(), let frame = StreamFrame.parse(text) else { continue }
+                await inbox.put(frame)
+            }
+        } catch {
+            let unpaired = (ws.response as? HTTPURLResponse)?.statusCode == 401
+            await inbox.end(unpaired ? ClientError(status: 401, message: "unpaired") : error)
+        }
+    }
+
+    /// Applies the stream's frames in order, and draws them once.
+    private func take(_ frames: [StreamFrame], from client: Client) {
+        var redraws = false
+        var turns = false
+        for frame in frames {
+            switch frame.event {
+            case .hello(let h):
+                if connection != .live { connection = .live }
                 backoff = 1
                 let compat = h.compatibility()
-                versionMismatch = compat == .ok ? nil : compat
+                let mismatch = compat == .ok ? nil : compat
+                if mismatch != versionMismatch { versionMismatch = mismatch }
+            case .appearance(let a):
+                heard(a, from: client)
+            case .turn:
+                turns = true
+            default:
+                break
             }
-            let alerts = board.apply(frame)
-            for id in board.takeStaleTurns() { reloadTurns(of: id) }
-            if case .appearance(let a) = frame.event { heard(a, from: client) }
+            let taken = store.take(frame)
+            redraws = redraws || taken.redraws
+            for id in store.takeStaleTurns() { reloadTurns(of: id) }
             if case .snapshot = frame.event {
                 refreshExtras()
                 if let since = briefingSince {
                     briefingSince = nil
-                    if Self.nowMs() < briefingDeadline { briefing = Briefing(board: board, since: since) }
+                    if Self.nowMs() < briefingDeadline { briefing = Briefing(board: store, since: since) }
                 }
             }
-            for a in alerts { Notifications.shared.post(a, viewing: viewing) }
+            for a in taken.alerts { Notifications.shared.post(a, viewing: viewing) }
+        }
+        if redraws {
+            objectWillChange.send()
+            boardMoved()
+        } else if turns {
+            showTurns()
         }
     }
 
     /// What the stream doesn't carry on connect: workspace names, usage,
-    /// and the conversation and running turn on screen.
+    /// the conversation and running turn on screen, and what the Captains
+    /// said meanwhile.
     private func refreshExtras() {
         guard let client else { return }
         let viewed = viewing
         if let id = viewed {
             board.beginLoad(of: id)
             board.beginLoadTurns(of: id)
+        }
+        for n in store.captain.keys {
+            Task { try? await readCaptain(n) }
         }
         Task {
             if let id = viewed {
@@ -414,7 +484,7 @@ final class AppModel: ObservableObject {
         let now = Date()
         if let last = turnReloads[mateId], now.timeIntervalSince(last) < 2 { return }
         turnReloads[mateId] = now
-        board.beginLoadTurns(of: mateId)
+        store.beginLoadTurns(of: mateId)
         Task {
             if let ts = try? await client.turns(of: mateId) {
                 board.load(turns: ts, for: mateId)
@@ -1065,11 +1135,21 @@ final class AppModel: ObservableObject {
             return
         }
         #endif
-        guard let client else { return }
         do {
-            board.load(captain: try await client.captain(n))
+            try await readCaptain(n)
         } catch {
             show(error)
+        }
+    }
+
+    private func readCaptain(_ n: Int) async throws {
+        guard let client else { return }
+        let read = store.beginLoad(captain: n)
+        do {
+            board.load(captain: try await client.captain(n), read: read)
+        } catch {
+            store.cancelLoad(captain: n, read: read)
+            throw error
         }
     }
 
@@ -1082,32 +1162,62 @@ final class AppModel: ObservableObject {
         return tray
     }
 
-    /// Says `text` to project `n`'s Captain, with `attached`: uploads by
-    /// path, artifacts by id. Your line shows at once; the answer replaces
-    /// the chat when it comes.
-    func say(_ text: String, toCaptain n: Int, attached: [Attachment] = []) {
+    /// Says `text` to project `n`'s Captain with what is in its tray:
+    /// uploads by path, artifacts by id. Your line shows at once, and the
+    /// chat says the Captain thinks until it answers. Words the Mac never
+    /// got go back to the field with their tray.
+    func say(_ text: String, toCaptain n: Int) {
+        let tray = captainTray(n)
+        let files = tray.files
+        let attached = tray.sent
+        let turn = UUID().uuidString.lowercased()
         let say = CaptainSay(text: text,
                              attachments: attached.filter { $0.artifact == nil }.map { AttachIn(path: $0.path) },
-                             artifacts: attached.compactMap(\.artifact))
+                             artifacts: attached.compactMap(\.artifact), clientTurn: turn)
         guard !say.isEmpty else { return }
-        let now = Self.nowMs()
-        board.merge(captain: n, CaptainLine(id: "pending:\(now)", role: "owner", text: text, createdAt: now, attachments: attached))
+        tray.clear()
+        board.begin(captain: n, turn: turn, CaptainLine(id: "pending:\(turn)", role: "owner", text: text,
+                                                        createdAt: Self.nowMs(), attachments: attached))
         #if DEBUG
         if Demo.isOn {
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(1.2))
+                self.board.merge(captain: n, CaptainLine(id: "said:\(turn)", role: "owner", text: text,
+                                                         createdAt: Self.nowMs(), attachments: attached))
                 self.board.merge(captain: n, Demo.captainReply(to: text, n: n, now: Self.nowMs()))
+                self.board.end(captain: n, turn: turn)
             }
             return
         }
         #endif
         Task {
             do {
-                board.load(captain: try await live().say(say, toCaptain: n))
+                board.fill(captain: try await live().say(say, toCaptain: n))
+                board.end(captain: n, turn: turn)
             } catch {
+                // The Mac said no (a status), or the call was lost on the
+                // way: then it may have your words and still be answering.
+                let refused = ((error as? ClientError)?.status ?? 0) > 0
+                if !refused {
+                    if !board.detach(captain: n, turn: turn) { try? await readCaptain(n) }
+                    if board.detach(captain: n, turn: turn) {
+                        await giveUp(captain: n, turn: turn)
+                        return
+                    }
+                }
+                let kept = store.captainTurns[n]?.first { $0.id == turn }?.stored != nil
+                board.end(captain: n, turn: turn)
+                if !kept { tray.putBack(text, files) }
                 show(error)
             }
         }
+    }
+
+    /// A Mac that restarted mid-answer never sends it: stop saying the
+    /// Captain thinks after longer than an answer takes.
+    private func giveUp(captain n: Int, turn: String) async {
+        try? await Task.sleep(for: .seconds(300))
+        board.end(captain: n, turn: turn)
     }
 
     /// Answers an ask the Captain relayed.

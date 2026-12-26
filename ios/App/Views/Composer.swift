@@ -251,6 +251,11 @@ struct CaptainComposer: View {
         }
         .onChange(of: files.wantsFocus) { _, on in if on { takeFocus() } }
         .onAppear { if files.wantsFocus { takeFocus() } }
+        .onChange(of: files.unsent, initial: true) { _, words in
+            guard let words else { return }
+            files.unsent = nil
+            draft = draft.isEmpty ? words : words + "\n" + draft
+        }
         #if DEBUG
         .onAppear {
             if Demo.isOn, let d = Demo.canvasDraft { draft = d }
@@ -282,9 +287,8 @@ struct CaptainComposer: View {
     private func send() {
         let said = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !said.isEmpty || !files.isEmpty, !files.uploading else { return }
-        model.say(said, toCaptain: n, attached: files.sent)
+        model.say(said, toCaptain: n)
         draft = ""
-        files.clear()
     }
 
     private func startVoice() {
