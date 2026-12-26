@@ -6,14 +6,14 @@
 // process per (protocol, command, args, env) instead of cold-spawning a new
 // agent process and running `initialize` on every wake.
 //
-// The pool broker listens on a Unix domain socket (`<data_dir>/agent-pool.sock`).
+// The pool broker listens on a Unix domain socket in the data dir (`poolSocketIn`).
 // Each client opens a connection, sends one `{ type: 'open', ... }` JSON line,
 // receives `{ type: 'opened' }`, and then speaks raw newline-delimited JSON-RPC
 // identical to `processTransport`.
 
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, unlinkSync, writeSync } from 'node:fs'
 import { createConnection, createServer, type Server, type Socket } from 'node:net'
 import { dirname, join } from 'node:path'
 import { processTransport, type Transport } from './rpc.ts'
@@ -52,6 +52,30 @@ export interface PoolOptions {
 /** How long a shared agent outlives its last session: a mate that wakes within it finds it warm. */
 export const DEFAULT_POOL_IDLE_MS = 60_000
 const DEFAULT_BROKER_IDLE_MS = 60_000
+
+/**
+ * Where the pool of the ttyld with process id `daemon` listens. Each ttyld has
+ * its own: a pool ends with its ttyld but takes seconds to notice, and after a
+ * quick restart the next one's mates would join it and lose their agent
+ * mid-turn. ttyld finds the broker by this name (`pool_socket` in
+ * crates/ttyld/src/engine.rs).
+ */
+export function poolSocketIn(dataDir: string, daemon: string | undefined): string {
+  return join(dataDir, daemon ? `agent-pool-${daemon}.sock` : 'agent-pool.sock')
+}
+
+/** Removes what the pools of ttylds that are gone left in `dataDir`, when one was killed. */
+export function dropDeadPools(dataDir: string): void {
+  for (const name of readdirSync(dataDir)) {
+    const daemon = Number(/^agent-pool-(\d+)\.sock(\.lock)?$/.exec(name)?.[1])
+    if (!daemon || pidAlive(daemon)) continue
+    try {
+      unlinkSync(join(dataDir, name))
+    } catch {
+      // its own broker got to it first
+    }
+  }
+}
 
 /** Computes a deterministic key for sharing one warm child process. */
 export function poolKey(req: Pick<PoolOpenRequest, 'protocol' | 'command' | 'args' | 'env'>): string {

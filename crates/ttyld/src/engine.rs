@@ -608,6 +608,12 @@ impl Drop for SparePool {
     }
 }
 
+/// Where this ttyld's warm agent pool listens (`poolSocketIn` in
+/// channel/src/pool.ts).
+pub fn pool_socket(data_dir: &std::path::Path) -> std::path::PathBuf {
+    data_dir.join(format!("agent-pool-{}.sock", std::process::id()))
+}
+
 /// The folder holding the `ttyl` command next to this ttyld (the app's
 /// Contents/MacOS, or cargo's target dir), so the worker can put it on its
 /// agent's PATH for `ttyl handoff` (docs/MATE-CLI.md).

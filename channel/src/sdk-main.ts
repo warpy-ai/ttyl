@@ -30,7 +30,7 @@ import { createAcp } from './acp.ts'
 import { agentEnv, agentInstructions, agentNotices, findCommand, folderEnv, VERSION } from './agent-env.ts'
 import { parseModel, type AgentSpec } from './agents.ts'
 import { createCodex } from './codex.ts'
-import { pooledTransport, spawnPoolBroker } from './pool.ts'
+import { pooledTransport, poolSocketIn, spawnPoolBroker } from './pool.ts'
 import { Rpc } from './rpc.ts'
 import { createWorker, readPlugins, type Worker } from './sdk.ts'
 import { createTurnWorker } from './turns.ts'
@@ -188,7 +188,7 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
       // One warm Codex app-server or ACP agent for the mates in this data dir
       // with the same agent and env, each on its own thread or session.
       // Falls back transparently to a direct process if the pool is unavailable.
-      const poolSocket = join(dirname(dirname(dirname(envFile))), 'agent-pool.sock')
+      const poolSocket = poolSocketIn(dirname(dirname(dirname(envFile))), process.env.TTYL_DAEMON_PID)
       const transport = pooledTransport(
         poolSocket,
         { protocol: agent.protocol === 'codex' ? 'codex' : 'acp', command, args: agent.args, cwd, env },

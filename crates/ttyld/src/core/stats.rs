@@ -249,7 +249,7 @@ impl Core {
         // The pool's broker is detached, so it hangs off whichever worker
         // started it (or off init); find it by the socket it serves and
         // keep it out of that worker's number.
-        let sock = self.cfg.data_dir.join("agent-pool.sock");
+        let sock = crate::engine::pool_socket(&self.cfg.data_dir);
         let sock = sock.to_string_lossy();
         let broker: Vec<u32> = table
             .iter()

@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { agentEnv } from '../src/agent-env.ts'
-import { AgentPool, connectPool, poolKey, PoolAlreadyRunning, servePool, type PoolOpenRequest } from '../src/pool.ts'
+import { AgentPool, connectPool, dropDeadPools, poolKey, PoolAlreadyRunning, poolSocketIn, servePool, type PoolOpenRequest } from '../src/pool.ts'
 import { Rpc, type Transport } from '../src/rpc.ts'
 
 /** Fake child process transport for deterministic pool tests. */
@@ -349,6 +349,36 @@ describe('AgentPool', () => {
       first.close()
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  test('after a quick restart the next ttyld has a pool of its own beside the last one', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ttyl-pool-'))
+    const [was, is] = [fakeChild(), fakeChild()]
+    const req = { protocol: 'acp' as const, command: 'agy', args: ['acp'], cwd: '/r', env: {} }
+    const last = await servePool(poolSocketIn(dir, '101'), { idleMs: 60_000, spawnTransport: () => was.transport })
+    const next = await servePool(poolSocketIn(dir, '102'), { idleMs: 60_000, spawnTransport: () => is.transport })
+    try {
+      const t = await connectPool(poolSocketIn(dir, '102'), req)
+      let ended = false
+      t.onClose(() => (ended = true))
+      // The last ttyld's pool notices that it is gone.
+      last.close()
+      await Bun.sleep(30)
+      expect(ended).toBe(false)
+      t.close()
+    } finally {
+      next.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('what a dead ttyld left is cleared, and nothing else', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ttyl-pool-'))
+    const [dead, live] = ['agent-pool-2147483646.sock', `agent-pool-${process.pid}.sock`]
+    for (const f of [dead, `${dead}.lock`, live, 'agent-pool.sock', 'ttyl.db']) writeFileSync(join(dir, f), '')
+    dropDeadPools(dir)
+    expect(readdirSync(dir).sort()).toEqual(['agent-pool.sock', live, 'ttyl.db'].sort())
+    rmSync(dir, { recursive: true, force: true })
   })
 
   test('a lock left by a dead broker does not block a new one', async () => {

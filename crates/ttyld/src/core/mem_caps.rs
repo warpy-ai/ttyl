@@ -221,7 +221,7 @@ impl Core {
         }
         let table = procstats::table();
         // The warm pool's broker hangs off whichever worker started it.
-        let sock = self.cfg.data_dir.join("agent-pool.sock");
+        let sock = crate::engine::pool_socket(&self.cfg.data_dir);
         let sock = sock.to_string_lossy();
         let broker: Vec<u32> = table
             .iter()
