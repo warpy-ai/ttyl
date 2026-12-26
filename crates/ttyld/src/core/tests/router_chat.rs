@@ -84,6 +84,52 @@ async fn the_chat_needs_a_crew_and_something_to_say() {
     assert!(f.core.router_chat(1).unwrap().messages.is_empty());
 }
 
+/// The phone drops its connection when it goes to the background. The
+/// Captain still answers, and the answer is there when the phone is back.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_answer_lands_after_the_client_that_asked_is_gone() {
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt;
+
+    let f = routed_fixture();
+    team_on(&f);
+    answering(&f, r#"{"reply": "Still here.", "tasks": []}"#);
+    script(
+        &f,
+        "cat > question.json; echo called >> calls; sleep 0.4; cat answer.json",
+    );
+    let mut ask = Box::pin(
+        crate::api::router(f.core.clone()).oneshot(
+            Request::post("/v1/workspaces/1/router/chat")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"text": "are you there?"}"#))
+                .unwrap(),
+        ),
+    );
+    let called = async {
+        while super::router::calls(&f) == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    };
+    tokio::select! {
+        done = &mut ask => panic!("answered before the client left: {done:?}"),
+        () = called => {}
+    }
+    drop(ask);
+
+    let mut said = Vec::new();
+    for _ in 0..300 {
+        said = f.core.router_chat(1).unwrap().messages;
+        if said.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let texts: Vec<_> = said.iter().map(|m| m.text.as_str()).collect();
+    assert_eq!(texts, ["are you there?", "Still here."]);
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn an_ask_becomes_a_task_in_the_first_stage_and_a_question_queues_nothing() {
