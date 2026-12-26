@@ -84,6 +84,8 @@ public enum StreamEvent: Equatable, Sendable {
     case appearance(Appearance)
     /// A Captain chat line is new, or a task line's state changed.
     case captain(workspace: Int, line: CaptainLine)
+    /// Someone asks someone something, or got the answer.
+    case talking(LiveTalk)
     case other(String)
 }
 
@@ -100,7 +102,7 @@ public struct StreamFrame: Equatable, Sendable {
 extension StreamFrame: Decodable {
     enum Key: String, CodingKey {
         case type, seq, mates, approvals, mate, id, mateId, message, approval, merge
-        case usage, workspace, n, alert, artifact, comment, route, session, appearance, rating
+        case usage, workspace, n, alert, artifact, comment, route, session, appearance, rating, talk
     }
 
     public init(from decoder: Decoder) throws {
@@ -160,6 +162,8 @@ extension StreamFrame: Decodable {
         case "router_chat":
             event = .captain(workspace: try c.decode(Int.self, forKey: .workspace),
                              line: try c.decode(CaptainLine.self, forKey: .message))
+        case "talking":
+            event = .talking(try c.decode(LiveTalk.self, forKey: .talk))
         default:
             event = .other(type)
         }
@@ -168,8 +172,11 @@ extension StreamFrame: Decodable {
     /// Decodes one text frame; `nil` for a frame that isn't an event.
     public static func parse(_ text: String) -> StreamFrame? {
         guard let data = text.data(using: .utf8) else { return nil }
-        return try? Wire.decoder().decode(StreamFrame.self, from: data)
+        return try? decoder.decode(StreamFrame.self, from: data)
     }
+
+    /// One for every frame: they come many times a second.
+    private static let decoder = Wire.decoder()
 }
 
 /// Where to pick the stream up after a reconnect.

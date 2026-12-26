@@ -17,6 +17,8 @@ import TtylKit
 
 struct TurnSteps: View {
     let turn: Turn
+    /// The same turn live: whether it writes, and its words.
+    let live: LiveTurn
     /// Opens a run of steps. The sheet hangs on the screen, not on this
     /// row, which can scroll out of the list.
     var onOpen: (StepGroup) -> Void
@@ -25,10 +27,11 @@ struct TurnSteps: View {
 
     var body: some View {
         if turn.isRunning || open {
-            let live = turn.liveGroup?.id
+            let writing = live.writing
+            let going = turn.liveGroup(writing: writing == .text)?.id
             let segments = turn.segments
             // The words it said last, while it runs and writes nothing yet: its live line.
-            let liveText = turn.isRunning && (turn.draft?.text.isEmpty ?? true) ? segments.count - 1 : nil
+            let liveText = turn.isRunning && writing == nil ? segments.count - 1 : nil
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(segments.enumerated()), id: \.offset) { i, segment in
                     switch segment {
@@ -39,22 +42,14 @@ struct TurnSteps: View {
                         MarkdownView(e.text, size: Theme.Step.sub.size).foregroundStyle(Theme.dim)
                             .transition(Motion.slide(.bottom, reduce: reduceMotion))
                     case .group(let g):
-                        StepGroupRow(group: g, live: g.id == live) { onOpen(g) }
+                        StepGroupRow(group: g, live: g.id == going) { onOpen(g) }
                             .transition(Motion.slide(.bottom, reduce: reduceMotion))
                     }
                 }
-                if turn.isRunning, segments.isEmpty, turn.draft?.text.isEmpty ?? true {
+                if turn.isRunning, segments.isEmpty, writing == nil {
                     LiveLine(text: t("Working…"))
                 }
-                if let d = turn.draft, !d.text.isEmpty {
-                    if d.kind == .thinking {
-                        Text(verbatim: d.text).italic().lineLimit(2)
-                            .font(.step(.sub)).foregroundStyle(Theme.faint)
-                    } else {
-                        (Text(verbatim: d.text) + Text(verbatim: " ▍").foregroundColor(Theme.dim))
-                            .font(.step(.body))
-                    }
-                }
+                if writing != nil { LiveWords(live: live) }
                 if !turn.isRunning {
                     Button(t("Hide the steps")) { withAnimation(reduceMotion ? nil : Motion.settle) { open = false } }
                         .font(.step(.cap))
@@ -84,8 +79,23 @@ struct TurnSteps: View {
     }
 }
 
+/// The words a mate is writing, set as the reply they become. On its own,
+/// so each new word redraws this and nothing around it.
+private struct LiveWords: View {
+    let live: LiveTurn
+
+    var body: some View {
+        if live.writing == .thinking {
+            Text(verbatim: live.thought).italic().lineLimit(2)
+                .font(.step(.sub)).foregroundStyle(Theme.faint)
+        } else {
+            ChatBlocks(blocks: live.draft.blocks, caret: true)
+        }
+    }
+}
+
 /// What a working mate is doing now: a caret, then its words, dim.
-private struct LiveLine: View {
+struct LiveLine: View {
     let text: String
 
     var body: some View {

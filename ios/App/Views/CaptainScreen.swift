@@ -17,6 +17,8 @@ struct CaptainScreen: View {
     @Environment(\.dismiss) private var dismiss
     let n: Int
     @FocusState private var typing: Bool
+    @State private var follow = ChatFollow()
+    @State private var scrolledUp = false
     /// How far a pinch has closed the chat: 1 at rest.
     @State private var zoom: CGFloat = 1
     @GestureState private var pinching = false
@@ -145,18 +147,55 @@ struct CaptainScreen: View {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
                         CaptainRowView(row: row, n: n, after: i == 0 ? nil : rows[i - 1])
                     }
-                    Color.clear.frame(height: 1).id("end")
+                    if let turn = model.board.captainTurns[n]?.first {
+                        CaptainThinking(turn: turn)
+                            .transition(Motion.slide(.bottom, reduce: reduceMotion))
+                    }
+                    // The composer's top is 32 pt under the last line, as the canvas has it.
+                    Color.clear.frame(height: 32).id("end")
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 4)
-                // The composer's top is 32 pt under the last line, as the canvas has it.
-                .padding(.bottom, 31)
+                .followsEnd(follow, proxy, scrolledUp: $scrolledUp)
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
             .simultaneousGesture(TapGesture().onEnded { typing = false })
-            .onChange(of: rows.count) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+            .onAppear { follow.jump(proxy) }
+            .onChange(of: rows.count) { old, _ in
+                // The first load jumps; later lines glide in.
+                old == 0 ? follow.jump(proxy) : follow.glide(proxy)
+            }
+            // Your own words take you to the end; the Captain's leave you where you read back.
+            .onChange(of: model.board.captainTurns[n]?.last?.id) { _, said in
+                if said != nil { follow.resume() }
+                follow.glide(proxy)
+            }
+            .jumpsToLatest(follow, proxy, scrolledUp: scrolledUp, reduceMotion: reduceMotion)
         }
+    }
+}
+
+/// The Captain hasn't answered yet: its mark, whom it asks if it does, and
+/// for how long, where the answer will be.
+private struct CaptainThinking: View {
+    let turn: CaptainTurn
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                CaptainGlyph(size: 22)
+                Text(t("Captain")).type(.chip).foregroundStyle(Theme.dim)
+            }
+            TimelineView(.periodic(from: Date(timeIntervalSince1970: Double(turn.startedAt) / 1000), by: 1)) { ctx in
+                let ms = Int64(ctx.date.timeIntervalSince1970 * 1000) - turn.startedAt
+                let doing = turn.asking.map { t("Asking {name}", ["name": $0]) } ?? t("Thinking")
+                LiveLine(text: ms < 1000 ? doing : "\(doing) · \(Theme.duration(ms))")
+                    .monospacedDigit()
+            }
+        }
+        .padding(.vertical, 10)
+        .accessibilityElement(children: .combine)
     }
 }
 

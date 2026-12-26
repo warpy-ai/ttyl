@@ -8,78 +8,28 @@ struct MarkdownView: View {
     var size: CGFloat = Theme.Step.body.size
     /// The gap between blocks; 60% of the size unless set.
     var spacing: CGFloat?
+    /// The words are still being written: a caret ends them.
+    var caret = false
 
     init(_ text: String, size: CGFloat = 15, spacing: CGFloat? = nil) {
         self.init(blocks: Markdown.blocks(text), size: size, spacing: spacing)
     }
 
-    init(blocks: [MarkdownBlock], size: CGFloat = 15, spacing: CGFloat? = nil) {
+    init(blocks: [MarkdownBlock], size: CGFloat = 15, spacing: CGFloat? = nil, caret: Bool = false) {
         self.blocks = blocks
         self.size = size
         self.spacing = spacing
+        self.caret = caret
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: spacing ?? size * 0.6) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                view(for: block)
+            ForEach(Array(blocks.enumerated()), id: \.offset) { i, block in
+                BlockView(block: block, size: size, caret: caret && i == blocks.count - 1).equatable()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .textSelection(.enabled)
-    }
-
-    @ViewBuilder
-    private func view(for block: MarkdownBlock) -> some View {
-        switch block {
-        case .heading(let level, let text):
-            Text(Self.inline(text))
-                .font(Theme.sans(headingSize(level), .semibold))
-                .padding(.top, level <= 2 ? size * 0.5 : size * 0.25)
-                .fixedSize(horizontal: false, vertical: true)
-        case .paragraph(let text):
-            Text(Self.inline(text))
-                .font(Theme.sans(size))
-                .lineSpacing(Theme.leading(size))
-                .fixedSize(horizontal: false, vertical: true)
-        case .item(let marker, let depth, let text):
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(verbatim: marker)
-                    .font(marker.hasSuffix(".") ? Theme.sans(size).monospacedDigit() : Theme.sans(size))
-                    .foregroundStyle(marker == "☑" ? Theme.ok : Theme.dim)
-                    .frame(minWidth: 14, alignment: .trailing)
-                Text(Self.inline(text))
-                    .font(Theme.sans(size))
-                    .lineSpacing(Theme.leading(size))
-                    .strikethrough(marker == "☑", color: Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.leading, CGFloat(depth) * 18)
-        case .quote(let text):
-            Text(Self.inline(text))
-                .font(Theme.sans(size))
-                .foregroundStyle(Theme.dim)
-                .padding(.leading, 12)
-                .overlay(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 1.5).fill(Theme.held).frame(width: 3)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-        case .code(let language, let text):
-            CodeBlock(language: language, text: text)
-        case .table(let rows):
-            TableBlock(rows: rows, size: size - 1)
-        case .rule:
-            Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 4)
-        }
-    }
-
-    private func headingSize(_ level: Int) -> CGFloat {
-        switch level {
-        case 1: return size + 7
-        case 2: return size + 4
-        case 3: return size + 2
-        default: return size
-        }
     }
 
     /// Bold, italics, `code` and links inside one block.
@@ -96,6 +46,81 @@ struct MarkdownView: View {
     }
 }
 
+/// One block. Equatable, so a text that grows at its end reads and lays out
+/// only the block that changed.
+private struct BlockView: View, Equatable {
+    let block: MarkdownBlock
+    let size: CGFloat
+    let caret: Bool
+
+    // Not on the main actor, as `Equatable` asks; it only compares values.
+    nonisolated static func == (a: BlockView, b: BlockView) -> Bool {
+        a.caret == b.caret && a.size == b.size && a.block == b.block
+    }
+
+    private func words(_ s: String) -> Text {
+        let text = Text(MarkdownView.inline(s))
+        return caret ? text + Text.caret : text
+    }
+
+    var body: some View {
+        switch block {
+        case .heading(let level, let text):
+            words(text)
+                .font(Theme.sans(headingSize(level), .semibold))
+                .padding(.top, level <= 2 ? size * 0.5 : size * 0.25)
+                .fixedSize(horizontal: false, vertical: true)
+        case .paragraph(let text):
+            words(text)
+                .font(Theme.sans(size))
+                .lineSpacing(Theme.leading(size))
+                .fixedSize(horizontal: false, vertical: true)
+        case .item(let marker, let depth, let text):
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: marker)
+                    .font(marker.hasSuffix(".") ? Theme.sans(size).monospacedDigit() : Theme.sans(size))
+                    .foregroundStyle(marker == "☑" ? Theme.ok : Theme.dim)
+                    .frame(minWidth: 14, alignment: .trailing)
+                words(text)
+                    .font(Theme.sans(size))
+                    .lineSpacing(Theme.leading(size))
+                    .strikethrough(marker == "☑", color: Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, CGFloat(depth) * 18)
+        case .quote(let text):
+            words(text)
+                .font(Theme.sans(size))
+                .foregroundStyle(Theme.dim)
+                .padding(.leading, 12)
+                .overlay(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 1.5).fill(Theme.held).frame(width: 3)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+        case .code(let language, let text):
+            CodeBlock(language: language, text: text, caret: caret)
+        case .table(let rows):
+            TableBlock(rows: rows, size: size - 1)
+        case .rule:
+            Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 4)
+        }
+    }
+
+    private func headingSize(_ level: Int) -> CGFloat {
+        switch level {
+        case 1: return size + 7
+        case 2: return size + 4
+        case 3: return size + 2
+        default: return size
+        }
+    }
+}
+
+extension Text {
+    /// The caret after words still being written.
+    static var caret: Text { Text(verbatim: " ▍").foregroundColor(Theme.dim) }
+}
+
 /// A fenced code block on the surface (canvas I2): monospaced, scrolling
 /// sideways instead of wrapping. A shell transcript reads as a terminal
 /// does: the prompt and timings dim, a check green, a cross red. Long
@@ -103,10 +128,16 @@ struct MarkdownView: View {
 struct CodeBlock: View {
     let language: String?
     let text: String
+    var caret = false
+
+    private var code: Text {
+        let words = Text(Self.shell.contains(language?.lowercased() ?? "") ? Self.transcript(text) : AttributedString(text))
+        return caret ? words + Text.caret : words
+    }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            Text(Self.shell.contains(language?.lowercased() ?? "") ? Self.transcript(text) : AttributedString(text))
+            code
                 .type(.code)
                 .foregroundStyle(Theme.text.opacity(0.85))
                 .fixedSize(horizontal: true, vertical: true)
@@ -160,10 +191,18 @@ struct ChatText: View {
     /// keeps its own 6 pt instead, as the canvas's margin does.
     var room: CGFloat = 0
 
+    var body: some View { ChatBlocks(blocks: Markdown.blocks(text), room: room) }
+}
+
+/// The same, from blocks already read.
+struct ChatBlocks: View {
+    let blocks: [MarkdownBlock]
+    var room: CGFloat = 0
+    var caret = false
+
     var body: some View {
-        let blocks = Markdown.blocks(text)
         let half = Theme.leading(Theme.Step.body.size) / 2
-        MarkdownView(blocks: blocks, size: Theme.Step.body.size, spacing: 14 + half)
+        MarkdownView(blocks: blocks, size: Theme.Step.body.size, spacing: 14 + half, caret: caret)
             .padding(.top, edge(blocks.first, half))
             .padding(.bottom, edge(blocks.last, half))
     }
