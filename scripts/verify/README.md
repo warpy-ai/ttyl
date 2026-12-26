@@ -34,6 +34,7 @@ building a harness in `/tmp` that no later task could reuse.
 | `probe.mjs` | The call that comes first. Prints per selector: count, text, rect, on-screen, computed `user-select`, whether it has a text node to range over. |
 | `select.mjs` | Selection, Copy and paste over the Captain's reading surfaces, with a pass/fail exit. `SURFACE=home` for Project Home. |
 | `captain-panel.mjs` | The Captain panel's inner edge, its markdown and its work strip, with a pass/fail exit and PNGs in `$OUT`. |
+| `captain-artifact-chip.mjs` | What a click on a Captain artifact chip does: `openArtifact` beside the chat at the chip's version, never `artifactFile('open')`. The spy sits on the bridge the chip's own React fiber holds, because nothing puts that object on `window`. |
 | `wk.swift` | The WKWebView driver: synthesized drag, the web view's own `copy:`, the real `NSPasteboard`, and PNGs of the highlight. |
 | `before-after.sh` | Runs any of the above against a baseline and against your tree, in one command. |
 | `fixtures.md` | Which `?` flags produce which surfaces. |
