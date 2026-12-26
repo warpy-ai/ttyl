@@ -33,6 +33,7 @@ launch.
 ## Checks
 
 - `cargo test --workspace && cargo fmt --all --check`
+- `cargo clippy --workspace --all-targets -- -D warnings`
 - `cd channel && bun run typecheck && bun test`
 - `cd app && bun run typecheck && bun test src`
 - `cd site && bun run check:i18n && bun run build`
