@@ -207,6 +207,12 @@ pub(super) fn stage_held(db: &rusqlite::Connection, n: u32, stage: &str) -> bool
     .is_ok()
 }
 
+/// Where `meta` keeps how long `stage` had waited when its last "no free
+/// mate" card was posted.
+fn propose_key(n: u32, stage: &str) -> String {
+    format!("crew_propose:{n}:{stage}")
+}
+
 /// Whether `run` of workspace `n` may not be handed to a mate now: its
 /// stage is held (#948), or the owner paused the run itself.
 pub(super) fn held(db: &rusqlite::Connection, n: u32, stage: &str, run: &str) -> bool {
@@ -560,10 +566,23 @@ impl Core {
             .flatten()
             .collect()
         };
-        let mut waiting: HashSet<String> = HashSet::new();
+        // Paused runs count here: a pause doesn't empty the queue, and its
+        // end must not ask again before the wait has doubled.
+        let waiting: rusqlite::Result<HashSet<String>> = inner
+            .db
+            .prepare("SELECT DISTINCT workspace, stage FROM crew_queue")
+            .and_then(|mut s| {
+                s.query_map([], |r| {
+                    let (n, stage): (u32, String) = (r.get(0)?, r.get(1)?);
+                    Ok(propose_key(n, &stage))
+                })?
+                .collect()
+            });
+        let Ok(waiting) = waiting else {
+            return;
+        };
         for (n, stage, role, run, oldest, count) in rows {
-            let key = format!("crew_propose:{n}:{stage}");
-            waiting.insert(key.clone());
+            let key = propose_key(n, &stage);
             if stage_held(&inner.db, n, &stage) {
                 continue;
             }
