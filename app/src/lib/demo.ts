@@ -2146,7 +2146,7 @@ export function createDemoBridge(): Shell {
     return { ...next }
   }
 
-  // ---- proposed teams (docs/PROJECTS-PHASE-5.md, 5.7) -------------------
+  // ---- proposed teams -------------------
   // `?imported`: project 3, shop, came in from an import with no mate, and
   // the import proposes its team, one card per mate.
   if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('imported')) {
@@ -2228,7 +2228,7 @@ export function createDemoBridge(): Shell {
     return { ...s }
   }
 
-  // ---- the backlog (docs/PROJECTS-PHASE-5.md, 5.4) ----------------------
+  // ---- the backlog ----------------------
   /** Sessions an import brought in from other agents, with no mate until one picks one up. */
   const backlog: SessionView[] = []
   /** Each backlog session's history: in nobody's box yet. */
@@ -2390,7 +2390,7 @@ export function createDemoBridge(): Shell {
   }
 
   /**
-   * The demo router picks `s` up for `to` (docs/PROJECTS-PHASE-5.md, 5.6):
+   * The demo router picks `s` up for `to`:
    * the message waits after its history while `to` wraps its own session up,
    * so Mod+Z puts it back and Mod+R gives it to another mate.
    */
@@ -2612,7 +2612,7 @@ export function createDemoBridge(): Shell {
     folder: (n) => `/Users/you/ttyl/memory/projects/${n}`,
   })
 
-  // The import sheet (docs/PROJECTS-PHASE-5.md, 5.5).
+  // The import sheet.
   // Each workspace's crew map, its proposal and its editor's checks (H8, C9).
   const demoCrewMap = createDemoCrewMap()
   // `?crew&captain=s3|s4|s6`: the Steering frames' Captain chat (docs/CREW-STEERING.md).
@@ -2833,7 +2833,7 @@ export function createDemoBridge(): Shell {
       }
       if (method === 'GET' || method === 'POST') return { workspace: n, messages: [...seeded(), ...routerSaid(n), ...demoBounds.said(n)].sort((a, b) => a.created_at - b.created_at) } as T
     }
-    // A project's sessions, `?state=backlog` for its backlog (docs/PROJECTS-PHASE-5.md, 5.4).
+    // A project's sessions, `?state=backlog` for its backlog.
     if (res === 'workspaces' && sub === 'routes' && method === 'GET') {
       // The project's routing history, newest first: what the demo router placed.
       const n = Number(rid)

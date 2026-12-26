@@ -378,7 +378,7 @@ async fn an_undo_before_the_worker_takes_it_tells_the_agent_nothing() {
     );
 }
 
-// ---- a pickup's message (docs/PROJECTS-PHASE-5.md, 5.6) -----------------
+// ---- a pickup's message -----------------
 
 #[test]
 fn the_table_moves_a_pickup_by_where_its_message_stands() {

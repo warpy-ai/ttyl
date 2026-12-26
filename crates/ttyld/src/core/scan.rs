@@ -1,4 +1,4 @@
-//! The scan (docs/PROJECTS-PHASE-5.md, 5.1 and 5.2): the projects the owner
+//! The scan: the projects the owner
 //! works on with other agents, from Claude Code's, Codex's and Gemini CLI's
 //! session files, from Cursor's and Grok Build's session homes (family.rs),
 //! and from the ACP agents that list their sessions (acp.rs). Each
@@ -348,8 +348,7 @@ fn decode<T: DeserializeOwned>(line: &[u8]) -> Option<T> {
     serde_json::from_slice(line).ok()
 }
 
-/// What an import reads of a transcript, to its end
-/// (docs/PROJECTS-PHASE-5.md, 5.3).
+/// What an import reads of a transcript, to its end.
 pub(crate) struct Conversation {
     /// Where it resumes: the folder it started in, or the one a Claude
     /// `relocated` record moved its transcript to.
@@ -556,7 +555,7 @@ pub(crate) fn run(cfg: &ScanConfig) -> Survey {
     scan.survey(cfg)
 }
 
-/// A scan as it goes (docs/PROJECTS-PHASE-5.md, 5.5): every agent's
+/// A scan as it goes: every agent's
 /// session files first, then each ACP agent's list as it returns. A folder
 /// is resolved once, when the first session in it turns up.
 pub(crate) struct Scan {

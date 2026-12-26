@@ -1,4 +1,4 @@
-//! Picking up a backlog session (docs/PROJECTS-PHASE-5.md, 5.4): each
+//! Picking up a backlog session: each
 //! refusal, the move and its lines, native resume only when every
 //! condition holds and the history with the brief otherwise, and the launch
 //! in the session's own folder.

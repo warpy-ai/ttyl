@@ -1,5 +1,4 @@
-//! The recall index's cost (docs/PROJECTS-PHASE-3.md, 3.5,
-//! docs/PROJECTS-PHASE-4.md, 4.3, and docs/PROJECTS-PHASE-5.md, 5.0): 500
+//! The recall index's cost. The fixture has 500
 //! memory subject files, 1,000 sessions of five owner messages each, across
 //! two workspaces of ten mates each, and 600 backlog sessions of 100
 //! history messages each, half the owner's (the owner's 30 days held 553).

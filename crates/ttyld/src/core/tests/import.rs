@@ -1,4 +1,4 @@
-//! The import (docs/PROJECTS-PHASE-5.md, 5.3) against fixture homes in a
+//! The import against fixture homes in a
 //! temporary folder: projects, one backlog session per conversation with
 //! its title, folder and history, and an import that converges however
 //! often it runs and wherever it stopped.
@@ -1092,7 +1092,7 @@ async fn cursor_only_grok_build_only_and_both_homes_import_as_cursor() {
     );
 }
 
-/// The live check's recall (docs/PROJECTS-PHASE-5.md, 5.3): on a copy of a
+/// The live check's recall: on a copy of a
 /// throwaway ttyld's database after an import, a new mate in project
 /// `TTYL_LIVE_PROJECT` asks recall at `project` scope. Prints the answer.
 ///

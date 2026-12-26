@@ -1,4 +1,4 @@
-// The import sheet (docs/PROJECTS-PHASE-5.md, 5.5): Mod+K "Import projects…"
+// The import sheet: Mod+K "Import projects…"
 // and Setup's Projects step list the projects ttyl found in other agents'
 // sessions, newest first. The session files' candidates paint at once; each
 // ACP agent's sessions fold in as its list returns. ↑↓ move, space ticks,

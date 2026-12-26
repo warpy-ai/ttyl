@@ -428,7 +428,7 @@ impl Core {
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )?;
                 // The conversation an import found, until a mate carries
-                // it on in one of its own (docs/PROJECTS-PHASE-5.md, 5.4).
+                // it on in one of its own.
                 let outside = super::backlog::imported(&tx, to)?.filter(|i| i.untouched);
                 tx.execute(
                     "UPDATE sessions SET state = ?2, agent = ?3, ran_by = NULL WHERE id = ?1",
@@ -640,7 +640,7 @@ impl Core {
     }
 
     /// [`Core::workspace_sessions`] in one state only, with `?state=`: the
-    /// project's backlog for ⌘K's pickup (docs/PROJECTS-PHASE-5.md, 5.4).
+    /// project's backlog for ⌘K's pickup.
     pub fn workspace_sessions_in(
         &self,
         n: u32,

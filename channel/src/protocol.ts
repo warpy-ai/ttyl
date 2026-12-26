@@ -290,7 +290,7 @@ export type Request =
   /**
    * An id of the agent's own the worker made or took up: Claude's session,
    * Codex's thread or an ACP session. ttyld keeps it, so an import never
-   * takes ttyl's own sessions for the owner's (docs/PROJECTS-PHASE-5.md, 5.0).
+   * takes ttyl's own sessions for the owner's.
    */
   | { type: 'native_id'; agent: string; id: string }
   /** Claude Code's plan usage changed (the SDK's `rate_limit_event`), as it came. */

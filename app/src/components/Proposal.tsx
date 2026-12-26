@@ -2,7 +2,7 @@
 // proposes a new mate, and nothing starts until you say so
 // (docs/PROJECTS-PHASE-4.md, 4.6). An import into a project with no mate
 // proposes its team the same way, one card per mate, with no message to
-// give anyone (docs/PROJECTS-PHASE-5.md, 5.7). It sits above the input
+// give anyone. It sits above the input
 // bar's field.
 
 import type { MouseEvent } from 'react'

@@ -439,7 +439,7 @@ export function proposalKey(e: KeyPress, text: string, give = true): 'accept' | 
   return give && k >= 0 ? k + 1 : null
 }
 
-// ---- proposed teams (docs/PROJECTS-PHASE-5.md, 5.7) ----------------------
+// ---- proposed teams ----------------------
 
 /** Whether a proposal has a message to give a mate there is: an import's has none. */
 export function givable(r: RouteView): boolean {

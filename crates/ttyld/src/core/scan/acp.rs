@@ -1,7 +1,8 @@
-//! The scan's ACP agents (docs/PROJECTS-PHASE-5.md, 5.2): each installed
+//! The scan's ACP agents: each installed
 //! agent that lists its sessions over the Agent Client Protocol
 //! (Antigravity, OpenCode, Cursor and the rest) is asked for every session
 //! it remembers, and one session's messages can be loaded for the import.
+//! See docs/SESSION-IMPORT.md for the measured results.
 //!
 //! The worker asks (`TTYL_SESSIONS=1`, channel/src/sessions.ts), through
 //! the quick-call runner on the default profile, in `<data>/scan/`: an

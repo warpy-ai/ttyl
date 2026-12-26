@@ -730,7 +730,7 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE sessions ADD COLUMN reassign_to TEXT",
     "ALTER TABLE sessions ADD COLUMN ran_by TEXT",
     "CREATE INDEX IF NOT EXISTS sessions_reassign ON sessions(reassign_to) WHERE reassign_to IS NOT NULL",
-    // The backlog (core/backlog.rs, docs/PROJECTS-PHASE-5.md, 5.0): the
+    // The backlog (core/backlog.rs): the
     // session each imported conversation became, by its agent's own id.
     // `source` is the transcript's path, or `acp`; `stamp` tells a changed
     // transcript from an unchanged one; `history` is `full`, `cut` (over 200

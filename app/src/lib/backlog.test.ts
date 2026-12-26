@@ -29,7 +29,7 @@ const mate = (number: number, name: string, extra: Partial<MateView> = {}) =>
 
 beforeEach(() => setAgents(DEMO_AGENTS))
 
-describe('pick up from the backlog (docs/PROJECTS-PHASE-5.md, 5.4)', () => {
+describe('pick up from the backlog', () => {
   test('⌘K offers it only when the project has a backlog', () => {
     const calls: string[] = []
     const hooks = new Proxy({} as PaletteHooks, { get: (_t, key) => () => calls.push(String(key)) })

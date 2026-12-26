@@ -531,10 +531,9 @@ impl Core {
         out
     }
 
-    /// The project an import brings the checkout at `path` into
-    /// (docs/PROJECTS-PHASE-5.md, 5.3): `chosen`, which gains it as a
-    /// folder when it isn't one yet, or a new project on just the checkout,
-    /// named `name`, with worktrees off.
+    /// The project an import brings the checkout at `path` into:
+    /// `chosen`, which gains it as a folder when it isn't one yet, or a new
+    /// project on just the checkout, named `name`, with worktrees off.
     pub(crate) fn import_into(
         self: &Arc<Self>,
         path: &str,

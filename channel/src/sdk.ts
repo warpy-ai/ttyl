@@ -1345,7 +1345,7 @@ export function createWorker(o: WorkerOptions): Worker {
 
   /**
    * Tells ttyld, once, about a session id this worker holds, so an import
-   * never takes it for one of the owner's (docs/PROJECTS-PHASE-5.md, 5.0).
+   * never takes it for one of the owner's.
    * Not gated: it answers no approval.
    */
   function reportId(id: string) {

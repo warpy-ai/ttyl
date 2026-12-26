@@ -3049,7 +3049,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .memory-pass .pass-kind.added { color: var(--pr-add); }
 .memory-pass .why.fail { color: var(--error); }
 
-/* ---- the import sheet (docs/PROJECTS-PHASE-5.md, 5.5) ------------------ */
+/* ---- the import sheet ------------------ */
 
 .import-sheet {
   height: 100%; border-radius: 16px;
