@@ -1323,7 +1323,7 @@ async fn resume_session(
 }
 
 /// A page of a project's sessions, in one state with `?state=`: `backlog`
-/// lists what a mate can pick up (docs/PROJECTS-PHASE-5.md, 5.4).
+/// lists what a mate can pick up.
 #[derive(Deserialize)]
 struct SessionsPage {
     before: Option<i64>,
@@ -1373,8 +1373,8 @@ struct CandidatesQuery {
     stream: bool,
 }
 
-/// The projects other agents' sessions ran in (docs/PROJECTS-PHASE-5.md,
-/// 5.1 and 5.2). `?stream=true` answers with the files' candidates at once
+/// The projects other agents' sessions ran in.
+/// `?stream=true` answers with the files' candidates at once
 /// and sends each ACP agent's list as a `scan` event (5.5).
 async fn import_candidates(
     State(core): State<Arc<Core>>,
@@ -1384,7 +1384,7 @@ async fn import_candidates(
 }
 
 /// Brings candidates in as projects with their recent sessions in the
-/// backlog (docs/PROJECTS-PHASE-5.md, 5.3). It runs in the background;
+/// backlog. It runs in the background;
 /// progress comes as `import` events on the stream.
 async fn import(
     State(core): State<Arc<Core>>,
@@ -1854,7 +1854,7 @@ async fn reassign_session(
     Ok(Json(session))
 }
 
-/// A mate picks a backlog session up (docs/PROJECTS-PHASE-5.md, 5.4). The
+/// A mate picks a backlog session up. The
 /// mate it leaves may wrap up first, so it runs off the async threads.
 async fn pick_up(
     State(core): State<Arc<Core>>,

@@ -457,7 +457,7 @@ fn the_8_kb_cap_drops_older_sessions_first() {
     assert!(prompt.contains("se_0_0") && !prompt.contains("se_8_4"));
 }
 
-// ---- the backlog (docs/PROJECTS-PHASE-5.md, 5.6) ------------------------
+// ---- the backlog ------------------------
 
 /// 12 Nov 2025, noon UTC: the same day in every timezone a test runs in.
 const LAST: i64 = 1_762_948_800_000;
@@ -1443,7 +1443,7 @@ async fn a_named_target_never_routes() {
     assert_eq!(calls(&f), 0);
 }
 
-// ---- picking up from the backlog (docs/PROJECTS-PHASE-5.md, 5.6) --------
+// ---- picking up from the backlog --------
 
 #[tokio::test]
 #[cfg(unix)]

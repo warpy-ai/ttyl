@@ -557,8 +557,7 @@ pub(super) fn project_hits(
     Ok(out)
 }
 
-/// A backlog session recall found across a project, for the router
-/// (docs/PROJECTS-PHASE-5.md, 5.6).
+/// A backlog session recall found across a project, for the router.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct BacklogHit {
     pub session: String,

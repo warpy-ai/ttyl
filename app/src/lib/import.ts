@@ -1,4 +1,4 @@
-// The import sheet (docs/PROJECTS-PHASE-5.md, 5.5): the projects ttyl found
+// The import sheet: the projects ttyl found
 // in other agents' sessions, which of them to bring in, and how each import
 // goes. The session files' candidates come at once and each ACP agent's
 // list folds in as a `scan` event; an import's progress comes as `import`

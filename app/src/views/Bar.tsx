@@ -1296,7 +1296,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       }))
   }
 
-  // ---- a backlog session to a mate (docs/PROJECTS-PHASE-5.md, 5.4) ----
+  // ---- a backlog session to a mate ----
   /** The active project's backlog, for Mod+K's "Pick up from the backlog…". */
   const backlog = useBacklog(bridge, workspace)
   // The pickup closes when the project changes: its list was that project's.

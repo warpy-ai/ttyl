@@ -337,8 +337,7 @@ pub enum SessionState {
     Waiting,
     Done,
     Archived,
-    /// Imported from another agent, with no mate until one picks it up
-    /// (docs/PROJECTS-PHASE-5.md, 5.0).
+    /// Imported from another agent, with no mate until one picks it up.
     Backlog,
 }
 
@@ -396,7 +395,7 @@ pub struct SessionView {
     pub imported: Option<ImportedFrom>,
 }
 
-/// An imported session's life outside ttyl (docs/PROJECTS-PHASE-5.md, 5.0).
+/// An imported session's life outside ttyl.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImportedFrom {
     /// The agent it ran on: `claude`, `codex`, or another agent's id.
@@ -685,8 +684,7 @@ pub enum RouteRule {
     /// A mate handed work to a name no mate or profile has: it waits as a
     /// proposal from that mate (docs/PROJECTS-PHASE-4.md, 4.6).
     Handoff,
-    /// An import into a project with no mate proposed it, with no message
-    /// (docs/PROJECTS-PHASE-5.md, 5.7).
+    /// An import into a project with no mate proposed it, with no message.
     Import,
     /// The router couldn't decide (a timeout, an error, an answer naming no
     /// one), so it went to the project's mate the owner messaged last.
@@ -768,9 +766,8 @@ pub enum RouteDecision {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mate_id: Option<String>,
     },
-    /// A session from the project's backlog, which the mate picks up
-    /// (docs/PROJECTS-PHASE-5.md, 5.6): the message waits there after its
-    /// history, and the mate moves in once idle.
+    /// A session the mate picks up from the project's backlog. The message
+    /// waits there after its history, and the mate moves in once idle.
     PickUp { mate_id: String, session_id: String },
 }
 
@@ -962,8 +959,8 @@ pub struct RunHeld {
 }
 
 /// `POST /v1/sessions/{id}/pickup`: the mate that picks a backlog session
-/// up (docs/PROJECTS-PHASE-5.md, 5.4). The answer is the session, now that
-/// mate's, waiting until the mate moves in.
+/// up. The answer is the session, now that mate's, waiting until the
+/// mate moves in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PickUp {
     pub mate_id: String,
@@ -5971,7 +5968,7 @@ pub struct WorkspaceUpdate {
 }
 
 /// `GET /v1/import/candidates`: the projects the owner works on with other
-/// agents, read from their session files (docs/PROJECTS-PHASE-5.md, 5.1).
+/// agents, read from their session files.
 /// With `?stream=true` it answers with the files' candidates at once, and
 /// each ACP agent's list follows as a `scan` event (5.5).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -5984,9 +5981,8 @@ pub struct ScanView {
     /// incomplete.
     #[serde(default)]
     pub truncated: bool,
-    /// This scan, so a client tells its `scan` events from another's
-    /// (docs/PROJECTS-PHASE-5.md, 5.5). Empty in an answer that waited for
-    /// every agent.
+    /// This scan, so a client tells its `scan` events from another's.
+    /// Empty in an answer that waited for every agent.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub id: String,
     /// ACP agents still listing their sessions. Each one's answer comes as
@@ -6075,9 +6071,9 @@ pub struct AgentScan {
     pub via_worktree: u32,
 }
 
-/// `POST /v1/import`: candidates to bring in, in order
-/// (docs/PROJECTS-PHASE-5.md, 5.3). Each one's sessions from the last 30
-/// days go to its project's backlog. Progress comes on the stream.
+/// `POST /v1/import`: candidates to bring in, in order. Each one's
+/// sessions from the last 30 days go to its project's backlog. Progress
+/// comes on the stream.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ImportRequest {
     pub projects: Vec<ImportProject>,
@@ -6128,7 +6124,7 @@ pub enum ImportState {
     Failed,
 }
 
-/// The import's call for a team (docs/PROJECTS-PHASE-5.md, 5.7): one quick
+/// The import's call for a team: one quick
 /// call proposes up to 3 mates for a project with none, each a proposal
 /// with rule [`RouteRule::Import`] on the stream.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

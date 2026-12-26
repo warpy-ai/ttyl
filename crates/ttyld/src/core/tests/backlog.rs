@@ -1,4 +1,4 @@
-//! The backlog (docs/PROJECTS-PHASE-5.md, 5.0): sessions an import made,
+//! The backlog: sessions an import made,
 //! with no mate. Their history reaches no box, unread count, inbox or
 //! search, recall finds them from `project` scope up, a put converges, and
 //! a worker's ids land in the ledger.

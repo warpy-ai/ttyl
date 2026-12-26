@@ -1,4 +1,4 @@
-// The import sheet's demo (docs/PROJECTS-PHASE-5.md, 5.5): candidates from
+// The import sheet's demo: candidates from
 // Claude Code, Codex, Gemini CLI and Antigravity. The session files' answer
 // comes at once; Cursor answers signed out after 1.5 s and Antigravity
 // lists its sessions after 4 s, the newest project among them, above the

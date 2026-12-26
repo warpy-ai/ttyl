@@ -34,7 +34,7 @@ export interface PaletteHooks {
   sessions(mate: MateView): void
   /** Asks which mate gets the run's active step (docs/PROJECTS-PHASE-4.md, 4.7). */
   reassignRun(run: RunView): void
-  /** Lists the project's backlog, then asks which mate picks the session up (docs/PROJECTS-PHASE-5.md, 5.4). */
+  /** Lists the project's backlog, then asks which mate picks the session up. */
   pickUp(): void
   newMate(): void
   everyMate(): void
@@ -56,7 +56,7 @@ export interface PaletteHooks {
   settings(tab: SettingsTab | 'router'): void
   /** Setup, as on the first run. */
   setup(): void
-  /** The import sheet: the projects other agents' sessions ran in (docs/PROJECTS-PHASE-5.md, 5.5). */
+  /** The import sheet: the projects other agents' sessions ran in. */
   importProjects(): void
   /** Puts `/name ` in the field, for the command's arguments. */
   command(name: string): void

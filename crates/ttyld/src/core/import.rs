@@ -1,4 +1,4 @@
-//! The import (docs/PROJECTS-PHASE-5.md, 5.3): each candidate the owner
+//! The import: each candidate the owner
 //! ticked becomes a project, and its sessions from the last 30 days go to
 //! the project's backlog with their history. One import runs at a time, in
 //! the background, and says how it goes on the stream. Each session is put
@@ -6,6 +6,8 @@
 //! anywhere converges on the next run. A project with no mate that the
 //! import added sessions to then gets a call for its team (core/team.rs),
 //! while the next import may run.
+//!
+//! See docs/SESSION-IMPORT.md for reimport behavior and ACP capabilities.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;

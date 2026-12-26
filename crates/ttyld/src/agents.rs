@@ -57,8 +57,7 @@ pub struct Agent {
     pub sessions: Sessions,
 }
 
-/// How the import's scan finds an agent's sessions
-/// (docs/PROJECTS-PHASE-5.md, 5.1 and 5.2).
+/// How the import's scan finds an agent's sessions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sessions {
     /// In its own session files (core/scan.rs). It is never started to

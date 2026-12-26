@@ -1,4 +1,4 @@
-//! Proposed teams (docs/PROJECTS-PHASE-5.md, 5.7): after an import into a
+//! Proposed teams: after an import into a
 //! project with no open mate and at least [`MIN_SESSIONS`] backlog
 //! sessions with a title, one quick call on the router's agent reads the
 //! project's name and its newest session titles and answers with 1 to 3

@@ -25,8 +25,8 @@
 //!     └──undo──▶ undone
 //! ```
 //!
-//! An import into a project with no mate offers mates (docs/PROJECTS-PHASE-5.md,
-//! 5.7): `proposed` routes with rule `import` and no message, so there is
+//! An import into a project with no mate offers mates. It creates
+//! `proposed` routes with rule `import` and no message, so there is
 //! nothing to give a mate there is. A started one is `delivered`, still
 //! with no message.
 //!

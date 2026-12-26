@@ -90,8 +90,8 @@ pub(super) fn brief(
 }
 
 /// The brief for a session that ran on agent `from` outside ttyl, in
-/// `folder`, and goes on in `spec`'s folders (docs/PROJECTS-PHASE-5.md,
-/// 5.4): whether ttyl `kept` its messages, where that folder stands now or
+/// `folder`, and goes on in `spec`'s folders. It says
+/// whether ttyl `kept` its messages, where that folder stands now or
 /// that it is gone, then where the mate works when that is somewhere else.
 /// There is no tool journal.
 pub(super) fn imported_brief(

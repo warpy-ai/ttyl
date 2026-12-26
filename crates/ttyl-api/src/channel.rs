@@ -312,8 +312,8 @@ pub enum ChannelFrame {
     /// The worker made or took up one of its agent's own ids: Claude's
     /// session (at init and after a `/clear`), Codex's thread or an ACP
     /// agent's session. ttyld keeps each in `native_ids`, so an import never
-    /// takes ttyl's own sessions for the owner's (docs/PROJECTS-PHASE-5.md,
-    /// 5.0). Like a search note, it never resolves an open approval.
+    /// takes ttyl's own sessions for the owner's.
+    /// Like a search note, it never resolves an open approval.
     NativeId {
         req: u64,
         /// `claude`, `codex`, or the ACP agent's id.

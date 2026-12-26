@@ -1,4 +1,4 @@
-//! The backlog (docs/PROJECTS-PHASE-5.md, 5.0): sessions an import brought
+//! The backlog: sessions an import brought
 //! in from another agent, with no mate until one picks them up. Each is a
 //! `backlog` session with no `mate_id` and its history as `messages` rows
 //! whose `mate_id` is `''`, which no box, unread count or inbox reads, while
@@ -452,7 +452,7 @@ pub(super) fn note_native_id(db: &Connection, agent: &str, id: &str) -> Result<(
     Ok(())
 }
 
-// ---- pick up (docs/PROJECTS-PHASE-5.md, 5.4) ----------------------------
+// ---- pick up ----------------------------
 //
 // A mate picks a backlog session up: 4.7's move from nobody
 // (core/sessions.rs, `move_to`). One transaction gives the mate the session

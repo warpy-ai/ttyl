@@ -400,7 +400,7 @@ export interface Bridge extends Shell {
   /** Setup, as a sheet over the sessions (first run, "Setup…"). */
   showOnboarding(): Promise<void>
   hideOnboarding(): Promise<void>
-  /** The import sheet (Mod+K "Import projects…", docs/PROJECTS-PHASE-5.md, 5.5). */
+  /** The import sheet (Mod+K "Import projects…"). */
   showImport(): Promise<void>
   hideImport(): Promise<void>
   /** The project view of project `n`, the current one by default (Mod+P, docs/PROJECTS-PHASE-6.md, 6.3). */

@@ -1,4 +1,4 @@
-//! Proposed teams (docs/PROJECTS-PHASE-5.md, 5.7): an import into a
+//! Proposed teams: an import into a
 //! project with no mate asks one quick call for its team, and each mate it
 //! proposes waits as an offer the owner accepts or declines on its own.
 

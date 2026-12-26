@@ -310,7 +310,7 @@ export interface SessionView {
   imported?: ImportedFrom | null
 }
 
-/** An imported session's life outside ttyl (docs/PROJECTS-PHASE-5.md, 5.0). */
+/** An imported session's life outside ttyl. */
 export interface ImportedFrom {
   /** The agent it ran on. */
   agent: string
@@ -898,7 +898,7 @@ export type StreamEvent =
   /** A session terminal opened, or its program exited (`exited` set). */
   | { type: 'term'; term: TermView }
   | { type: 'term_closed'; id: string; mate_id: string }
-  /** An import moved on in one project (docs/PROJECTS-PHASE-5.md, 5.3). */
+  /** An import moved on in one project. */
   | { type: 'import'; progress: ImportProgress }
   /** One more ACP agent answered a streamed scan: the whole view again (5.5). */
   | { type: 'scan'; scan: ScanView }
@@ -947,7 +947,7 @@ export interface CallView {
 
 /**
  * `GET /v1/import/candidates`: the projects ttyl found in other agents'
- * sessions (docs/PROJECTS-PHASE-5.md, 5.1 to 5.5). With `?stream=true` the
+ * sessions. With `?stream=true` the
  * session files' candidates come at once and each ACP agent's list follows
  * as a `scan` event with the same `id`.
  */

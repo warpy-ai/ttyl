@@ -1,7 +1,7 @@
-// ttyl-sdk with TTYL_SESSIONS=1: the import's ACP helper
-// (docs/PROJECTS-PHASE-5.md, 5.2). ttyld asks one Agent Client Protocol
-// agent for the sessions it remembers, or for one session's messages, and
-// the agent is stopped when it has answered. ttyld writes {agent, op,
+// ttyl-sdk with TTYL_SESSIONS=1: the import's ACP helper. See docs/SESSION-IMPORT.md.
+// ttyld asks one Agent Client Protocol agent for the sessions it remembers
+// or for one session's messages. The agent stops when it has answered.
+// ttyld writes {agent, op,
 // session?, cwd?} on stdin and reads one JSON line from stdout. A failure
 // exits 1 with the reason as the last line on stderr.
 // - `list`: `initialize`, then `session/list` with no folder, every page.

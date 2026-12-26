@@ -1,5 +1,4 @@
-//! The scan against fixture homes in a temporary folder
-//! (docs/PROJECTS-PHASE-5.md, 5.1, "Unit").
+//! The scan against fixture homes in a temporary folder.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

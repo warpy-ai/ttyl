@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
-"""Import scanner prototype for docs/PROJECTS-PHASE-5.md.
+"""Import scanner prototype (see docs/SESSION-IMPORT.md).
 
-Throwaway and read-only. It walks the owner's agent homes the way phase 5's
-scan would and prints counts. Nothing here calls a model, talks to ttyld, or
-writes in an agent's home.
+It walks the owner's agent homes to approximate the import scan and prints
+counts. The `acp-load` command makes model calls against a throwaway session.
 
   scan     every agent's sessions: Claude Code, Codex and Gemini CLI from
            their files, and the ACP agents from `acp`'s output (--acp). Each
-           session's starting folder resolves to a project as T3 Code does
-           it (docs/IMPORT.md, section 2). Per agent: sessions, readable
+           session's starting folder resolves to a project. Per agent: sessions, readable
            folders, git checkouts (linked worktrees counted toward their
            main checkout, keyed by inode), the excluded folders, ttyl's own
            sessions; then the candidate projects and the 30-day slice; then
@@ -29,9 +27,9 @@ writes in an agent's home.
 The script writes nothing in an agent's home, but the agents `acp` and
 `acp-load` start do: logs, Gemini CLI's project registration, Cursor's
 project folder, and acp-load's session. Delete what names /tmp/t5 after a
-run (docs/PROJECTS-PHASE-5.md, "Measured on the owner's Mac").
+run (see docs/SESSION-IMPORT.md for measured ACP results).
 
-Compliance (docs/PROJECTS.md, "Compliance"). It reads only:
+It reads only:
   Claude  ~/.claude/projects/*/*.jsonl, skipping `session-owner` records
           without decoding them
   Codex   ~/.codex/sessions/, ~/.codex/session_index.jsonl, and a copy of
@@ -700,7 +698,7 @@ def candidates_from(sock):
 
 
 def proto_view(sessions, workspaces, days):
-    """The prototype's sessions in ttyld's shape (docs/PROJECTS-PHASE-5.md, 5.1): per-agent rows,
+    """The prototype's sessions in ttyld's shape: per-agent rows,
     and candidates that take a gone folder's session when a checkout is above it, or a plain
     folder that is a project of its own."""
     since = NOW_MS - days * DAY_MS

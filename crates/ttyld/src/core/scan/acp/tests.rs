@@ -1,5 +1,5 @@
-//! The ACP helper from ttyld's side (docs/PROJECTS-PHASE-5.md, 5.2,
-//! "Unit"). A shell script stands in for the worker
+//! The ACP helper from ttyld's side.
+//! A shell script stands in for the worker
 //! (channel/src/sessions.ts, tested on its own), and programs on a private
 //! PATH stand in for the installed agents: each leaves a mark if anything
 //! ever starts it.
@@ -592,7 +592,7 @@ async fn an_import_during_a_scan_waits_for_its_answers() {
     );
 }
 
-/// The live check and timings (docs/PROJECTS-PHASE-5.md, 5.2): the real
+/// The live check and timings: the real
 /// worker and every installed agent that lists, from a throwaway data
 /// folder, never the owner's. `TTYL_ACP_RUNS` lists per agent (5 by
 /// default), one at a time. `TTYL_ACP_LOAD=<agent>:<session>:<folder>`

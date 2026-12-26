@@ -80,7 +80,7 @@ test('a reassigned session leaves its first mate\'s box and list and lands after
   expect(mergeSession(pmList, { ...session('z', 'Z'), mate_id: 'c_2' }, 'c_1')).toBe(pmList)
 })
 
-test('a backlog session decodes with where it came from and joins no mate\'s list or the Settled group (docs/PROJECTS-PHASE-5.md, 5.0)', () => {
+test('a backlog session decodes with where it came from and joins no mate\'s list or the Settled group', () => {
   const wire =
     '{"id":"se_9","title":"Login redirect loop","state":"backlog","agent":"codex","mate_id":null,"run_id":null,' +
     '"updated_at":7,"last_message":"Fixed.","outcome":"Fixed.","workspace":2,' +

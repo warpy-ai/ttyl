@@ -57,7 +57,7 @@ const META_KEY: &str = "router";
 /// The `meta` row that is there while "Ask me which mate" is on.
 const ASK_KEY: &str = "router_ask";
 
-/// Backlog sessions the prompt lists (docs/PROJECTS-PHASE-5.md, 5.6).
+/// Backlog sessions the prompt lists.
 const BACKLOG_HITS: usize = 3;
 
 /// Who the router's agent is.

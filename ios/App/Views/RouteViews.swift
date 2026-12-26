@@ -123,8 +123,8 @@ struct RouteChipView: View {
 /// A new mate the router proposed for your message, or a mate's handoff
 /// to a name nobody has: start it, give the message to a mate there is, or
 /// put it back (a handoff is declined, and its sender hears so). An
-/// import's offer of a mate has no message, so it is started or declined
-/// (docs/PROJECTS-PHASE-5.md, 5.7), as on the Mac (`Proposal.tsx`).
+/// import's offer of a mate has no message, so it is started or declined,
+/// as on the Mac (`Proposal.tsx`).
 struct ProposalCard: View {
     @EnvironmentObject var model: AppModel
     let route: RouteView

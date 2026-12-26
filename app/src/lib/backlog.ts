@@ -1,4 +1,4 @@
-// Picking up a backlog session (docs/PROJECTS-PHASE-5.md, 5.4): Mod+K "Pick
+// Picking up a backlog session: Mod+K "Pick
 // up from the backlog…" lists the project's backlog, newest first, with
 // each session's agent and age, typed to filter; ⏎ opens the project's
 // roster, and the mate you pick carries the session on.

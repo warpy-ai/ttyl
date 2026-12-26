@@ -860,7 +860,7 @@ public enum RouteRule: String, Codable, Sendable {
     /// A mate handed work to a name nobody has: a proposal from that mate.
     case handoff
     /// An import into a project with no mate offered one of its team, with
-    /// no message (docs/PROJECTS-PHASE-5.md, 5.7).
+    /// no message.
     case `import`
     case unknown
 
@@ -919,7 +919,7 @@ public enum RouteDecision: Equatable, Sendable {
     /// A new mate, which waits for you; `mateId` is the one your accept started.
     case propose(name: String, role: String, mateId: String?)
     /// A session from the project's backlog, which the mate picks up: the
-    /// message waits after its history (docs/PROJECTS-PHASE-5.md, 5.6).
+    /// message waits after its history.
     case pickUp(mateId: String, sessionId: String)
 
     /// The mate it sends the message to; none for a proposal not accepted yet.
@@ -1141,7 +1141,7 @@ public struct UndoneRoute: Codable, Equatable, Sendable {
 
 public enum SessionState: String, Codable, Sendable {
     /// `backlog`: imported from another agent, with no mate until one picks
-    /// it up (docs/PROJECTS-PHASE-5.md, 5.0).
+    /// it up.
     case active, waiting, done, archived, backlog
 
     public init(from decoder: Decoder) throws {
