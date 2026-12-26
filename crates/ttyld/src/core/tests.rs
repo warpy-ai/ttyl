@@ -9453,8 +9453,8 @@ mod roster;
 mod router;
 mod router_chat;
 mod routes;
-#[cfg(unix)]
 mod second;
+#[cfg(unix)]
 mod sign_in;
 mod steer;
 mod steer_rules;
