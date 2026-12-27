@@ -1104,7 +1104,9 @@ final class AppModel: ObservableObject {
             defer { mateTasksSaves.end(n) }
             do {
                 let saved = try await client.setMateTasks(n, tasks)
-                board.workspaces[n]?.mateTasks = saved.mateTasks ?? tasks
+                // A newer streamed edit (the desktop's) outranks this older answer.
+                let now = board.workspaces[n]?.mateTasks
+                board.workspaces[n]?.mateTasks = MateTasksSaves.settled(board: now, before: before.mateTasks, answer: saved.mateTasks ?? tasks)
             } catch {
                 show(error)
             }

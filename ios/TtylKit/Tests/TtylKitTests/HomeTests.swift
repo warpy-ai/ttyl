@@ -122,6 +122,17 @@ final class HomeTests: XCTestCase {
         XCTAssertFalse(s.begin(2, 3, saved: 3))
     }
 
+    func testASlowSaveAnswerKeepsANewerStreamedEdit() {
+        // Saved 1; the phone saves 2; the desktop sets 3 and streams it; the answer says 2.
+        XCTAssertEqual(MateTasksSaves.settled(board: 3, before: 1, answer: 2), 3)
+        // Nothing streamed meanwhile: the answer lands.
+        XCTAssertEqual(MateTasksSaves.settled(board: 1, before: 1, answer: 2), 2)
+        // The stream already confirmed it.
+        XCTAssertEqual(MateTasksSaves.settled(board: 2, before: 1, answer: 2), 2)
+        // The workspace went away and came back without a value.
+        XCTAssertEqual(MateTasksSaves.settled(board: nil, before: 1, answer: 2), 2)
+    }
+
     func testAnExtraWorkerGoesByItsNameAndAHelperByItsJob() throws {
         func read(_ json: String) throws -> Mate { try Wire.decoder().decode(Mate.self, from: Data(json.utf8)) }
         let worker = try read(#"{"id":"b","number":7,"name":"eng-b","parent":"eng","second_worker":true,"status_note":"Bash"}"#)

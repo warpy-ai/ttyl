@@ -484,4 +484,13 @@ public struct MateTasksSaves: Equatable, Sendable {
     }
 
     public mutating func end(_ n: Int) { saving[n] = nil }
+
+    /// What the board shows once a save's answer arrives. The answer is
+    /// older than any stream event that landed meanwhile: if the board no
+    /// longer shows the value the save started from, the desktop (or
+    /// another phone) changed it since, and that newer value stays.
+    public static func settled(board: Int?, before: Int?, answer: Int) -> Int {
+        guard let board, board != before else { return answer }
+        return board
+    }
 }
