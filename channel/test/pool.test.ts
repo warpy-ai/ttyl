@@ -208,6 +208,74 @@ describe('AgentPool', () => {
     pool.closeAll()
   })
 
+  test("Codex lets go of a thread before the mate's next worker resumes it, so the new worker's sockets apply", async () => {
+    const child = fakeChild()
+    const pool = new AgentPool({ idleMs: 1000, spawnTransport: () => child.transport })
+    const req: PoolOpenRequest = { type: 'open', protocol: 'codex', command: 'codex', args: ['app-server'], cwd: '/repo', env: {} }
+    const methods = () => child.received.map((m) => m.method)
+    const config = (sock: string) => ({ shell_environment_policy: { set: { TTYL_TOOLS_SOCKET: sock } } })
+
+    const first = attachRpc(pool, req, false)
+    const started = first.request('thread/start', { config: config('tools-1.sock') })
+    child.emit({ id: child.received.at(-1).id, result: { thread: { id: 'thr_1' } } })
+    await started
+    // Its own worker resuming it changes nothing.
+    const again = first.request('thread/resume', { threadId: 'thr_1' })
+    child.emit({ id: child.received.at(-1).id, result: { thread: { id: 'thr_1' } } })
+    await again
+    first.close()
+
+    for (const [i, answer] of [{ result: { status: 'unsubscribed' } }, { error: { code: -32601, message: 'unknown method' } }].entries()) {
+      const next = attachRpc(pool, req, false)
+      child.received.length = 0
+      const sock = `tools-${i + 2}.sock`
+      const resumed = next.request('thread/resume', { threadId: 'thr_1', config: config(sock) })
+      // The resume waits until the thread is let go; a Codex that can't do it resumes anyway.
+      expect(methods()).toEqual(['thread/unsubscribe'])
+      expect(child.received[0].params).toEqual({ threadId: 'thr_1' })
+      child.emit({ id: child.received[0].id, ...answer })
+      expect(methods()).toEqual(['thread/unsubscribe', 'thread/resume'])
+      expect(child.received[1].params.config).toEqual(config(sock))
+      child.emit({ id: child.received[1].id, result: { thread: { id: 'thr_1' } } })
+      expect(await resumed).toEqual({ thread: { id: 'thr_1' } })
+      next.close()
+    }
+
+    // A worker that leaves meanwhile resumes nothing.
+    const gone = attachRpc(pool, req, false)
+    child.received.length = 0
+    gone.request('thread/resume', { threadId: 'thr_1' }).catch(() => {})
+    gone.close()
+    child.emit({ id: child.received[0].id, result: { status: 'unsubscribed' } })
+    expect(methods()).toEqual(['thread/unsubscribe'])
+    pool.closeAll()
+  })
+
+  test('a thread whose turn is still ending is let go when it ends', async () => {
+    const child = fakeChild()
+    const pool = new AgentPool({ idleMs: 1000, spawnTransport: () => child.transport })
+    const req: PoolOpenRequest = { type: 'open', protocol: 'codex', command: 'codex', args: ['app-server'], cwd: '/repo', env: {} }
+    const first = attachRpc(pool, req, false)
+    const started = first.request('thread/start', {})
+    child.emit({ id: child.received.at(-1).id, result: { thread: { id: 'thr_1' } } })
+    await started
+    child.emit({ method: 'turn/started', params: { threadId: 'thr_1', turn: { id: 't1' } } })
+    first.close()
+    expect(child.received.at(-1).method).toBe('turn/interrupt')
+
+    const next = attachRpc(pool, req, false)
+    child.received.length = 0
+    const resumed = next.request('thread/resume', { threadId: 'thr_1' })
+    expect(child.received).toEqual([])
+    child.emit({ method: 'turn/completed', params: { threadId: 'thr_1', turn: { id: 't1', status: 'interrupted' } } })
+    expect(child.received.map((m) => m.method)).toEqual(['thread/unsubscribe'])
+    child.emit({ id: child.received[0].id, result: { status: 'unsubscribed' } })
+    child.emit({ id: child.received[1].id, result: { thread: { id: 'thr_1' } } })
+    await resumed
+    next.close()
+    pool.closeAll()
+  })
+
   test('evicts idle servers after idleMs and respawns after child crash', async () => {
     const children: ReturnType<typeof fakeChild>[] = []
     const pool = new AgentPool({
