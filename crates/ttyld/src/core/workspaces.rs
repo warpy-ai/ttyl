@@ -577,6 +577,43 @@ impl Core {
         Ok(self.workspace_view(&inner, n))
     }
 
+    /// `PUT /v1/workspaces/{n}/mate-tasks`: how many tasks each mate there
+    /// works on at once. Unlike `put_workspace` it never makes a workspace.
+    pub fn set_mate_tasks(&self, n: u32, tasks: u32) -> Result<WorkspaceView> {
+        check_n(n)?;
+        // Keep the existence check, write and event ordered against deletion.
+        let inner = self.lock();
+        let has_row = inner
+            .db
+            .query_row("SELECT 1 FROM workspaces WHERE n = ?1", [n], |_| Ok(()))
+            .optional()?
+            .is_some();
+        // Older workspaces can still be listed solely because a mate is there.
+        if !has_row
+            && !inner
+                .live
+                .values()
+                .any(|l| !l.closing && l.rec.workspace == n)
+        {
+            return Err(CoreError::NotFound(format!("no workspace {n}")));
+        }
+        check_mate_tasks(tasks)?;
+        let tx = inner.db.unchecked_transaction()?;
+        tx.execute(
+            "INSERT INTO workspaces (n, mate_tasks, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(n) DO UPDATE SET mate_tasks = ?2, updated_at = ?3",
+            params![n, tasks, now_ms()],
+        )?;
+        note_number(&tx, n)?;
+        tx.commit()?;
+        Self::audit(&inner, "workspace", None, &n.to_string());
+        let view = self.workspace_view(&inner, n);
+        self.emit(StreamEvent::Workspace {
+            workspace: view.clone(),
+        });
+        Ok(view)
+    }
+
     /// `PATCH /v1/workspaces/{n}`: picks its lead.
     pub fn patch_workspace(&self, n: u32, req: PatchWorkspace) -> Result<WorkspaceView> {
         check_n(n)?;
@@ -688,12 +725,7 @@ impl Core {
                 s.chat_with = c;
             }
             if let Some(k) = req.mate_tasks {
-                if !(1..=second::MAX_MATE_TASKS).contains(&k) {
-                    return Err(CoreError::BadRequest(format!(
-                        "a mate works on 1 to {} tasks at once",
-                        second::MAX_MATE_TASKS
-                    )));
-                }
+                check_mate_tasks(k)?;
                 s.mate_tasks = Some(k);
             }
             if let Some(list) = &req.sources {
@@ -990,6 +1022,16 @@ pub(crate) fn check_n(n: u32) -> Result<()> {
     } else {
         Err(CoreError::NotFound("workspaces are numbered from 1".into()))
     }
+}
+
+fn check_mate_tasks(tasks: u32) -> Result<()> {
+    if !(1..=second::MAX_MATE_TASKS).contains(&tasks) {
+        return Err(CoreError::BadRequest(format!(
+            "a mate works on 1 to {} tasks at once",
+            second::MAX_MATE_TASKS
+        )));
+    }
+    Ok(())
 }
 
 /// Makes workspace `n` if it has no settings row yet, so it stays listed

@@ -1310,6 +1310,22 @@ const ptBR: Record<string, string> = {
   'Context: {names}. Read their boxes with read_box ({ids}) before you answer.': 'Contexto: {names}. Leia essas janelas com read_box ({ids}) antes de responder.',
   // lib/linkables.ts: the `#` menu and the Linked: list
   'helper of {mate}': 'ajudante de {mate}',
+  // Several tasks per mate (docs/crew.md)
+  'extra worker of {mate}': 'worker extra de {mate}',
+  'Extra worker {name}': 'Worker extra {name}',
+  'Extra worker {name}: {status}. Click to open its panel.': 'Worker extra {name}: {status}. Clique pra abrir o painel dele.',
+  'Extra worker {name}: {status}. Click to close its panel.': 'Worker extra {name}: {status}. Clique pra fechar o painel dele.',
+  'Stop what this worker is doing': 'Parar o que este worker está fazendo',
+  'close worker': 'fechar worker',
+  'Close {name}. The task it is on ends with it.': 'Fechar {name}. A tarefa em que ele está termina junto.',
+  '{name} is {parent} on another task: it gets your message as is and replies here.': '{name} é {parent} em outra tarefa: ele recebe sua mensagem do jeito que está e responde aqui.',
+  'Tasks per mate': 'Tarefas por parça',
+  'With more than one, a busy mate can start another task in an extra worker when no other mate is free for it.':
+    'Com mais de uma, um parça ocupado pode começar outra tarefa num worker extra quando nenhum outro parça está livre pra ela.',
+  'Each worker has its own worktrees, but two tasks that change the same files can still conflict.':
+    'Cada worker tem as próprias worktrees, mas duas tarefas que mudam os mesmos arquivos ainda podem dar conflito.',
+  'Worktrees are off here, so the workers edit the same folders at once. Turn them on in General to keep them apart.':
+    'As worktrees estão desligadas aqui, então os workers editam as mesmas pastas ao mesmo tempo. Ligue em Geral pra separar.',
   'subagent of {mate}': 'subagente de {mate}',
   'Linked:': 'Links:',
   'Merged into:': 'Merges em:',

@@ -193,6 +193,13 @@ public final class Client: @unchecked Sendable {
         _ = try await raw("PATCH", "/v1/mates/\(mateId)", body: try Wire.encoder().encode(p))
     }
 
+    /// How many tasks each of project `n`'s mates works on at once, 1 to 3:
+    /// the one project setting a phone may change.
+    public func setMateTasks(_ n: Int, _ tasks: Int) async throws -> Workspace {
+        let body = try JSONSerialization.data(withJSONObject: ["mate_tasks": tasks])
+        return try Wire.decoder().decode(Workspace.self, from: try await raw("PUT", "/v1/workspaces/\(n)/mate-tasks", body: body))
+    }
+
     /// Sends a queued (or held) message right away.
     public func sendNow(_ mateId: String, queued msgId: String) async throws {
         _ = try await raw("POST", "/v1/mates/\(mateId)/queue/\(msgId)/now")

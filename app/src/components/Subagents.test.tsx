@@ -36,6 +36,12 @@ test("a helper's chip opens its panel, and its × closes the helper", async () =
   await act(async () => close.click())
   expect(calls).toEqual(['POST /v1/mates/c_h/archive'])
   expect(opened).toEqual(['c_h'])
+  // The mate itself on another task (Tasks per mate) isn't called a helper.
+  const title = () => el.querySelector('.sub-chip-pick')!.getAttribute('title')
+  expect(title()).toStartWith('Helper #10 e2e')
+  const worker = { ...helper, name: 'eng-b', second_worker: true }
+  await act(async () => root.render(createElement(SubagentStrip, { bridge, agents: [], helpers: [worker], open: null, onOpen: () => {} })))
+  expect(title()).toStartWith('Extra worker #10 eng-b')
   await act(async () => root.unmount())
   el.remove()
 })

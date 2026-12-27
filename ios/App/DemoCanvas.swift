@@ -38,6 +38,7 @@ extension Demo {
         let min: Int64 = 60_000, hour = 60 * min, day = 24 * hour
         var b = Board()
         b.host = "studio-mac"
+        b.hostCaps = ["mate-tasks"]
         func mate(_ id: String, _ number: Int, _ name: String, slot: Int, _ status: MateStatus, _ att: Attention,
                   ws: Int, model: String, ago: Int64, note: String? = nil, reply: String? = nil) -> Mate {
             Mate(id: id, number: number, name: name, slot: slot, status: status, statusNote: note, workspace: ws,
@@ -82,7 +83,8 @@ extension Demo {
                            inputPreview: "gh pr merge 958 --squash", createdAt: now - 9 * min, folder: "~/code/ttyl"),
         ]
         b.workspaces = Dictionary(uniqueKeysWithValues: folders.map { n, name in
-            (n, Workspace(n: n, name: name, folder: "/Users/you/code/\(name)", crew: n == 1, retiredLead: n == 1 ? "c0" : nil))
+            (n, Workspace(n: n, name: name, folder: "/Users/you/code/\(name)", crew: n == 1, retiredLead: n == 1 ? "c0" : nil,
+                          mateTasks: 1, worktrees: true))
         })
         b.usage = Usage(windows: [UsageWindow(kind: "five_hour", status: .allowed, used: 62, resetsAt: now + 140 * min)])
         b.load(captain: CaptainChat(workspace: 1, messages: captainLines(now: now)))

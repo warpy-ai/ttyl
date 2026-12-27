@@ -3,6 +3,8 @@
 // of the box's right edge, in the same window, so the two read as one
 // panel. Quick agents (Claude Code's own subagents) are steered through
 // their parent; helpers are mates of their own and take messages directly.
+// An extra worker (`second_worker`) is this mate on another task: it shows
+// where a helper does, under its own words.
 // Everything shown here comes from the model and is plain text.
 
 import { useEffect, useRef, useState, type ReactNode, type SetStateAction, type UIEvent } from 'react'
@@ -80,6 +82,13 @@ export function helperDot(s: Status): SubagentStatus | 'ask' {
 
 const HELPER_WORD: Record<Status, string> = { running: t('working'), stalled: t('stalled'), ask: t('needs you'), error: t('problem'), waiting: t('idle'), unreachable: t('offline') }
 
+/** A helper's chip, or an extra worker's, in words. */
+function chipTitle(h: MateView, open: boolean): string {
+  const v = { name: label(h), status: HELPER_WORD[h.status] }
+  if (h.second_worker) return open ? t('Extra worker {name}: {status}. Click to close its panel.', v) : t('Extra worker {name}: {status}. Click to open its panel.', v)
+  return open ? t('Helper {name}: {status}. Click to close its panel.', v) : t('Helper {name}: {status}. Click to open its panel.', v)
+}
+
 export function SubagentStrip({
   bridge,
   agents,
@@ -104,7 +113,7 @@ export function SubagentStrip({
         <span key={h.id} role="listitem" className={`sub-chip helper${open === h.id ? ' open' : ''}${h.status === 'ask' ? ' asking' : ''}`}>
           <button
             className="sub-chip-pick"
-            title={open === h.id ? t('Helper {name}: {status}. Click to close its panel.', { name: label(h), status: HELPER_WORD[h.status] }) : t('Helper {name}: {status}. Click to open its panel.', { name: label(h), status: HELPER_WORD[h.status] })}
+            title={chipTitle(h, open === h.id)}
             onClick={() => onOpen(h.id)}
           >
             <AgentIcon agent={agentOf(h.model).id} size={12} />
@@ -283,7 +292,7 @@ function tabOf(
   const pr = parsePullTab(id)
   if (pr) return { name: `#${pr.n}`, title: `${pr.repo}#${pr.n}`, icon: isIssue(`${pr.repo}#${pr.n}`) ? 'issue' : 'pr', dot: null }
   const h = helpers.find((x) => x.id === id)
-  if (h) return { name: label(h), title: t('Helper {name}', { name: label(h) }), icon: agentOf(h.model).id, dot: helperDot(h.status) }
+  if (h) return { name: label(h), title: h.second_worker ? t('Extra worker {name}', { name: label(h) }) : t('Helper {name}', { name: label(h) }), icon: agentOf(h.model).id, dot: helperDot(h.status) }
   const sub = agents.find((x) => x.id === id)
   if (sub) return { name: subagentName(sub), title: sub.description, icon: 'claude', dot: sub.status }
   return null
@@ -484,7 +493,7 @@ export function SubagentPanel({
         </HeaderMenu>
         <span style={{ flex: 1 }} />
         {running && (
-          <button className="icon-btn" title={helper ? t('Stop what this helper is doing') : t('Stop this subagent')} aria-label={t('Stop')} onClick={stop}>
+          <button className="icon-btn" title={helper?.second_worker ? t('Stop what this worker is doing') : helper ? t('Stop what this helper is doing') : t('Stop this subagent')} aria-label={t('Stop')} onClick={stop}>
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
               <rect x="2.5" y="2.5" width="7" height="7" rx="1.5" fill="currentColor" />
             </svg>
@@ -726,10 +735,10 @@ function HelperBody({
         <span style={{ flex: 1 }} />
         <button
           className="link"
-          title={t('Close {name}. {parent} hears nothing more from it.', { name, parent: mateName })}
+          title={helper.second_worker ? t('Close {name}. The task it is on ends with it.', { name }) : t('Close {name}. {parent} hears nothing more from it.', { name, parent: mateName })}
           onClick={() => void bridge.api('POST', `/v1/mates/${helper.id}/archive`).catch(() => {})}
         >
-          {t('close helper')}
+          {helper.second_worker ? t('close worker') : t('close helper')}
         </button>
       </div>
       <div className="sub-body" ref={list} tabIndex={-1} onScroll={onScroll}>
@@ -767,7 +776,11 @@ function HelperBody({
         id={`helper-note-${helper.id}`}
         placeholder={working ? t('Steer {name}…', { name }) : t('Message {name}…', { name })}
         via={t('direct')}
-        viaTitle={t('{name} is a mate of its own: it gets your message as is. {parent} sees its replies.', { name, parent: mateName })}
+        viaTitle={
+          helper.second_worker
+            ? t('{name} is {parent} on another task: it gets your message as is and replies here.', { name, parent: mateName })
+            : t('{name} is a mate of its own: it gets your message as is. {parent} sees its replies.', { name, parent: mateName })
+        }
         send={async (text) => void (await bridge.api('POST', '/v1/messages', { targets: { ids: [helper.id] }, text, steer: working, via: 'box' }))}
       />
     </>

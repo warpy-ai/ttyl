@@ -136,7 +136,7 @@ struct MateScreen: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
                 tabButton(mate, title: mate.label)
-                ForEach(helpers) { h in tabButton(h, title: h.statusNote ?? h.label) }
+                ForEach(helpers) { h in tabButton(h, title: h.jobName ?? h.label) }
             }
             .padding(.horizontal, 12)
         }

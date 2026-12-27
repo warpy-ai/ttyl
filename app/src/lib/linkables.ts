@@ -51,7 +51,8 @@ export function mateLinkables(mates: MateView[]): Linkable[] {
     const parent = c.parent ? mates.find((p) => p.id === c.parent) : undefined
     const kind: LinkKind = c.parent ? 'helper' : 'mate'
     const name = c.name ?? t('unnamed')
-    const of = parent ? t('helper of {mate}', { mate: `#${parent.number}${parent.name ? ` ${parent.name}` : ''}` }) : null
+    const mate = parent && `#${parent.number}${parent.name ? ` ${parent.name}` : ''}`
+    const of = mate ? (c.second_worker ? t('extra worker of {mate}', { mate }) : t('helper of {mate}', { mate })) : null
     return {
       key: `mate:${c.id}`,
       kind,

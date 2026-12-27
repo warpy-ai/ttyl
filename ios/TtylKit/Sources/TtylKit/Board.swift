@@ -4,6 +4,11 @@ import Foundation
 /// A plain value so the reducer can be tested without a network.
 public struct Board: Equatable, Sendable {
     public var host: String = ""
+    /// The optional features the Mac's `hello` named (`resume`, `alerts`,
+    /// `mate-tasks`). A Mac that sends a setting but not its route says nothing.
+    public var hostCaps: Set<String> = []
+    /// Whether the Mac takes `PUT /v1/workspaces/{n}/mate-tasks` from this phone.
+    public var canSetMateTasks: Bool { hostCaps.contains("mate-tasks") }
     public var mates: [String: Mate] = [:]
     public var approvals: [String: Approval] = [:]
     /// Merge cards (`GET /v1/merges`): open ones, and those answered recently.
@@ -105,6 +110,7 @@ public struct Board: Equatable, Sendable {
         switch frame.event {
         case .hello(let h):
             host = h.host
+            hostCaps = Set(h.caps)
             if resume?.epoch != h.epoch {
                 // A restarted ttyld: what we had is no longer resumable.
                 resume = Resume(epoch: h.epoch, since: h.seq)
@@ -460,4 +466,48 @@ public struct WorkspaceGroup: Equatable, Sendable, Identifiable {
     public var workspace: Workspace
     public var mates: [Mate]
     public var id: Int { workspace.n }
+}
+
+/// One save at a time per project for "Tasks per mate". The picker shows
+/// the choice while it saves and stays off, and the board only takes what
+/// ttyld answers, so a refusal leaves the saved value, nothing to roll back.
+public struct MateTasksSaves: Equatable, Sendable {
+    public private(set) var saving: [Int: Int] = [:]
+    private var tickets: [Int: Int] = [:]
+    private var lastTicket = 0
+    public init() {}
+
+    /// Starts saving `tasks` for project `n` and returns the save's ticket;
+    /// nil when it is the saved value already or a save is in flight.
+    public mutating func begin(_ n: Int, _ tasks: Int, saved: Int?) -> Int? {
+        guard saved != tasks, saving[n] == nil else { return nil }
+        lastTicket += 1
+        saving[n] = tasks
+        tickets[n] = lastTicket
+        return lastTicket
+    }
+
+    /// Ends the save `ticket` stands for. False when it was dropped since:
+    /// its answer is about another Mac's project `n`.
+    public mutating func end(_ n: Int, _ ticket: Int) -> Bool {
+        guard tickets[n] == ticket else { return false }
+        saving[n] = nil
+        tickets[n] = nil
+        return true
+    }
+
+    /// Lets go of every save in flight, when the phone leaves its Mac.
+    public mutating func drop() {
+        saving = [:]
+        tickets = [:]
+    }
+
+    /// What the board shows once a save's answer arrives. The answer is
+    /// older than any stream event that landed meanwhile: if the board no
+    /// longer shows the value the save started from, the desktop (or
+    /// another phone) changed it since, and that newer value stays.
+    public static func settled(board: Int?, before: Int?, answer: Int) -> Int {
+        guard let board, board != before else { return answer }
+        return board
+    }
 }

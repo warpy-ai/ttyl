@@ -3621,6 +3621,16 @@
         }
       }
     },
+    "Tasks per mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarefas por parça"
+          }
+        }
+      }
+    },
     "Text in images": {
       "localizations": {
         "pt-BR": {
@@ -4207,6 +4217,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Por que ele quer isso"
+          }
+        }
+      }
+    },
+    "With more than one, a busy mate can start another task in an extra worker. Two tasks that change the same files can still conflict.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Com mais de uma, um parça ocupado pode começar outra tarefa num worker extra. Duas tarefas que mudam os mesmos arquivos ainda podem dar conflito."
+          }
+        }
+      }
+    },
+    "With more than one, a busy mate can start another task in an extra worker. Worktrees are off here, so the workers edit the same folders at once.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Com mais de uma, um parça ocupado pode começar outra tarefa num worker extra. As worktrees estão desligadas aqui, então os workers editam as mesmas pastas ao mesmo tempo."
           }
         }
       }

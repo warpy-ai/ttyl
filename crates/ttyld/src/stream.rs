@@ -126,7 +126,7 @@ impl Journal {
             protocol: STREAM_PROTOCOL,
             epoch: ring.epoch.clone(),
             seq: ring.seq,
-            caps: vec!["resume".into(), "alerts".into()],
+            caps: vec!["resume".into(), "alerts".into(), "mate-tasks".into()],
             host: self.host.clone(),
             api_level: Some(ttyl_api::API_LEVEL),
             min_client_level: Some(ttyl_api::MIN_CLIENT_LEVEL),
@@ -233,6 +233,15 @@ mod tests {
         let e: StreamEvent =
             serde_json::from_str(r#"{"seq":7,"type":"mate_closed","id":"m1"}"#).unwrap();
         assert_eq!(e, closed("m1"));
+    }
+
+    #[test]
+    fn hello_advertises_the_phone_mate_tasks_route() {
+        let j = Journal::new("mac".into());
+        let StreamEvent::Hello { caps, .. } = j.hello() else {
+            panic!("expected hello");
+        };
+        assert!(caps.iter().any(|cap| cap == "mate-tasks"));
     }
 
     #[test]

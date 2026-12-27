@@ -120,6 +120,9 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
     public var queued: [QueuedMessage]
     /// For a helper: the mate that started it.
     public var parent: String?
+    /// It is its `parent` on another task (`Workspace.mateTasks`), not a
+    /// helper that one started.
+    public var secondWorker: Bool
     public var attention: Attention
     public var laterUntil: Int64?
     public var back: Bool
@@ -149,7 +152,7 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, number, name, profile, slot, status, statusNote, statusEmoji, unread
-        case workspace, model, createdAt, statusSince, queued, parent, attention
+        case workspace, model, createdAt, statusSince, queued, parent, secondWorker, attention
         case laterUntil, back, lastReply, settledSince, helperAsk, role, invited, session
         case effort, permissionMode, commands, host, asleep, prs, branch
     }
@@ -159,7 +162,7 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         slot: Int = 0, status: MateStatus = .waiting, statusNote: String? = nil,
         unread: Int = 0, workspace: Int = 1, model: String? = nil,
         createdAt: Int64 = 0, statusSince: Int64 = 0, queued: [QueuedMessage] = [],
-        parent: String? = nil, attention: Attention = .settled, laterUntil: Int64? = nil,
+        parent: String? = nil, secondWorker: Bool = false, attention: Attention = .settled, laterUntil: Int64? = nil,
         back: Bool = false, lastReply: String? = nil, settledSince: Int64? = nil,
         helperAsk: String? = nil, role: String? = nil, invited: [Int] = [], session: String? = nil,
         effort: String? = nil, permissionMode: PermissionMode = .ask, commands: [String] = [],
@@ -169,7 +172,7 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         self.slot = slot; self.status = status; self.statusNote = statusNote
         self.statusEmoji = nil; self.unread = unread; self.workspace = workspace
         self.model = model; self.createdAt = createdAt; self.statusSince = statusSince
-        self.queued = queued; self.parent = parent; self.attention = attention
+        self.queued = queued; self.parent = parent; self.secondWorker = secondWorker; self.attention = attention
         self.laterUntil = laterUntil; self.back = back; self.lastReply = lastReply
         self.settledSince = settledSince; self.helperAsk = helperAsk
         self.role = role; self.invited = invited; self.session = session
@@ -194,6 +197,7 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         statusSince = try c.decodeIfPresent(Int64.self, forKey: .statusSince) ?? 0
         queued = try c.decodeIfPresent([QueuedMessage].self, forKey: .queued) ?? []
         parent = try c.decodeIfPresent(String.self, forKey: .parent)
+        secondWorker = (try? c.decodeIfPresent(Bool.self, forKey: .secondWorker)) ?? false
         attention = try c.decodeIfPresent(Attention.self, forKey: .attention) ?? .settled
         laterUntil = try c.decodeIfPresent(Int64.self, forKey: .laterUntil)
         back = try c.decodeIfPresent(Bool.self, forKey: .back) ?? false
@@ -224,6 +228,9 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
     /// `#3 inbox`, as the Mac names a mate in a route's chip.
     public var tag: String { name.map { "#\(number) \($0)" } ?? "#\(number)" }
     public var isHelper: Bool { parent != nil }
+    /// What a helper is called: the job it was given. An extra worker is a
+    /// mate, so it goes by its name (`eng-b`).
+    public var jobName: String? { secondWorker ? label : statusNote }
     /// Whether it is in project `n`'s roster: its own, or invited in.
     public func inRoster(_ n: Int) -> Bool { !isHelper && (workspace == n || invited.contains(n)) }
     /// Waiting on a message held until the usage limit resets.
@@ -682,15 +689,21 @@ public struct Workspace: Codable, Equatable, Sendable, Identifiable {
     /// The lead the Captain stands in for while Crew is on: the phone
     /// leaves it out of the mates, as the Mac does.
     public var retiredLead: String?
+    /// How many tasks each mate works on at once, 1 to 3; nil from a Mac
+    /// whose ttyld can't set it.
+    public var mateTasks: Int?
+    /// Each mate gets its own worktrees; off, they share the folders.
+    public var worktrees: Bool
     public var id: Int { n }
 
     public init(n: Int, name: String? = nil, mates: [String] = [], lead: String? = nil, folder: String? = nil,
-                crew: Bool = false, retiredLead: String? = nil) {
+                crew: Bool = false, retiredLead: String? = nil, mateTasks: Int? = nil, worktrees: Bool = false) {
         self.n = n; self.name = name; self.mates = mates; self.lead = lead; self.folder = folder
         self.crew = crew; self.retiredLead = retiredLead
+        self.mateTasks = mateTasks; self.worktrees = worktrees
     }
 
-    enum CodingKeys: String, CodingKey { case n, name, mates, lead, folder = "dir", crew, retiredLead }
+    enum CodingKeys: String, CodingKey { case n, name, mates, lead, folder = "dir", crew, retiredLead, mateTasks, worktrees }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -701,6 +714,8 @@ public struct Workspace: Codable, Equatable, Sendable, Identifiable {
         folder = try c.decodeIfPresent(String.self, forKey: .folder)
         crew = try c.decodeIfPresent(Bool.self, forKey: .crew) ?? false
         retiredLead = try c.decodeIfPresent(String.self, forKey: .retiredLead)
+        mateTasks = try c.decodeIfPresent(Int.self, forKey: .mateTasks)
+        worktrees = try c.decodeIfPresent(Bool.self, forKey: .worktrees) ?? false
     }
 }
 

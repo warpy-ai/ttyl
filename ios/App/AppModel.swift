@@ -223,6 +223,7 @@ final class AppModel: ObservableObject {
         Keychain.save(p)
         pairing = p
         board = Board()
+        mateTasksSaves.drop()
         start()
         Notifications.shared.requestAuthorization()
     }
@@ -241,6 +242,7 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.removeObject(forKey: Prefs.macAppearance)
         pairing = nil
         board = Board()
+        mateTasksSaves.drop()
         agents = AgentView.fallback
         path = []
         connection = .offline(nil)
@@ -1083,6 +1085,37 @@ final class AppModel: ObservableObject {
     }
 
     // ---- a project's sessions (docs/PROJECTS-PHASE-6.md, 6.6) ----------------
+
+    /// The value of each project's save in flight. The picker shows it and
+    /// stays off until the save ends, so two saves never overlap.
+    @Published private(set) var mateTasksSaves = MateTasksSaves()
+    var mateTasksSaving: [Int: Int] { mateTasksSaves.saving }
+
+    /// How many tasks each of project `n`'s mates works on at once. The
+    /// picker shows the choice while it saves; the board only takes what
+    /// ttyld answers, so a refusal leaves the saved value and nothing to
+    /// roll back.
+    func setMateTasks(_ n: Int, _ tasks: Int) {
+        guard let before = board.workspaces[n], before.mateTasks != tasks, mateTasksSaves.saving[n] == nil else { return }
+        #if DEBUG
+        if Demo.isOn { board.workspaces[n]?.mateTasks = tasks; return }
+        #endif
+        guard let client, let save = mateTasksSaves.begin(n, tasks, saved: before.mateTasks) else { return }
+        UISelectionFeedbackGenerator().selectionChanged()
+        Task {
+            do {
+                let saved = try await client.setMateTasks(n, tasks)
+                // The phone may be on another Mac by now, whose project `n` is a different one.
+                guard mateTasksSaves.end(n, save) else { return }
+                // A newer streamed edit (the desktop's) outranks this older answer.
+                let now = board.workspaces[n]?.mateTasks
+                board.workspaces[n]?.mateTasks = MateTasksSaves.settled(board: now, before: before.mateTasks, answer: saved.mateTasks ?? tasks)
+            } catch {
+                guard mateTasksSaves.end(n, save) else { return }
+                show(error)
+            }
+        }
+    }
 
     /// Project `n`'s backlog and its newest other sessions, for its screen
     /// and a mate's "From the backlog".

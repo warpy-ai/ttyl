@@ -2701,7 +2701,8 @@ pub enum StreamEvent {
         epoch: String,
         /// The newest event number so far.
         seq: u64,
-        /// Optional features: `resume`, `alerts`.
+        /// Optional features: `resume`, `alerts`, `mate-tasks` (a phone may
+        /// `PUT /v1/workspaces/{n}/mate-tasks`).
         caps: Vec<String>,
         /// The Mac's name, for clients that show which host they're on.
         host: String,
@@ -5827,6 +5828,13 @@ impl ChatWith {
             _ => ChatWith::Mates,
         }
     }
+}
+
+/// `PUT /v1/workspaces/{n}/mate-tasks`: that one setting of
+/// [`PutWorkspace`], the only one a phone may change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PutMateTasks {
+    pub mate_tasks: u32,
 }
 
 /// Changes a workspace's settings. Fields left out stay as they are.

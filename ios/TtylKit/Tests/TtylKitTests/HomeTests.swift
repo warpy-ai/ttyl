@@ -88,6 +88,70 @@ final class HomeTests: XCTestCase {
         let w = try Wire.decoder().decode(Workspace.self, from: Data(#"{"n":1,"crew":true,"retired_lead":"m1"}"#.utf8))
         XCTAssertTrue(w.crew)
         XCTAssertEqual(w.retiredLead, "m1")
+        // A Mac that can't set it doesn't say, so the phone doesn't offer it.
+        XCTAssertNil(w.mateTasks)
+        let set = try Wire.decoder().decode(Workspace.self, from: Data(#"{"n":1,"mate_tasks":2,"worktrees":true}"#.utf8))
+        XCTAssertEqual(set.mateTasks, 2)
+        XCTAssertTrue(set.worktrees)
+    }
+
+    func testMateTasksNeedTheMacsCapNotJustTheSetting() {
+        var b = Board()
+        // A Mac after the worker change but before the route: it sends the setting, not the cap.
+        _ = b.apply(StreamFrame(seq: nil, event: .hello(Hello(protocolVersion: 2, epoch: "e", seq: 0, caps: ["resume", "alerts"], host: "Mac"))))
+        XCTAssertFalse(b.canSetMateTasks)
+        _ = b.apply(StreamFrame(seq: nil, event: .hello(Hello(protocolVersion: 2, epoch: "e", seq: 0, caps: ["resume", "mate-tasks"], host: "Mac"))))
+        XCTAssertTrue(b.canSetMateTasks)
+        // A reconnect to an older Mac drops it again.
+        _ = b.apply(StreamFrame(seq: nil, event: .hello(Hello(protocolVersion: 2, epoch: "e", seq: 0, caps: [], host: "Mac"))))
+        XCTAssertFalse(b.canSetMateTasks)
+    }
+
+    func testOverlappingMateTasksEditsSaveOneAtATime() throws {
+        var s = MateTasksSaves()
+        let first = try XCTUnwrap(s.begin(1, 2, saved: 1))
+        // Tap 3 while 2 is saving: refused, so a failure can't leave 2 shown.
+        XCTAssertNil(s.begin(1, 3, saved: 1))
+        XCTAssertEqual(s.saving[1], 2)
+        // Another project is its own save.
+        XCTAssertNotNil(s.begin(2, 3, saved: 1))
+        // The first fails: nothing saved, the board kept 1, the picker frees.
+        XCTAssertTrue(s.end(1, first))
+        XCTAssertNil(s.saving[1])
+        XCTAssertNotNil(s.begin(1, 3, saved: 1))
+        XCTAssertNil(s.begin(2, 3, saved: 3))
+    }
+
+    func testASaveFromTheLastMacDoesNotTouchTheNewOne() throws {
+        var s = MateTasksSaves()
+        let old = try XCTUnwrap(s.begin(1, 2, saved: 1))
+        // Paired with another Mac: its project 1 has no save under way.
+        s.drop()
+        XCTAssertNil(s.saving[1])
+        let new = try XCTUnwrap(s.begin(1, 3, saved: 1))
+        // The last Mac answers late: ignored, and the new save goes on.
+        XCTAssertFalse(s.end(1, old))
+        XCTAssertEqual(s.saving[1], 3)
+        XCTAssertTrue(s.end(1, new))
+    }
+
+    func testASlowSaveAnswerKeepsANewerStreamedEdit() {
+        // Saved 1; the phone saves 2; the desktop sets 3 and streams it; the answer says 2.
+        XCTAssertEqual(MateTasksSaves.settled(board: 3, before: 1, answer: 2), 3)
+        // Nothing streamed meanwhile: the answer lands.
+        XCTAssertEqual(MateTasksSaves.settled(board: 1, before: 1, answer: 2), 2)
+        // The stream already confirmed it.
+        XCTAssertEqual(MateTasksSaves.settled(board: 2, before: 1, answer: 2), 2)
+        // The workspace went away and came back without a value.
+        XCTAssertEqual(MateTasksSaves.settled(board: nil, before: 1, answer: 2), 2)
+    }
+
+    func testAnExtraWorkerGoesByItsNameAndAHelperByItsJob() throws {
+        func read(_ json: String) throws -> Mate { try Wire.decoder().decode(Mate.self, from: Data(json.utf8)) }
+        let worker = try read(#"{"id":"b","number":7,"name":"eng-b","parent":"eng","second_worker":true,"status_note":"Bash"}"#)
+        XCTAssertTrue(worker.isHelper)
+        XCTAssertEqual(worker.jobName, "eng-b")
+        XCTAssertEqual(try read(#"{"id":"h","number":8,"parent":"eng","status_note":"Run the suite"}"#).jobName, "Run the suite")
     }
 
     // ---- the Captain ----------------------------------------------------------
@@ -155,6 +219,11 @@ final class HomeTests: XCTestCase {
         r = Recorder.last()
         XCTAssertEqual(r.url, "\(base)/v1/workspaces/2/router/asks/k1")
         XCTAssertEqual(try JSONSerialization.jsonObject(with: r.body) as? [String: String], ["text": "Merge"])
+        _ = try? await client.setMateTasks(2, 3)
+        r = Recorder.last()
+        XCTAssertEqual(r.method, "PUT")
+        XCTAssertEqual(r.url, "\(base)/v1/workspaces/2/mate-tasks")
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: r.body) as? [String: Int], ["mate_tasks": 3])
         _ = try? await client.artifacts(inProject: 2)
         XCTAssertEqual(Recorder.last().url, "\(base)/v1/artifacts?workspace=2")
         _ = try? await client.preview("/u/shot.png")
