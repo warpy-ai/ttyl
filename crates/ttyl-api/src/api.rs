@@ -2701,7 +2701,8 @@ pub enum StreamEvent {
         epoch: String,
         /// The newest event number so far.
         seq: u64,
-        /// Optional features: `resume`, `alerts`.
+        /// Optional features: `resume`, `alerts`, `mate-tasks` (a phone may
+        /// `PUT /v1/workspaces/{n}/mate-tasks`).
         caps: Vec<String>,
         /// The Mac's name, for clients that show which host they're on.
         host: String,

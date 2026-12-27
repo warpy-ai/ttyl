@@ -271,10 +271,12 @@ struct ProjectScreen: View {
     }
 
     /// How many tasks each mate works on at once. Only with Crew on, which
-    /// hands them out, and a Mac that can set it.
+    /// hands them out, and a Mac that takes it from a phone (its `hello` says).
     @ViewBuilder
     private var mateTasksRow: some View {
-        if let w = model.board.workspaces[n], w.crew, let tasks = w.mateTasks {
+        if let w = model.board.workspaces[n], w.crew, model.board.canSetMateTasks, let saved = w.mateTasks {
+            let saving = model.mateTasksSaving[n]
+            let tasks = saving ?? saved
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 12) {
                     Text("Tasks per mate").type(.row)
@@ -284,6 +286,7 @@ struct ProjectScreen: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
+                    .disabled(saving != nil)
                     .frame(width: 144)
                 }
                 .frame(minHeight: Theme.Metric.touch)

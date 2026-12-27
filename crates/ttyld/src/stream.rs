@@ -126,7 +126,7 @@ impl Journal {
             protocol: STREAM_PROTOCOL,
             epoch: ring.epoch.clone(),
             seq: ring.seq,
-            caps: vec!["resume".into(), "alerts".into()],
+            caps: vec!["resume".into(), "alerts".into(), "mate-tasks".into()],
             host: self.host.clone(),
             api_level: Some(ttyl_api::API_LEVEL),
             min_client_level: Some(ttyl_api::MIN_CLIENT_LEVEL),

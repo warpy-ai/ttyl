@@ -1084,21 +1084,28 @@ final class AppModel: ObservableObject {
 
     // ---- a project's sessions (docs/PROJECTS-PHASE-6.md, 6.6) ----------------
 
-    /// How many tasks each of project `n`'s mates works on at once. Shows at
-    /// once; ttyld's workspace event confirms it, and a refusal puts it back.
+    /// The value of each project's save in flight. The picker shows it and
+    /// stays off until the save ends, so two saves never overlap.
+    @Published private(set) var mateTasksSaves = MateTasksSaves()
+    var mateTasksSaving: [Int: Int] { mateTasksSaves.saving }
+
+    /// How many tasks each of project `n`'s mates works on at once. The
+    /// picker shows the choice while it saves; the board only takes what
+    /// ttyld answers, so a refusal leaves the saved value and nothing to
+    /// roll back.
     func setMateTasks(_ n: Int, _ tasks: Int) {
-        guard let before = board.workspaces[n], before.mateTasks != tasks else { return }
-        var after = before
-        after.mateTasks = tasks
+        guard let before = board.workspaces[n], before.mateTasks != tasks, mateTasksSaves.saving[n] == nil else { return }
         #if DEBUG
-        if Demo.isOn { board.workspaces[n] = after; return }
+        if Demo.isOn { board.workspaces[n]?.mateTasks = tasks; return }
         #endif
-        guard let client else { return }
-        board.workspaces[n] = after
+        guard let client, mateTasksSaves.begin(n, tasks, saved: before.mateTasks) else { return }
         UISelectionFeedbackGenerator().selectionChanged()
         Task {
-            do { _ = try await client.setMateTasks(n, tasks) } catch {
-                if board.workspaces[n] == after { board.workspaces[n] = before }
+            defer { mateTasksSaves.end(n) }
+            do {
+                let saved = try await client.setMateTasks(n, tasks)
+                board.workspaces[n]?.mateTasks = saved.mateTasks ?? tasks
+            } catch {
                 show(error)
             }
         }

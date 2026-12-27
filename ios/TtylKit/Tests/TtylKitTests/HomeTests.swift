@@ -95,6 +95,33 @@ final class HomeTests: XCTestCase {
         XCTAssertTrue(set.worktrees)
     }
 
+    func testMateTasksNeedTheMacsCapNotJustTheSetting() {
+        var b = Board()
+        // A Mac after the worker change but before the route: it sends the setting, not the cap.
+        _ = b.apply(StreamFrame(seq: nil, event: .hello(Hello(protocolVersion: 2, epoch: "e", seq: 0, caps: ["resume", "alerts"], host: "Mac"))))
+        XCTAssertFalse(b.canSetMateTasks)
+        _ = b.apply(StreamFrame(seq: nil, event: .hello(Hello(protocolVersion: 2, epoch: "e", seq: 0, caps: ["resume", "mate-tasks"], host: "Mac"))))
+        XCTAssertTrue(b.canSetMateTasks)
+        // A reconnect to an older Mac drops it again.
+        _ = b.apply(StreamFrame(seq: nil, event: .hello(Hello(protocolVersion: 2, epoch: "e", seq: 0, caps: [], host: "Mac"))))
+        XCTAssertFalse(b.canSetMateTasks)
+    }
+
+    func testOverlappingMateTasksEditsSaveOneAtATime() {
+        var s = MateTasksSaves()
+        XCTAssertTrue(s.begin(1, 2, saved: 1))
+        // Tap 3 while 2 is saving: refused, so a failure can't leave 2 shown.
+        XCTAssertFalse(s.begin(1, 3, saved: 1))
+        XCTAssertEqual(s.saving[1], 2)
+        // Another project is its own save.
+        XCTAssertTrue(s.begin(2, 3, saved: 1))
+        // The first fails: nothing saved, the board kept 1, the picker frees.
+        s.end(1)
+        XCTAssertNil(s.saving[1])
+        XCTAssertTrue(s.begin(1, 3, saved: 1))
+        XCTAssertFalse(s.begin(2, 3, saved: 3))
+    }
+
     func testAnExtraWorkerGoesByItsNameAndAHelperByItsJob() throws {
         func read(_ json: String) throws -> Mate { try Wire.decoder().decode(Mate.self, from: Data(json.utf8)) }
         let worker = try read(#"{"id":"b","number":7,"name":"eng-b","parent":"eng","second_worker":true,"status_note":"Bash"}"#)

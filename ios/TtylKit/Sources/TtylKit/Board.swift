@@ -4,6 +4,11 @@ import Foundation
 /// A plain value so the reducer can be tested without a network.
 public struct Board: Equatable, Sendable {
     public var host: String = ""
+    /// The optional features the Mac's `hello` named (`resume`, `alerts`,
+    /// `mate-tasks`). A Mac that sends a setting but not its route says nothing.
+    public var hostCaps: Set<String> = []
+    /// Whether the Mac takes `PUT /v1/workspaces/{n}/mate-tasks` from this phone.
+    public var canSetMateTasks: Bool { hostCaps.contains("mate-tasks") }
     public var mates: [String: Mate] = [:]
     public var approvals: [String: Approval] = [:]
     /// Merge cards (`GET /v1/merges`): open ones, and those answered recently.
@@ -105,6 +110,7 @@ public struct Board: Equatable, Sendable {
         switch frame.event {
         case .hello(let h):
             host = h.host
+            hostCaps = Set(h.caps)
             if resume?.epoch != h.epoch {
                 // A restarted ttyld: what we had is no longer resumable.
                 resume = Resume(epoch: h.epoch, since: h.seq)
@@ -460,4 +466,22 @@ public struct WorkspaceGroup: Equatable, Sendable, Identifiable {
     public var workspace: Workspace
     public var mates: [Mate]
     public var id: Int { workspace.n }
+}
+
+/// One save at a time per project for "Tasks per mate". The picker shows
+/// the choice while it saves and stays off, and the board only takes what
+/// ttyld answers, so a refusal leaves the saved value, nothing to roll back.
+public struct MateTasksSaves: Equatable, Sendable {
+    public private(set) var saving: [Int: Int] = [:]
+    public init() {}
+
+    /// Starts saving `tasks` for project `n`; false when it is the saved
+    /// value already or a save is in flight.
+    public mutating func begin(_ n: Int, _ tasks: Int, saved: Int?) -> Bool {
+        guard saved != tasks, saving[n] == nil else { return false }
+        saving[n] = tasks
+        return true
+    }
+
+    public mutating func end(_ n: Int) { saving[n] = nil }
 }
