@@ -403,6 +403,77 @@ async fn an_empty_workspace_shows_and_removing_one_moves_its_mates() {
 }
 
 #[tokio::test]
+async fn mate_task_route_accepts_a_live_only_workspace_until_it_is_removed() {
+    let f = fixture();
+    let mate = f
+        .core
+        .create(CreateMate {
+            workspace: Some(4),
+            ..Default::default()
+        })
+        .unwrap();
+    // Model a legacy workspace listed from a live mate alone.
+    f.core
+        .lock()
+        .db
+        .execute("DELETE FROM workspaces WHERE n = 4", [])
+        .unwrap();
+    assert!(f.core.workspaces().iter().any(|w| w.n == 4));
+
+    let route = "/v1/workspaces/4/mate-tasks";
+    let (status, _, body) = api_with(&f.core, "PUT", route, r#"{"mate_tasks":2}"#).await;
+    assert_eq!(status, 200);
+    let view: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(view["mate_tasks_writable"], true);
+    assert_eq!(view["mate_tasks"], 2);
+    assert_eq!(f.core.workspace(4).unwrap().mate_tasks, 2);
+
+    assert_eq!(f.core.remove_workspace(4).unwrap(), [mate.id]);
+    let (status, _, _) = api_with(&f.core, "PUT", route, r#"{"mate_tasks":3}"#).await;
+    assert_eq!(status, 404);
+    assert!(!f.core.workspaces().iter().any(|w| w.n == 4));
+}
+
+#[tokio::test]
+async fn racing_mate_task_writes_cannot_bring_back_deleted_workspaces() {
+    let f = fixture();
+    // Exercise contention for the core lock with either operation going first.
+    for _ in 0..16 {
+        let n = f
+            .core
+            .create_workspace(Default::default())
+            .unwrap()
+            .workspace
+            .n;
+        let (_, mut events) = f.core.subscribe();
+        let start = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            let write = scope.spawn(|| {
+                start.wait();
+                f.core.set_mate_tasks(n, 2)
+            });
+            start.wait();
+            f.core.remove_workspace(n).unwrap();
+            match write.join().unwrap() {
+                Ok(view) => assert_eq!(view.mate_tasks, 2),
+                Err(CoreError::NotFound(_)) => {}
+                Err(err) => panic!("unexpected write error: {err}"),
+            }
+        });
+        assert!(!f.core.workspaces().iter().any(|w| w.n == n));
+        let mut removed = false;
+        while let Ok(event) = events.try_recv() {
+            match event {
+                StreamEvent::WorkspaceRemoved { n: removed_n } if removed_n == n => removed = true,
+                StreamEvent::Workspace { workspace } if workspace.n == n => assert!(!removed),
+                _ => {}
+            }
+        }
+        assert!(removed);
+    }
+}
+
+#[tokio::test]
 async fn the_owner_orders_the_tabs_and_new_ones_land_last() {
     let f = fixture();
     for i in 1..=4 {
