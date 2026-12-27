@@ -437,13 +437,8 @@ async fn mate_task_route_accepts_a_live_only_workspace_until_it_is_removed() {
 async fn racing_mate_task_writes_cannot_bring_back_deleted_workspaces() {
     let f = fixture();
     // Exercise contention for the core lock with either operation going first.
-    for _ in 0..16 {
-        let n = f
-            .core
-            .create_workspace(Default::default())
-            .unwrap()
-            .workspace
-            .n;
+    for n in 2..18 {
+        f.core.put_workspace(n, Default::default()).unwrap();
         let (_, mut events) = f.core.subscribe();
         let start = std::sync::Barrier::new(2);
         std::thread::scope(|scope| {
