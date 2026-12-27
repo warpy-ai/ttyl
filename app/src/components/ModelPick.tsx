@@ -313,7 +313,7 @@ export function ModelPick({
               const group = found.filter((r) => r.family === f.id)
               if (!group.length) return null
               return [
-                <span key={f.id} className="mp-group" role="presentation">
+                <span key={`group ${f.id}`} className="mp-group" role="presentation">
                   {f.label}
                 </span>,
                 ...group.map((r) => (
