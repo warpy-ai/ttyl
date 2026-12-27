@@ -1084,6 +1084,26 @@ final class AppModel: ObservableObject {
 
     // ---- a project's sessions (docs/PROJECTS-PHASE-6.md, 6.6) ----------------
 
+    /// How many tasks each of project `n`'s mates works on at once. Shows at
+    /// once; ttyld's workspace event confirms it, and a refusal puts it back.
+    func setMateTasks(_ n: Int, _ tasks: Int) {
+        guard let before = board.workspaces[n], before.mateTasks != tasks else { return }
+        var after = before
+        after.mateTasks = tasks
+        #if DEBUG
+        if Demo.isOn { board.workspaces[n] = after; return }
+        #endif
+        guard let client else { return }
+        board.workspaces[n] = after
+        UISelectionFeedbackGenerator().selectionChanged()
+        Task {
+            do { _ = try await client.setMateTasks(n, tasks) } catch {
+                if board.workspaces[n] == after { board.workspaces[n] = before }
+                show(error)
+            }
+        }
+    }
+
     /// Project `n`'s backlog and its newest other sessions, for its screen
     /// and a mate's "From the backlog".
     func loadProject(_ n: Int) async {

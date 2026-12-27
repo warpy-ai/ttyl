@@ -2,8 +2,9 @@ import SwiftUI
 import TtylKit
 
 /// A project's own screen (canvas I2 frame 2, I3): its mark, name and
-/// folder, the Captain on top when Crew is on, its mates, and the artifacts
-/// they made, newest first; its backlog under them. The large title folds
+/// folder, the Captain on top when Crew is on, its mates and how many tasks
+/// each takes at once, and the artifacts they made, newest first; its
+/// backlog under them. The large title folds
 /// into the bar as the screen scrolls. Pushed from the Captain chat, or a
 /// sheet over the workspace's story, which passes `open`.
 struct ProjectScreen: View {
@@ -51,6 +52,7 @@ struct ProjectScreen: View {
                     }
                     VStack(alignment: .leading, spacing: 0) {
                         if !mates.isEmpty { matesSection(mates) }
+                        mateTasksRow
                         if !artifacts.isEmpty { artifactsSection(artifacts) }
                         backlogRow
                     }
@@ -265,6 +267,35 @@ struct ProjectScreen: View {
                 Button { go(.mate(m.id)) } label: { ProjectMateRow(mate: m) }
                     .buttonStyle(.plain)
             }
+        }
+    }
+
+    /// How many tasks each mate works on at once. Only with Crew on, which
+    /// hands them out, and a Mac that can set it.
+    @ViewBuilder
+    private var mateTasksRow: some View {
+        if let w = model.board.workspaces[n], w.crew, let tasks = w.mateTasks {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 12) {
+                    Text("Tasks per mate").type(.row)
+                    Spacer(minLength: 0)
+                    Picker("Tasks per mate", selection: Binding(get: { tasks }, set: { model.setMateTasks(n, $0) })) {
+                        ForEach(1...3, id: \.self) { k in Text(verbatim: "\(k)").tag(k) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 144)
+                }
+                .frame(minHeight: Theme.Metric.touch)
+                Text(w.worktrees
+                    ? t("With more than one, a busy mate can start another task in an extra worker. Two tasks that change the same files can still conflict.")
+                    : t("With more than one, a busy mate can start another task in an extra worker. Worktrees are off here, so the workers edit the same folders at once."))
+                    .type(.cap)
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 12)
         }
     }
 

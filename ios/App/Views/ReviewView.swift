@@ -101,7 +101,7 @@ struct ReviewView: View {
                 HStack(spacing: 8) {
                     GlyphTile(slot: (top ?? mate).slot, size: 26)
                     Text(verbatim: "#\(mate.number)").font(.step(.code)).foregroundStyle(Theme.dim)
-                    Text(verbatim: mate.isHelper ? (mate.statusNote ?? t("helper")) : mate.label)
+                    Text(verbatim: mate.isHelper ? (mate.jobName ?? t("helper")) : mate.label)
                         .font(.step(.chip))
                         .lineLimit(1)
                     if let top, mate.isHelper {

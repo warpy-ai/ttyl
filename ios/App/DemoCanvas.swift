@@ -82,7 +82,8 @@ extension Demo {
                            inputPreview: "gh pr merge 958 --squash", createdAt: now - 9 * min, folder: "~/code/ttyl"),
         ]
         b.workspaces = Dictionary(uniqueKeysWithValues: folders.map { n, name in
-            (n, Workspace(n: n, name: name, folder: "/Users/you/code/\(name)", crew: n == 1, retiredLead: n == 1 ? "c0" : nil))
+            (n, Workspace(n: n, name: name, folder: "/Users/you/code/\(name)", crew: n == 1, retiredLead: n == 1 ? "c0" : nil,
+                          mateTasks: 1, worktrees: true))
         })
         b.usage = Usage(windows: [UsageWindow(kind: "five_hour", status: .allowed, used: 62, resetsAt: now + 140 * min)])
         b.load(captain: CaptainChat(workspace: 1, messages: captainLines(now: now)))

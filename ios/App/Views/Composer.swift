@@ -70,7 +70,7 @@ struct MateComposer: View {
     }
 
     private var placeholder: String {
-        if mate.isHelper { return t("Note for {name}", ["name": mate.statusNote ?? mate.label]) }
+        if mate.isHelper { return t("Note for {name}", ["name": mate.jobName ?? mate.label]) }
         return t("Message {name}", ["name": mate.label])
     }
 

@@ -88,6 +88,19 @@ final class HomeTests: XCTestCase {
         let w = try Wire.decoder().decode(Workspace.self, from: Data(#"{"n":1,"crew":true,"retired_lead":"m1"}"#.utf8))
         XCTAssertTrue(w.crew)
         XCTAssertEqual(w.retiredLead, "m1")
+        // A Mac that can't set it doesn't say, so the phone doesn't offer it.
+        XCTAssertNil(w.mateTasks)
+        let set = try Wire.decoder().decode(Workspace.self, from: Data(#"{"n":1,"mate_tasks":2,"worktrees":true}"#.utf8))
+        XCTAssertEqual(set.mateTasks, 2)
+        XCTAssertTrue(set.worktrees)
+    }
+
+    func testAnExtraWorkerGoesByItsNameAndAHelperByItsJob() throws {
+        func read(_ json: String) throws -> Mate { try Wire.decoder().decode(Mate.self, from: Data(json.utf8)) }
+        let worker = try read(#"{"id":"b","number":7,"name":"eng-b","parent":"eng","second_worker":true,"status_note":"Bash"}"#)
+        XCTAssertTrue(worker.isHelper)
+        XCTAssertEqual(worker.jobName, "eng-b")
+        XCTAssertEqual(try read(#"{"id":"h","number":8,"parent":"eng","status_note":"Run the suite"}"#).jobName, "Run the suite")
     }
 
     // ---- the Captain ----------------------------------------------------------
@@ -155,6 +168,11 @@ final class HomeTests: XCTestCase {
         r = Recorder.last()
         XCTAssertEqual(r.url, "\(base)/v1/workspaces/2/router/asks/k1")
         XCTAssertEqual(try JSONSerialization.jsonObject(with: r.body) as? [String: String], ["text": "Merge"])
+        _ = try? await client.setMateTasks(2, 3)
+        r = Recorder.last()
+        XCTAssertEqual(r.method, "PUT")
+        XCTAssertEqual(r.url, "\(base)/v1/workspaces/2/mate-tasks")
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: r.body) as? [String: Int], ["mate_tasks": 3])
         _ = try? await client.artifacts(inProject: 2)
         XCTAssertEqual(Recorder.last().url, "\(base)/v1/artifacts?workspace=2")
         _ = try? await client.preview("/u/shot.png")
