@@ -38,6 +38,7 @@ extension Demo {
         let min: Int64 = 60_000, hour = 60 * min, day = 24 * hour
         var b = Board()
         b.host = "studio-mac"
+        b.hostCaps = ["mate-tasks"]
         func mate(_ id: String, _ number: Int, _ name: String, slot: Int, _ status: MateStatus, _ att: Attention,
                   ws: Int, model: String, ago: Int64, note: String? = nil, reply: String? = nil) -> Mate {
             Mate(id: id, number: number, name: name, slot: slot, status: status, statusNote: note, workspace: ws,
