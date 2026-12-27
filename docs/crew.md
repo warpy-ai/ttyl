@@ -279,10 +279,12 @@ asks the owner, as after a failure.
 
 ## Several tasks per mate
 
-A mate works on one task at a time. `mate_tasks` in `PUT /v1/workspaces/{n}`
-(1, the default, to 3) lets a busy one take more, each in a worker of its own
-beside it (`core/second.rs`). A task only starts one when no mate of its role
-is free: first the free mates, then a second worker that is free, then a new
+A mate works on one task at a time. **Tasks per mate** (Settings › Workspaces ›
+Crew map on the Mac, the project's screen on the iPhone; `mate_tasks` in
+`PUT /v1/workspaces/{n}`, 1, the default, to 3) lets a busy one take more, each
+in a worker of its own beside it (`core/second.rs`). A phone may change only
+that number (`PUT /v1/workspaces/{n}/mate-tasks`). A task only starts one when
+no mate of its role is free: first the free mates, then a second worker that is free, then a new
 one beside the mate the run was with before, or the one with the fewest.
 
 A second worker is the same mate on another task:

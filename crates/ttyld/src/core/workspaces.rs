@@ -577,6 +577,19 @@ impl Core {
         Ok(self.workspace_view(&inner, n))
     }
 
+    /// `PUT /v1/workspaces/{n}/mate-tasks`: how many tasks each mate there
+    /// works on at once. Unlike `put_workspace` it never makes a workspace.
+    pub fn set_mate_tasks(self: &Arc<Self>, n: u32, tasks: u32) -> Result<WorkspaceView> {
+        if !self.workspaces().iter().any(|w| w.n == n) {
+            return Err(CoreError::NotFound(format!("no workspace {n}")));
+        }
+        let req = PutWorkspace {
+            mate_tasks: Some(tasks),
+            ..Default::default()
+        };
+        Ok(self.put_workspace(n, req)?.workspace)
+    }
+
     /// `PATCH /v1/workspaces/{n}`: picks its lead.
     pub fn patch_workspace(&self, n: u32, req: PatchWorkspace) -> Result<WorkspaceView> {
         check_n(n)?;

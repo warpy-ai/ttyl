@@ -11,8 +11,9 @@
 //!    pairing QR code (only `POST /v1/pair` goes without one).
 //! 4. The route is on its device kind's allowlist. A phone's: reading
 //!    mates and messages, answering asks, sending and stopping, undoing or
-//!    moving where a message went, talking to a project's Captain, and
-//!    which agents and models a new mate can start on. A host's (another
+//!    moving where a message went, talking to a project's Captain, how
+//!    many tasks its mates work on at once, and which agents and models a
+//!    new mate can start on. A host's (another
 //!    ttyld, the hub, docs/HOSTS.md) is wider: starting and closing mates,
 //!    workspaces, terminals, previews of any attached image, and
 //!    `/v1/host`. Setup, secrets, tokens and pairing stay on
@@ -299,6 +300,10 @@ pub fn allowed(method: &Method, path: &str) -> bool {
             // or undoing a steer stays on the Mac.
             | ("GET" | "POST", ["v1", "workspaces", _, "router", "chat"])
             | ("POST", ["v1", "workspaces", _, "router", "asks", _])
+            // How many tasks each of its mates works on at once: the one
+            // workspace setting a phone changes. The rest (`PUT
+            // /v1/workspaces/{n}`: folders, variables) stays on the Mac.
+            | ("PUT", ["v1", "workspaces", _, "mate-tasks"])
             // A photo sent to the Captain, for its tile. A phone gets only
             // what is in ttyld's uploads (`Core::preview_upload`).
             | ("POST", ["v1", "previews"])
@@ -312,12 +317,16 @@ pub fn allowed(method: &Method, path: &str) -> bool {
 /// (profiles, integrations, plugins, skills, routines, GitHub, the owner's
 /// own workspaces), secrets, integration tokens or pairing another device.
 pub fn allowed_host(method: &Method, path: &str) -> bool {
+    let bare = path.split('?').next().unwrap_or("");
+    let segs: Vec<&str> = bare.trim_start_matches('/').split('/').collect();
+    let m = method.as_str();
+    // The owner's own workspaces: their phone's to set, not a hub's.
+    if matches!(segs.as_slice(), ["v1", "workspaces", _, "mate-tasks"]) {
+        return false;
+    }
     if allowed(method, path) {
         return true;
     }
-    let path = path.split('?').next().unwrap_or("");
-    let segs: Vec<&str> = path.trim_start_matches('/').split('/').collect();
-    let m = method.as_str();
     matches!(
         (m, segs.as_slice()),
         ("GET" | "PATCH", ["v1", "host"])

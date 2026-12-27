@@ -131,6 +131,13 @@ async fn a_mate_takes_one_task_unless_the_workspace_says_more() {
     };
     let ws = b.f.core.put_workspace(1, named).unwrap().workspace;
     assert_eq!(ws.mate_tasks, 2);
+
+    // The phone's way in changes that number and nothing else.
+    let ws = b.f.core.set_mate_tasks(1, 3).unwrap();
+    assert_eq!((ws.mate_tasks, ws.name.as_deref()), (3, Some("shop")));
+    assert!(b.f.core.set_mate_tasks(1, 4).is_err());
+    assert!(b.f.core.set_mate_tasks(9, 2).is_err());
+    assert_eq!(b.f.core.workspaces().len(), 1);
 }
 
 #[tokio::test]

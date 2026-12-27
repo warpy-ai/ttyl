@@ -343,6 +343,24 @@ fn a_phone_talks_to_the_captain_but_never_edits_its_bounds() {
     }
 }
 
+/// One number of a workspace's settings, and none of the rest.
+#[test]
+fn a_phone_sets_how_many_tasks_a_mate_takes_and_no_other_setting() {
+    let path = "/v1/workspaces/2/mate-tasks";
+    assert!(allowed(&Method::PUT, path));
+    assert!(!allowed_for(DeviceKind::Host, &Method::PUT, path));
+    for (m, path) in [
+        (Method::PUT, "/v1/workspaces/2"),
+        (Method::PATCH, "/v1/workspaces/2"),
+        (Method::POST, "/v1/workspaces"),
+        (Method::DELETE, "/v1/workspaces/2"),
+        (Method::POST, "/v1/workspaces/2/mate-tasks"),
+        (Method::PUT, "/v1/workspaces/2/mate-tasks/x"),
+    ] {
+        assert!(!allowed(&m, path), "{m} {path}");
+    }
+}
+
 /// Every route the iPhone app calls, read from its Swift, is one a phone
 /// may call. A route added to the app but not to `allowed` fails here, not
 /// on the owner's phone as "That's only available on the Mac."

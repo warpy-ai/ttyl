@@ -158,6 +158,7 @@ pub fn router(core: Arc<Core>) -> Router {
         )
         .route("/v1/workspaces/{n}/call/frames", post(call_frames))
         .route("/v1/workspaces/{n}/memory-pass", post(consolidate_now))
+        .route("/v1/workspaces/{n}/mate-tasks", put(put_mate_tasks))
         .route("/v1/memory-passes/{id}", post(answer_memory_pass))
         .route("/v1/sessions/settled", get(settled_sessions))
         .route("/v1/import/candidates", get(import_candidates))
@@ -677,6 +678,14 @@ async fn patch_workspace(
     Json(req): Json<ttyl_api::api::PatchWorkspace>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.patch_workspace(n, req)?))
+}
+
+async fn put_mate_tasks(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+    Json(req): Json<ttyl_api::api::PutMateTasks>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.set_mate_tasks(n, req.mate_tasks)?))
 }
 
 async fn put_workspace(

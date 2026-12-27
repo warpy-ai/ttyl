@@ -5825,6 +5825,13 @@ impl ChatWith {
     }
 }
 
+/// `PUT /v1/workspaces/{n}/mate-tasks`: that one setting of
+/// [`PutWorkspace`], the only one a phone may change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PutMateTasks {
+    pub mate_tasks: u32,
+}
+
 /// Changes a workspace's settings. Fields left out stay as they are.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PutWorkspace {
