@@ -260,6 +260,14 @@ export async function startCodex(
   rpc.on('item/completed', (p: any) => {
     if (p?.item?.type === 'agentMessage' && typeof p.item.text === 'string') texts.push(p.item.text)
   })
+  /** The message being written: each one starts the answer over. */
+  let writing: string | null = null
+  rpc.on('item/agentMessage/delta', (p: any) => {
+    if (!o.live || typeof p?.delta !== 'string') return
+    if (writing !== p.itemId) o.live.reset()
+    writing = p.itemId
+    o.live.append(p.delta)
+  })
   rpc.on('turn/completed', (p: any) => {
     const t = p?.turn
     if (t?.id && t.id === turnId) finish(t)
