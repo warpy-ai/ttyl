@@ -65,6 +65,45 @@ test('Coding team, Project memory and Cleanup live in the Crew map tab, not unde
   expect(card.textContent).toContain('Project memory')
 })
 
+test('Tasks per mate shows while Crew is on, saves the one number as you pick it, and goes back when ttyld says no', async () => {
+  let now: WorkspaceView = ws
+  let refuse = false
+  const sent: unknown[] = []
+  const saving = {
+    ...bridge,
+    api: (method: string, path: string, body?: object) => {
+      if (method !== 'PUT') return path === '/v1/workspaces' ? Promise.resolve([now]) : bridge.api(method, path)
+      sent.push([path, body])
+      if (refuse) return Promise.reject(new Error('no room'))
+      now = { ...now, ...body }
+      return Promise.resolve({ workspace: now, restarted: [], pending: [] })
+    },
+  } as unknown as Bridge
+  const host = document.body.appendChild(document.createElement('div'))
+  await act(async () => createRoot(host).render(<WorkspaceSettings bridge={saving} workspace={2} setWorkspace={() => {}} section={{ name: 'crew', at: 1 }} />))
+  await settle()
+  const seg = () => host.querySelector('[role="radiogroup"][aria-label="Tasks per mate"]')
+  const picked = () => seg()!.querySelector('[aria-checked="true"]')!.textContent
+  const pick = async (n: string) => {
+    await act(async () => [...seg()!.querySelectorAll('button')].find((b) => b.textContent === n)!.click())
+    await settle()
+  }
+  // A ttyld that doesn't send the number runs one task per mate.
+  expect(picked()).toBe('1')
+  expect(host.textContent).toContain('Worktrees are off here')
+  await pick('2')
+  expect(sent).toEqual([['/v1/workspaces/2', { mate_tasks: 2 }]])
+  expect(picked()).toBe('2')
+  refuse = true
+  await pick('3')
+  expect(picked()).toBe('2')
+  expect(host.querySelector('.set-error')!.textContent).toBe('no room')
+  refuse = false
+  await act(async () => host.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Crew on"]')!.click())
+  await settle()
+  expect(seg()).toBeNull()
+})
+
 test('the Chat with drawing is 168 × 92 on the cards (R6) and 96 × 56 on the rows (R6b)', async () => {
   const host = document.body.appendChild(document.createElement('div'))
   await act(async () =>

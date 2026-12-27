@@ -6,8 +6,8 @@
 // names. "New routine…" from a mate's or a workspace's menu lands here with
 // `schedule`, on the routine form. A saved workspace has three tabs (C8),
 // heading the card they switch (R6): General, the form; Crew map, with the
-// Crew on switch, the way to the map, the coding team, the project's memory
-// and the cleanup; and Routines. The Crew tab's
+// Crew on switch, the way to the map, how many tasks a mate takes at once,
+// the coding team, the project's memory and the cleanup; and Routines. The Crew tab's
 // "Crew map" link opens the second.
 
 import { useCallback, useEffect, useState } from 'react'
@@ -23,7 +23,7 @@ import { resolveRepos } from './NewWorkspace.tsx'
 import { WorkspaceTeam } from './Team.tsx'
 import { RoutineForm, WorkspaceRoutines } from './Routines.tsx'
 import { EnvEditor, RepoPicker, useFolderInfo } from './WorkspaceFields.tsx'
-import { Card, Field, Page, Row, Switch } from '../components/SettingsKit.tsx'
+import { Card, Field, Page, Row, Seg, Switch } from '../components/SettingsKit.tsx'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { keyLabel } from '../lib/keys.ts'
 import { modelLabel } from '../lib/agents.ts'
@@ -335,11 +335,12 @@ export function WorkspaceSettings({
   // The tab stays as you browse workspaces; a new one has only its form.
   const shown: WorkspaceSection = current ? tab : 'general'
   const crewOn = !!current?.crew
-  const turnCrew = async (crew: boolean) => {
+  /** The Crew map tab's own settings save as you pick them. */
+  const putCrew = async (body: Pick<PutWorkspace, 'crew' | 'mate_tasks'>) => {
     setCrewBusy(true)
     setCrewError(null)
     try {
-      const out = await bridge.api<WorkspaceUpdate>('PUT', `/v1/workspaces/${workspace}`, { crew } satisfies PutWorkspace)
+      const out = await bridge.api<WorkspaceUpdate>('PUT', `/v1/workspaces/${workspace}`, body)
       setList((xs) => [...xs.filter((x) => x.n !== out.workspace.n), out.workspace].sort((a, b) => a.n - b.n))
     } catch (e) {
       setCrewError(errorText(e))
@@ -360,7 +361,7 @@ export function WorkspaceSettings({
       </div>
       {shown === 'crew' && (
         <span className="set-ws-crewsw">
-          <Switch on={crewOn} disabled={crewBusy} onChange={(v) => void turnCrew(v)} label={t('Crew on')} />
+          <Switch on={crewOn} disabled={crewBusy} onChange={(crew) => void putCrew({ crew })} label={t('Crew on')} />
           <span>{t('Crew on')}</span>
         </span>
       )}
@@ -380,6 +381,11 @@ export function WorkspaceSettings({
           ) : current && !composing && shown === 'crew' ? (
             <>
               <CrewSection bridge={bridge} workspace={current} error={crewError} />
+              {crewOn && (
+                <Card>
+                  <MateTasks workspace={current} busy={crewBusy} onChange={(mate_tasks) => void putCrew({ mate_tasks })} />
+                </Card>
+              )}
               <div className="set-ws-team">
                 <WorkspaceTeam bridge={bridge} workspace={workspace} saved hasRepo={(current.resolved ?? []).length > 0 || dirsOf(current).length > 0} />
               </div>
@@ -546,6 +552,32 @@ function CrewSection({ bridge, workspace, error }: { bridge: Bridge; workspace: 
         {t('Open the crew map')}
       </button>
     </div>
+  )
+}
+
+const TASKS = ['1', '2', '3'] as const
+
+/** How many tasks each mate works on at once (docs/crew.md, "Several tasks per mate"). */
+function MateTasks({ workspace, busy, onChange }: { workspace: WorkspaceView; busy: boolean; onChange(n: number): void }) {
+  return (
+    <Row
+      title={t('Tasks per mate')}
+      hint={
+        <>
+          {t('With more than one, a busy mate can start another task in an extra worker when no other mate is free for it.')}{' '}
+          {workspace.worktrees
+            ? t('Each worker has its own worktrees, but two tasks that change the same files can still conflict.')
+            : t('Worktrees are off here, so the workers edit the same folders at once. Turn them on in General to keep them apart.')}
+        </>
+      }
+    >
+      <Seg
+        label={t('Tasks per mate')}
+        value={String(workspace.mate_tasks ?? 1)}
+        options={TASKS.map((value) => ({ value, label: value }))}
+        onChange={(v) => !busy && onChange(Number(v))}
+      />
+    </Row>
   )
 }
 

@@ -362,7 +362,7 @@ export function createDemoBridge(): Shell {
     { id: 'gitlab', name: 'GitLab' },
     { id: 'clickup', name: 'ClickUp' },
   ]
-  const wsSettings = new Map<number, { name: string | null; dirs: string[]; worktrees: boolean; sources?: WorkspaceSource[]; context: string; env: Record<string, string>; chat_with?: ChatWith }>([
+  const wsSettings = new Map<number, { name: string | null; dirs: string[]; worktrees: boolean; sources?: WorkspaceSource[]; context: string; env: Record<string, string>; chat_with?: ChatWith; mate_tasks?: number }>([
     [1, { name: 'ttyl', dirs: ['~/code/ttyl'], worktrees: false, context: 'This is the ttyl repo. Use bun, never npm. Run `bun run test` before saying something works.', env: { API_BASE: 'http://localhost:5179' } }],
     [2, { name: 'site', dirs: ['~/code/site'], worktrees: false, context: 'ttyl.sh: the marketing site.', env: {} }],
   ])
@@ -392,6 +392,7 @@ export function createDemoBridge(): Shell {
       ...(typeof location !== 'undefined' && n === 1 && new URLSearchParams(location.search).has('crew') ? { crew: true, worktrees: true } : {}),
       // How you talk to it (R6); `?only` starts the first workspace in Captain only (R2).
       chat_with: st?.chat_with ?? (typeof location !== 'undefined' && n === 1 && new URLSearchParams(location.search).has('only') ? 'router' : 'mates'),
+      mate_tasks: st?.mate_tasks ?? 1,
     }
   }
   /**
@@ -801,6 +802,7 @@ export function createDemoBridge(): Shell {
     }
     if (p.worktrees !== undefined) st.worktrees = p.worktrees
     if (p.chat_with !== undefined) st.chat_with = p.chat_with
+    if (p.mate_tasks !== undefined) st.mate_tasks = p.mate_tasks
     if (p.sources !== undefined) st.sources = p.sources
     if (p.context !== undefined) st.context = p.context ?? ''
     for (const [k, v] of Object.entries(p.env ?? {})) {

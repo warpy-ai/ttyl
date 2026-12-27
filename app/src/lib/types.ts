@@ -73,6 +73,8 @@ export interface MateView {
   /** For a helper: the mate that started it. Helpers live in their
    * parent's box, not in the workspace row. */
   parent?: string
+  /** It is its `parent` on another task (Tasks per mate), not a helper it started. */
+  second_worker?: boolean
   /** For a helper: the Claude Code agent it runs as, e.g. `huddle:reviewer`. */
   agent_type?: string
   /** Its inbox group (ttyld works it out; lib/inbox.ts mirrors it). */
@@ -1141,6 +1143,8 @@ export interface WorkspaceView {
   crew?: boolean
   /** How you talk to it (brief #644, R2/R6): a panel per mate beside the router's, or the router alone. Read while Crew is on. */
   chat_with?: ChatWith
+  /** Tasks each mate works on at once, 1 to 3 (docs/crew.md, "Several tasks per mate"). Older ttyld builds leave it out (1). */
+  mate_tasks?: number
   /** The first of `dirs`, for older daemons. */
   dir: string | null
   /** The branch its first repository has checked out; none while detached or with no repository. */
@@ -1212,6 +1216,8 @@ export interface PutWorkspace {
   crew?: boolean
   /** Mates and router, or Router only. */
   chat_with?: ChatWith
+  /** Tasks each mate works on at once, 1 to 3. */
+  mate_tasks?: number
   /** Older form: the first directory. */
   dir?: string | null
   /** Older form: the directories after the first. */
