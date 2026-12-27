@@ -49,6 +49,14 @@ struct Tally {
 }
 
 impl Tally {
+    fn report(&self, progress: &mut ImportProgress) {
+        progress.added = self.added;
+        progress.refreshed = self.refreshed;
+        progress.pending = self.pending;
+        progress.left_out = self.left_out;
+        progress.unchanged = self.unchanged;
+    }
+
     fn count(&mut self, put: Put) {
         match put {
             Put::New => self.added += 1,
@@ -148,6 +156,7 @@ impl Core {
                 if out.is_err() { "; failed" } else { "" },
             );
             Self::audit(&self.lock(), "import", None, &detail);
+            tally.report(&mut at);
             at.state = match out {
                 Ok(()) => ImportState::Done,
                 Err(e) => {
@@ -308,9 +317,8 @@ impl Core {
                 tally.count(self.put_backlog(&entry, &history)?);
             }
             at.done += 1;
-            at.added = tally.added;
-            at.refreshed = tally.refreshed;
             if at.done.is_multiple_of(EVERY) {
+                tally.report(at);
                 self.emit(StreamEvent::Import {
                     progress: at.clone(),
                 });
@@ -321,8 +329,6 @@ impl Core {
                 tokio::task::yield_now().await;
             }
         }
-        at.added = tally.added;
-        at.refreshed = tally.refreshed;
         Ok(())
     }
 
@@ -389,6 +395,9 @@ fn progress(key: &str, state: ImportState) -> ImportProgress {
         of: 0,
         added: 0,
         refreshed: 0,
+        pending: 0,
+        left_out: 0,
+        unchanged: 0,
         error: None,
         team: None,
     }

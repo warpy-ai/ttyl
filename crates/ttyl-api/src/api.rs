@@ -408,8 +408,42 @@ pub struct ImportedFrom {
     pub folder: String,
     /// Its last turn there (Unix ms).
     pub last_active: i64,
-    /// The folder no longer exists, so it never resumes natively.
+    /// The folder was missing when imported, so it never resumes natively.
     pub gone: bool,
+    /// The import read its history.
+    #[serde(default)]
+    pub kept: bool,
+    /// The session still points to the original agent and conversation.
+    #[serde(default)]
+    pub untouched: bool,
+    /// Based on the import and session records. Pickup checks the mate
+    /// and whether the original conversation is still reachable and quiet.
+    #[serde(default)]
+    pub resume: ResumeOutlook,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ResumeOutlook {
+    Native,
+    History { why: ResumeHistoryReason },
+}
+
+impl Default for ResumeOutlook {
+    fn default() -> Self {
+        // Older daemons cannot say whether the history was read.
+        Self::History {
+            why: ResumeHistoryReason::HistoryPending,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResumeHistoryReason {
+    FolderGone,
+    HistoryPending,
+    CarriedOn,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -6061,9 +6095,12 @@ pub struct Candidate {
     /// Linked worktrees its sessions ran in.
     #[serde(default)]
     pub worktrees: u32,
-    /// The project that already covers it.
+    /// The first project that already covers it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<u32>,
+    /// Every project that covers it, sorted by project number.
+    #[serde(default)]
+    pub workspaces: Vec<u32>,
     /// New and active in the last 30 days.
     #[serde(default)]
     pub ticked: bool,
@@ -6134,6 +6171,16 @@ pub struct ImportProgress {
     pub added: u32,
     /// Backlog sessions whose transcript changed since the last import.
     pub refreshed: u32,
+    /// ACP conversations whose history the agent could not load.
+    #[serde(default)]
+    pub pending: u32,
+    /// Conversations skipped because they had no owner message or could
+    /// no longer be read.
+    #[serde(default)]
+    pub left_out: u32,
+    /// Sessions the import already had at the same revision.
+    #[serde(default)]
+    pub unchanged: u32,
     /// Why it failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
