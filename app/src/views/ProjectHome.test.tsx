@@ -16,7 +16,7 @@ import { ProjectHome } from './ProjectHome.tsx'
 import { forgetDrafts } from './InlineComposer.tsx'
 
 // The Project home (H0): the header with the Captain line that ⌘K pulls
-// inline (H3), six tabs that ⌥1–6 and ⌃Tab reach, Esc back to the boxes, and
+// inline (H3), seven tabs that ⌥1–7 and ⌃Tab reach, Esc back to the boxes, and
 // a resting home that keeps no keys.
 
 let animate: Element['animate']
@@ -103,13 +103,13 @@ beforeEach(() => {
   setAgents(DEMO_AGENTS)
 })
 
-test('the header: the name, the Captain and this project’s mates, where it runs, and the six tabs', async () => {
+test('the header: the name, the Captain and this project’s mates, where it runs, and the seven tabs', async () => {
   const { el, done } = await mount('threads')
   expect(el.querySelector('h1')!.textContent).toBe('ttyl')
   expect([...el.querySelectorAll('.home-face')].map((f) => f.getAttribute('title'))).toEqual(['Captain', 'pm', 'eng'])
   expect([...el.querySelectorAll('.home-meta > span')].map((s) => s.textContent)).toEqual(['This Mac', 'main', 'Worktrees', 'Crew on'])
   expect(el.querySelector('.home-meta > span')!.getAttribute('title')).toBe('~/ttyl')
-  expect([...el.querySelectorAll('.home-tabs [role=tab]')].map((b) => b.firstChild!.textContent)).toEqual(['Activity', 'Threads', 'Graph', 'Lanes', 'Board', 'Map'])
+  expect([...el.querySelectorAll('.home-tabs [role=tab]')].map((b) => b.firstChild!.textContent)).toEqual(['Activity', 'Threads', 'Graph', 'Lanes', 'Board', 'Map', 'Prototypes'])
   // Only the open tab names its key (H1–H8).
   expect(el.querySelector('[aria-selected=true]')!.textContent).toBe('Threads⌥2')
   expect(el.querySelectorAll('.home-tab-key')).toHaveLength(1)
@@ -357,7 +357,7 @@ test('? opens the keys sheet, its caps from the key table; Esc closes it and kee
     '⌘ K Ask the Captain · inline on the home',
     '⌘ 0 The Captain panel',
     '? These keys',
-    '⌥ 1–6 Activity, Threads, Graph, Lanes, Board, Map',
+    '⌥ 1–7 Activity, Threads, Graph, Lanes, Board, Map, Prototypes',
     '⌃ ⇥ Next tab · ⌃⇧⇥ goes back',
     '↑ ↓ Move through threads, runs or tasks · J and K too',
     '⏎ Open it · a thread in its panel, a run in its detail',

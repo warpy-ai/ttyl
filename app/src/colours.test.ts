@@ -38,6 +38,7 @@ const DRAWN_FILES: Record<string, string> = {
   'lib/demo-browser.ts': 'the demo’s web page, a picture of someone else’s site',
   'lib/demo.ts': 'demo fixtures: a drawn artifact, and run tags like #613',
   'lib/demo-crewfeed.ts': 'the demo Feed: PR tags like #614',
+  'lib/demo-prototypes.ts': 'the demo’s prototypes, pages with looks of their own',
   'onboarding/steps.ts': 'each step’s hero gradient',
   'views/Onboarding.tsx': 'white glyphs on the hero and icon gradients',
   'views/LookAndFeel.tsx': 'the accent swatches offered',

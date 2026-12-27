@@ -35,6 +35,7 @@ const demoTailscale: { check: TailscaleCheck } = {
 import { createDemoPlugins, demoPluginView } from './plugins.ts'
 import { createDemoSkills } from './skills.ts'
 import type { AddCustomApp } from './custom-apps.ts'
+import { demoPrototypes } from './demo-prototypes.ts'
 import { DEMO_AGENTS } from './demo-agents.ts'
 import type { AgentCatalogView, AgentView } from './agents.ts'
 import { parseAppearance } from './theme.ts'
@@ -2654,6 +2655,16 @@ export function createDemoBridge(): Shell {
     createWorkspace: (name, dir) => (workspaceApi('POST', undefined, { name, dirs: [dir] }) as { workspace: WorkspaceView }).workspace.n,
   })
 
+  const protoBoard = demoPrototypes({
+    emit: (ev) => events.emit(ev),
+    seeded: typeof location !== 'undefined' && new URLSearchParams(location.search).get('seed') === 'prototypes',
+    pageOf: (aid) => {
+      const a = artifacts.get(aid)
+      return a && { view: a.view, text: a.bodies.get(a.view.latest) ?? '' }
+    },
+  })
+  const prototypesApi = protoBoard.api
+
   async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
     await new Promise((r) => setTimeout(r, 30))
     const parts = path.split('?')[0]!.split('/').filter(Boolean)
@@ -2912,6 +2923,7 @@ export function createDemoBridge(): Shell {
       }
       return a!.view as T
     }
+    if (res === 'prototypes') return prototypesApi(method, path, rid, sub, body) as T
     if (res === 'skills') {
       if (rid === 'preview') await new Promise((r) => setTimeout(r, 500))
       return skillsApi(method, rid, sub, body) as T
@@ -3512,7 +3524,7 @@ export function createDemoBridge(): Shell {
     windowShows: (ids) => void (shown = new Set(ids)),
     openFile: async () => {},
     artifactBytes: async (aid, version) => {
-      const body = artifacts.get(aid)?.bodies.get(version)
+      const body = artifacts.get(aid)?.bodies.get(version) ?? protoBoard.page(aid, version)
       if (body == null) throw new Error('no such artifact version')
       return new TextEncoder().encode(body)
     },
@@ -3525,8 +3537,11 @@ export function createDemoBridge(): Shell {
       if (action === 'copy') await navigator.clipboard?.writeText(artifacts.get(aid)?.bodies.get(version) ?? '').catch(() => {})
       return true
     },
-    // No scheme in a browser: the frame stays empty.
-    artifactFrameUrl: async (aid, version) => `ttyl-artifact://${aid}/${version}`,
+    // No scheme in a browser: the frame stays empty, but a page of the Prototypes board, which needs none, shows.
+    artifactFrameUrl: async (aid, version) => {
+      const page = protoBoard.page(aid, version)
+      return page == null ? `ttyl-artifact://${aid}/${version}` : `data:text/html;charset=utf-8,${encodeURIComponent(page)}`
+    },
     openTerminal: async () => {},
     openMateFolder: async () => {},
     openMemory: async () => {},

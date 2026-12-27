@@ -244,10 +244,10 @@ test('the keys sheet lists every key of the Project home and the Crew drawer', (
 
 test('the sheet draws a key one cap per modifier, a run of digits sharing them', () => {
   setPlatformForTests('mac')
-  expect([keys.keyCaps('router'), keys.keyCaps('home-tab'), keys.keyCaps('home-move', 2), keys.keyCaps('home-captain')]).toEqual([['⌘', '0'], ['⌥', '1–6'], ['↑', '↓'], ['⌘', 'K']])
+  expect([keys.keyCaps('router'), keys.keyCaps('home-tab'), keys.keyCaps('home-move', 2), keys.keyCaps('home-captain')]).toEqual([['⌘', '0'], ['⌥', '1–7'], ['↑', '↓'], ['⌘', 'K']])
   expect([keys.keyRange('mate'), keys.keyRange('project-view')]).toEqual(['⌘1–9', '⌘P'])
   setPlatformForTests('linux')
-  expect([keys.keyCaps('router'), keys.keyCaps('home-tab'), keys.keyCaps('chat-with')]).toEqual([['Ctrl', '0'], ['Alt', '1–6'], ['Ctrl', 'Shift', '0']])
+  expect([keys.keyCaps('router'), keys.keyCaps('home-tab'), keys.keyCaps('chat-with')]).toEqual([['Ctrl', '0'], ['Alt', '1–7'], ['Ctrl', 'Shift', '0']])
   expect(keys.keyRange('mate')).toBe('Ctrl+1–9')
 })
 

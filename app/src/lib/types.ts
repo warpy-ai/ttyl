@@ -455,6 +455,46 @@ export interface RouterPick {
   model: string | null
 }
 
+/** Where a prototype lies on the board, and the size its page is drawn at, in CSS pixels. */
+export interface Place {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export type PrototypeState = 'waiting' | 'thinking' | 'writing' | 'checking' | 'fixing' | 'done' | 'failed' | 'stopped'
+
+/** One model drawing or changing a prototype. */
+export interface PrototypeRun {
+  id: string
+  /** In a mate's terms: `opus`, `codex/gpt-5.5`, `cursor`. */
+  model: string
+  prompt: string
+  /** The version it started from; absent when it draws from nothing. */
+  base?: number
+  state: PrototypeState
+  error?: string
+  /** The version it made. */
+  version?: number
+  created_at: number
+  ended_at?: number
+}
+
+/** A page on a project's Prototypes board (`GET /v1/prototypes`). */
+export interface PrototypeView extends Place {
+  id: string
+  workspace_id: number
+  title: string
+  /** Its versions; absent until the first is drawn. An empty `mate_id` is a page drawn on the board. */
+  artifact?: ArtifactView
+  /** Oldest first; the last may still be going. */
+  runs: PrototypeRun[]
+  /** What the run going now has written, in the list only. */
+  draft?: string
+  created_at: number
+}
+
 /** `GET /v1/router`. */
 export interface RouterView {
   /** `null` is Auto. */
@@ -826,6 +866,12 @@ export type StreamEvent =
    * `dropped` (the tool failed or the turn stopped).
    */
   | { type: 'artifact_draft'; mate_id: string; id: string; artifact?: string; name: string; kind: ArtifactKind; field: string; append: string; end?: 'committed' | 'dropped' }
+  /** A prototype was added, moved, or a run on it got further. */
+  | { type: 'prototype'; prototype: PrototypeView }
+  /** It left the Prototypes board. */
+  | { type: 'prototype_removed'; id: string; workspace: number }
+  /** More of the page a run is writing: `append` goes after its first `at` characters. */
+  | { type: 'prototype_draft'; id: string; run: string; at: number; append: string }
   /** The text of a file edit still streaming, for its step's diff card (#840). `field` is `old_string`, `new_string` or `content`. */
   | { type: 'step_input'; mate_id: string; id: string; path?: string; field: string; append: string }
   /** A turn ended having changed files: its totals. The files are `GET /v1/mates/{id}/turns/{turn}/changes`. */

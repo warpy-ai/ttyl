@@ -16,6 +16,7 @@ import { HomeActivity } from '../components/HomeActivity.tsx'
 import { BoardSwitch, HomeBoard, useBoardView } from '../components/HomeBoard.tsx'
 import { KeysSheet } from '../components/KeysSheet.tsx'
 import { CrewOff, LanesShown, mateAvatar } from '../components/Crew.tsx'
+import { Prototypes } from '../components/Prototypes.tsx'
 import { Threads } from '../components/Threads.tsx'
 import { CAPTAIN_PATH, RouterMark } from '../components/TalkIcon.tsx'
 import { ModelPick } from '../components/ModelPick.tsx'
@@ -129,7 +130,7 @@ export function ProjectHome({
   }, [shut, crewOn])
   const said = routerHistory(chat.lines)
 
-  // ⌥1–6 while the home has the keyboard: the bar's ⌥digit answers a question, so the home takes it only here (D2).
+  // ⌥1–7 while the home has the keyboard: the bar's ⌥digit answers a question, so the home takes it only here (D2).
   // ? opens the keys sheet; the arrows, J and K walk the tab's list and Enter opens the row (H9).
   const onKeyDown = (e: ReactKeyboardEvent) => {
     if (keys || (e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return
@@ -163,7 +164,7 @@ export function ProjectHome({
   const more = mates.length - faces.length
 
   return (
-    <div className="project-home" style={style} ref={root} tabIndex={-1} role="region" aria-label={t('Project home')} onKeyDown={onKeyDown}>
+    <div className={`project-home${tab === 'prototypes' ? ` prototypes${asking ? ' asking' : ''}` : ''}`} style={style} ref={root} tabIndex={-1} role="region" aria-label={t('Project home')} onKeyDown={onKeyDown}>
       <header className="home-head">
         <div className="home-title">
           <h1>{name}</h1>
@@ -266,6 +267,8 @@ export function ProjectHome({
           <CrewFull bridge={bridge} state={state} workspace={workspace} run={run} name={name} repos={ws?.github?.length ?? 1} covered={covered} tab={tab} graph={graph} pick={picked?.run ?? null} onPick={(r, tag) => setPicked(r && tag ? { run: r, tag } : null)} bare />
         ) : tab === 'threads' ? (
           <Threads bridge={bridge} state={state} workspace={workspace} />
+        ) : tab === 'prototypes' ? (
+          <Prototypes key={workspace} bridge={bridge} workspace={workspace} />
         ) : tab === 'map' && !crewOn ? (
           <CrewOff bridge={bridge} workspace={workspace} on={() => {}} />
         ) : tab === 'map' ? (

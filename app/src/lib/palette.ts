@@ -245,7 +245,7 @@ export function paletteActions(
   for (const n of o.workspaces)
     out.push({ id: `project:${n}`, group: 'Workspaces', label: t('Open {project}', { project: projectName(n, o.names) }), hint: t('its roster, backlog and sessions'), run: () => h.openProject(n) })
   // The Project home (H0): Mod+P, in place of the boxes.
-  out.push({ id: 'home', group: 'Workspaces', label: t('Project home'), hint: t('Activity, Threads, Graph, Lanes, Board and Map'), keys: hint('project-view'), run: () => h.crewFull() })
+  out.push({ id: 'home', group: 'Workspaces', label: t('Project home'), hint: t('Activity, Threads, Graph, Lanes, Board, Map and Prototypes'), keys: hint('project-view'), run: () => h.crewFull() })
   out.push({ id: 'ws-new', group: 'Workspaces', label: t('New workspace'), run: h.newWorkspace })
   out.push({ id: 'import', group: 'Workspaces', label: t('Import projects…'), hint: t('the projects your other agents’ sessions ran in'), run: h.importProjects })
   out.push({ id: 'ws-settings', group: 'Workspaces', label: t('Workspace {n} settings', { n: o.active }), run: () => h.workspaceSettings(o.active) })
