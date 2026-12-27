@@ -4442,9 +4442,6 @@ pub struct WorkspaceView {
     /// its own (docs/crew.md, "Several tasks per mate").
     #[serde(default = "one_task")]
     pub mate_tasks: u32,
-    /// The daemon supports the phone's dedicated mate task limit route.
-    #[serde(default)]
-    pub mate_tasks_writable: bool,
     /// The first of `dirs`, for older clients.
     pub dir: Option<String>,
     /// The branch its first repository has checked out, for the Project

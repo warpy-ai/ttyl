@@ -445,7 +445,6 @@ impl Core {
             crew: s.crew,
             chat_with: s.chat_with,
             mate_tasks: s.mate_tasks.unwrap_or(1),
-            mate_tasks_writable: true,
             sources: s.sources,
             resolved,
             folders: folders.iter().map(|f| f.display().to_string()).collect(),

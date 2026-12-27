@@ -236,6 +236,15 @@ mod tests {
     }
 
     #[test]
+    fn hello_advertises_the_phone_mate_tasks_route() {
+        let j = Journal::new("mac".into());
+        let StreamEvent::Hello { caps, .. } = j.hello() else {
+            panic!("expected hello");
+        };
+        assert!(caps.iter().any(|cap| cap == "mate-tasks"));
+    }
+
+    #[test]
     fn hello_carries_api_level_and_min_client_level() {
         let j = Journal::new("mac".into());
         let json = serde_json::to_string(&j.hello()).unwrap();

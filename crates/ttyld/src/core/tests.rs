@@ -424,7 +424,6 @@ async fn mate_task_route_accepts_a_live_only_workspace_until_it_is_removed() {
     let (status, _, body) = api_with(&f.core, "PUT", route, r#"{"mate_tasks":2}"#).await;
     assert_eq!(status, 200);
     let view: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(view["mate_tasks_writable"], true);
     assert_eq!(view["mate_tasks"], 2);
     assert_eq!(f.core.workspace(4).unwrap().mate_tasks, 2);
 
