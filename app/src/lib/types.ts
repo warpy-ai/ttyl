@@ -322,7 +322,22 @@ export interface ImportedFrom {
   last_active: number
   /** The folder no longer exists, so it never resumes natively. */
   gone: boolean
+  /** Its history was read: there is text to replay. Older ttyld builds leave it out. */
+  kept?: boolean
+  /** No mate has carried the conversation on yet. Older ttyld builds leave it out. */
+  untouched?: boolean
+  /**
+   * Whether a pickup could carry the agent's own conversation on. An
+   * outlook, not a promise: the pickup still decides (#1080). Older ttyld
+   * builds leave it out, and then only `gone` is known.
+   */
+  resume?: ResumeOutlook
 }
+
+/** How an imported session would come back: natively, or replayed as history. */
+export type ResumeOutlook = { kind: 'native' } | { kind: 'history'; why: ResumeHistoryReason }
+
+export type ResumeHistoryReason = 'folder_gone' | 'history_pending' | 'carried_on'
 
 export interface SearchSource {
   title: string
@@ -985,8 +1000,10 @@ export interface Candidate {
   last_active: number
   /** Linked worktrees its sessions ran in. */
   worktrees: number
-  /** The project that already covers it. */
+  /** The project that already covers it: the first of `workspaces`. */
   workspace?: number | null
+  /** Every project whose folders resolve to this checkout, lowest first. Older ttyld builds leave it out. */
+  workspaces?: number[]
   /** New and active in the last 30 days. */
   ticked: boolean
 }
@@ -1029,6 +1046,12 @@ export interface ImportProgress {
   added: number
   /** Backlog sessions whose transcript changed since the last import. */
   refreshed: number
+  /** Backlog sessions already here and left alone. Older ttyld builds leave it out. */
+  unchanged?: number
+  /** Sessions whose history the agent couldn't replay; a later import retries. Older ttyld builds leave it out. */
+  pending?: number
+  /** Sessions with no owner message, or whose transcript went away. Older ttyld builds leave it out. */
+  left_out?: number
   error?: string | null
 }
 

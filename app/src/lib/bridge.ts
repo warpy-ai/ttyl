@@ -65,8 +65,8 @@ export type Show =
   | { kind: 'merge'; mate_id: string }
   | { kind: 'arrange' }
 
-/** A tab of one workspace's settings: its form, or its crew map (C8). */
-export type WorkspaceSection = 'general' | 'crew' | 'routines'
+/** A tab of one workspace's settings: its form, its crew map (C8), its routines, or the sessions other agents ran in its folders (#1081). */
+export type WorkspaceSection = 'general' | 'crew' | 'routines' | 'sessions'
 
 /** A settings page to open (windows.rs, `SettingsAsk`). */
 export interface SettingsAsk {

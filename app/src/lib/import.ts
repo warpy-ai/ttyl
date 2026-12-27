@@ -9,7 +9,7 @@ import type { Shell } from './bridge.ts'
 import { agentView } from './agents.ts'
 import { ago } from './inbox.ts'
 import { projectName } from './roster.ts'
-import type { Candidate, ImportProgress, ScanView, Unlisted } from './types.ts'
+import type { Candidate, ImportedFrom, ImportProgress, ResumeHistoryReason, ScanView, Unlisted } from './types.ts'
 import { t, tn } from './i18n/index.ts'
 
 /**
@@ -95,6 +95,79 @@ export function alreadyLabel(c: Candidate, names?: ReadonlyMap<number, string | 
   return c.workspace ? t('already a project: {name}', { name: projectName(c.workspace, names) }) : null
 }
 
+/**
+ * The same, in a project's own tab: a row this project already covers says
+ * what ticking it does, instead of promising a project (#1081, ask 4).
+ */
+export function scopedAlreadyLabel(c: Candidate, scope: ImportScope, names?: ReadonlyMap<number, string | null>): string | null {
+  if (covers(c, scope.workspace)) return t('already in this project — ticking it brings in anything new')
+  const others = coveringWorkspaces(c).filter((n) => n !== scope.workspace)
+  return others.length ? t('already a project: {name}', { name: projectName(others[0]!, names) }) : null
+}
+
+// ---- one project's own view of the scan (#1081) --------------------------
+
+/** The project a tab imports into, and the folders its mates work in. */
+export interface ImportScope {
+  workspace: number
+  /** `dirs` plus what the project's sources resolve to. */
+  dirs: string[]
+}
+
+/** Every project whose folders resolve to the candidate; older ttyld builds say only the lowest. */
+export const coveringWorkspaces = (c: Candidate): number[] => (c.workspaces?.length ? c.workspaces : c.workspace ? [c.workspace] : [])
+
+/** Whether project `n` already covers the candidate. */
+export const covers = (c: Candidate, n: number): boolean => coveringWorkspaces(c).includes(n)
+
+/**
+ * `a` is `b`, sits inside it, or holds it. Both are shortened first, so a
+ * project whose folder reads `~/code/shop` still matches a candidate ttyld
+ * reports as `/Users/you/code/shop`.
+ */
+export function related(a: string, b: string): boolean {
+  const [x, y] = [shortPath(a).replace(/\/+$/, ''), shortPath(b).replace(/\/+$/, '')]
+  return !!x && !!y && (x === y || x.startsWith(`${y}/`) || y.startsWith(`${x}/`))
+}
+
+/** A group of rows in the project's tab. */
+export interface ImportGroup {
+  id: 'mine' | 'nearby'
+  title: string
+  note: string
+  rows: Candidate[]
+}
+
+/**
+ * The scan as one project sees it: the candidates its own folders cover,
+ * then the folders under or around them that no project covers yet, each
+ * offered as "add this folder to the project and bring its sessions in".
+ * Both keep the scan's order, newest first.
+ */
+export function scopedGroups(candidates: Candidate[], scope: ImportScope): ImportGroup[] {
+  const mine = candidates.filter((c) => covers(c, scope.workspace))
+  const nearby = candidates.filter((c) => !coveringWorkspaces(c).length && scope.dirs.some((d) => related(c.path, d)))
+  const groups: ImportGroup[] = []
+  if (mine.length)
+    groups.push({
+      id: 'mine',
+      title: t('In this project’s folders'),
+      note: t('What other agents ran where this project’s mates work. Bringing one in adds its sessions to this project’s backlog.'),
+      rows: mine,
+    })
+  if (nearby.length)
+    groups.push({
+      id: 'nearby',
+      title: t('Folders around it that no project covers'),
+      note: t('Bringing one in adds the folder to this project as well as its sessions.'),
+      rows: nearby,
+    })
+  return groups
+}
+
+/** The tab's import button: "Bring in 5 folders". */
+export const bringInLabel = (n: number): string => (n ? tn(n, 'Bring in {n} folder', 'Bring in {n} folders') : t('Bring in'))
+
 /** A folder under the home folder as `~/…`. */
 export const shortPath = (path: string): string => path.replace(/^\/Users\/[^/]+(?=\/|$)/, '~')
 
@@ -127,14 +200,58 @@ export function scanNotes(v: ScanView): string[] {
   return out
 }
 
+/**
+ * What an ended import left alone, from #1080: the refreshed, the ones
+ * already here, and the ones it couldn't read. Empty on an older ttyld,
+ * which reports none of them.
+ */
+export function tallyParts(p: ImportProgress): string[] {
+  const out: string[] = []
+  // Each form holds for any count in English; pt-BR writes them count-free.
+  if (p.refreshed) out.push(t('{n} refreshed', { n: p.refreshed }))
+  if (p.unchanged) out.push(t('{n} already here', { n: p.unchanged }))
+  if (p.left_out) out.push(t('{n} left out', { n: p.left_out }))
+  if (p.pending) out.push(t("{n} couldn't be read yet", { n: p.pending }))
+  return out
+}
+
 /** How a sent import stands: `undefined` progress is one still waiting its turn. */
 export function progressLine(p: ImportProgress | undefined, names?: ReadonlyMap<number, string | null>): string {
   if (!p) return t('waiting…')
   if (p.state === 'failed') return t("couldn't import: {error}", { error: p.error ?? t('it failed') })
   if (p.state === 'running') return p.of ? t('importing… {done} of {of}', { done: p.done, of: p.of }) : t('importing…')
-  return p.workspace
+  const head = p.workspace
     ? tn(p.added, 'done: {n} new session in {project}', 'done: {n} new sessions in {project}', { project: projectName(p.workspace, names) })
     : tn(p.added, 'done: {n} new session', 'done: {n} new sessions')
+  const rest = tallyParts(p)
+  // A pending history isn't lost: the next import of the same project retries it.
+  const tail = p.pending ? ` — ${t('the next import tries again')}` : ''
+  return rest.length ? `${head}, ${rest.join(', ')}${tail}` : head
+}
+
+// ---- resumable or history-only (#1080, ask 5) ---------------------------
+
+const HISTORY_WHY: Record<ResumeHistoryReason, () => string> = {
+  folder_gone: () => t('history only: the folder is gone'),
+  history_pending: () => t('history only: its history hasn’t been read yet'),
+  carried_on: () => t('history only: a mate already carried it on'),
+}
+
+/** An imported session's badge: whether a pickup could carry the agent's own conversation on. */
+export interface ResumeBadge {
+  native: boolean
+  label: string
+}
+
+/**
+ * The badge for an imported session, or `null` when nothing is known: an
+ * older ttyld reports only `gone`, and says nothing about the rest.
+ */
+export function resumeBadge(from: ImportedFrom | null | undefined): ResumeBadge | null {
+  if (!from) return null
+  const outlook = from.resume ?? (from.gone ? ({ kind: 'history', why: 'folder_gone' } as const) : null)
+  if (!outlook) return null
+  return outlook.kind === 'native' ? { native: true, label: t('can carry on where it left off') } : { native: false, label: HISTORY_WHY[outlook.why]() }
 }
 
 // ---- imports as they go: kept while the sheet is closed ------------------
@@ -183,8 +300,19 @@ const PER_REQUEST = 64
  * Sends `keys` to `POST /v1/import`, 64 to a request, and their rows wait
  * for ttyld's progress. `taken` hears the keys of each request ttyld took.
  * A refused request takes back its rows and the rest, and throws.
+ *
+ * `into` names the project each key goes into (#1068): the project's own tab
+ * sends its own number for every row, and a sheet that grows a per-row
+ * destination answers per key. Without it ttyld makes a project of its own,
+ * as it always has. A folder a project already covers goes to that project
+ * whatever is sent (core/import.rs, `import_project`).
  */
-export async function startImport(bridge: Shell, keys: string[], taken: (keys: string[]) => void = () => {}): Promise<void> {
+export async function startImport(
+  bridge: Shell,
+  keys: string[],
+  taken: (keys: string[]) => void = () => {},
+  into: (key: string) => number | null | undefined = () => null,
+): Promise<void> {
   if (!keys.length) return
   follow(bridge)
   const next = new Map(progress)
@@ -193,7 +321,12 @@ export async function startImport(bridge: Shell, keys: string[], taken: (keys: s
   for (let at = 0; at < keys.length; at += PER_REQUEST) {
     const batch = keys.slice(at, at + PER_REQUEST)
     try {
-      await bridge.api('POST', '/v1/import', { projects: batch.map((key) => ({ key })) })
+      await bridge.api('POST', '/v1/import', {
+        projects: batch.map((key) => {
+          const workspace = into(key)
+          return workspace ? { key, workspace } : { key }
+        }),
+      })
     } catch (e) {
       const back = new Map(progress)
       for (const k of keys.slice(at)) back.delete(k)

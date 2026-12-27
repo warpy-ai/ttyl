@@ -4,10 +4,12 @@
 // routines (docs/DESIGN.md, "Workspace settings"). Variable values are
 // write-only: ttyld keeps them in a private file and only ever reports their
 // names. "New routine…" from a mate's or a workspace's menu lands here with
-// `schedule`, on the routine form. A saved workspace has three tabs (C8),
+// `schedule`, on the routine form. A saved workspace has four tabs (C8),
 // heading the card they switch (R6): General, the form; Crew map, with the
 // Crew on switch, the way to the map, how many tasks a mate takes at once,
-// the coding team, the project's memory and the cleanup; and Routines. The Crew tab's
+// the coding team, the project's memory and the cleanup; Routines; and
+// Sessions, what other agents ran in the project's folders and bringing it
+// in (#1081). The Crew tab's
 // "Crew map" link opens the second.
 
 import { useCallback, useEffect, useState } from 'react'
@@ -22,6 +24,7 @@ import { rowsToEnv, sameChoices, sourcesOf, type EnvRow, type RepoChoice } from 
 import { resolveRepos } from './NewWorkspace.tsx'
 import { WorkspaceTeam } from './Team.tsx'
 import { RoutineForm, WorkspaceRoutines } from './Routines.tsx'
+import { WorkspaceSessions } from './WorkspaceSessions.tsx'
 import { EnvEditor, RepoPicker, useFolderInfo } from './WorkspaceFields.tsx'
 import { Card, Field, Page, Row, Seg, Switch } from '../components/SettingsKit.tsx'
 import { t, tn, tx } from '../lib/i18n/index.ts'
@@ -353,9 +356,9 @@ export function WorkspaceSettings({
   const tabRow = current && !composing && (
     <div className="set-ws-tabrow">
       <div className="seg set-ws-tabs" role="tablist" aria-label={t('Workspace settings')}>
-        {(['general', 'crew', 'routines'] as const).map((k) => (
+        {(['general', 'crew', 'routines', 'sessions'] as const).map((k) => (
           <button key={k} type="button" role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => setTab(k)}>
-            {k === 'general' ? t('General') : k === 'crew' ? t('Crew map') : t('Routines')}
+            {k === 'general' ? t('General') : k === 'crew' ? t('Crew map') : k === 'routines' ? t('Routines') : t('Sessions')}
           </button>
         ))}
       </div>
@@ -376,7 +379,9 @@ export function WorkspaceSettings({
         {listCard}
         <div className={`set-ws-main${current && !composing && shown !== 'general' ? ' set-card' : ''}`}>
           {current && !composing && shown !== 'general' && tabRow}
-          {current && !composing && shown === 'routines' ? (
+          {current && !composing && shown === 'sessions' ? (
+            <WorkspaceSessions bridge={bridge} workspace={current} />
+          ) : current && !composing && shown === 'routines' ? (
             <WorkspaceRoutines bridge={bridge} mates={mates} workspaces={list} workspace={workspace} />
           ) : current && !composing && shown === 'crew' ? (
             <>

@@ -13,6 +13,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import { agentOf, agentView } from '../lib/agents.ts'
 import { pickUp, pickupActions, useBacklog } from '../lib/backlog.ts'
 import { Glyph } from '../lib/glyphs.tsx'
+import { resumeBadge } from '../lib/import.ts'
 import { ago } from '../lib/inbox.ts'
 import { hint, keyIndex, keyLabel, matches, type KeyId } from '../lib/keys.ts'
 import type { PaletteAction } from '../lib/palette.ts'
@@ -459,6 +460,9 @@ const BacklogItem = memo(function BacklogItem({ s, first, now }: { s: SessionVie
   const from = s.imported
   const folder = from && !sameFolder(from.folder, first) ? from.folder : null
   const agent = sessionAgent(s)
+  // Whether a pickup could carry the agent's own conversation on (#1080):
+  // an older ttyld says only that the folder is gone.
+  const badge = resumeBadge(from)
   return (
     <>
       <span className="ag mono" title={agentName(agent)}>
@@ -468,7 +472,7 @@ const BacklogItem = memo(function BacklogItem({ s, first, now }: { s: SessionVie
         <b>{s.title}</b>
         <small>
           {folder && <span className="mono">{folder} · </span>}
-          {from?.gone && <span className="gone">{t('folder gone')} · </span>}
+          {badge && <span className={badge.native ? 'resumes' : 'gone'}>{badge.label} · </span>}
           {ago(lastActive(s), now)}
         </small>
       </span>

@@ -20,6 +20,7 @@ The daemon behind them is `app/src/lib/demo.ts`.
 | `?catalog=signed-out` | A mate whose agent is signed out: the chat's sign-in card (`.sign-in`). Any line ending in Enter in its terminal finishes the login. |
 | `?window=settings&tab=<page>` | A settings window on one page. |
 | `?sheet=setup`, `?sheet=import` | The main window opening on a sheet. |
+| `?import=project` | Two more import candidates in the demo's first project, `ttyl`: the checkout itself, which project 1 already covers, and `ios` under it, which no project covers. The fixture for Workspace Settings → Sessions (#1081), whose two groups are those two cases. Pair it with `?window=settings&tab=workspaces`. |
 | `?story` | The recorded demo story (`docs/DEMO.md`). |
 | `?browser` | The in-app browser surfaces. |
 

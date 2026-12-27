@@ -1135,3 +1135,50 @@ async fn live_recall() {
         other => panic!("no answer: {other:?}"),
     }
 }
+
+/// Every file under `dir`, with its bytes and when it was last written.
+fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>, SystemTime)> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(at) = stack.pop() {
+        for entry in std::fs::read_dir(&at).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            if entry.file_type().unwrap().is_dir() {
+                stack.push(path);
+            } else {
+                let meta = std::fs::metadata(&path).unwrap();
+                let bytes = std::fs::read(&path).unwrap();
+                out.push((path, bytes, meta.modified().unwrap()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The import only reads the agents' own history: no transcript is written,
+/// moved or removed, by a first import or by the retry a second one makes
+/// (#1081, "Original history is untouched").
+#[tokio::test]
+async fn an_import_writes_nothing_in_the_agents_own_folders() {
+    let fx = Fx::new();
+    let shop = fx.repo("shop");
+    fx.claude(&shop, "fix the login redirect");
+    gemini(&fx, &shop, "g-1", &[("user", "why is the build slow")]);
+    rollout(
+        &fx,
+        "th-cart",
+        &shop,
+        &[("user", "the cart totals are off")],
+    );
+    let before = tree(&fx.home);
+    assert!(before.len() > 3, "the fixture wrote no transcripts");
+
+    fx.import_one(&shop).await;
+    let after_one = tree(&fx.home);
+    fx.import_one(&shop).await;
+
+    assert_eq!(after_one, before);
+    assert_eq!(tree(&fx.home), before);
+}

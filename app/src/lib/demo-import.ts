@@ -4,6 +4,11 @@
 // lists its sessions after 4 s, the newest project among them, above the
 // cursor. An import moves along in steps and makes the project, so the
 // next scan marks it "already a project".
+//
+// `?import=project` adds two folders of the demo's first project, `ttyl`:
+// the checkout itself, which project 1 already covers, and `ios` under it,
+// which no project covers. They are the fixture for Workspace Settings'
+// Sessions tab (#1081), whose two groups are exactly those two cases.
 
 import type { Candidate, ImportProgress, ScanView, StreamEvent } from './types.ts'
 
@@ -22,14 +27,21 @@ interface Hooks {
   createWorkspace(name: string, dir: string): number
 }
 
+/** `?import=project`: the first project's own folders are among the candidates. */
+const scoped = (): boolean => (typeof location === 'undefined' ? false : new URLSearchParams(location.search).get('import') === 'project')
+
 export function createDemoImport({ emit, createWorkspace }: Hooks) {
-  /** Projects that cover a candidate, by key: workspace 2 is the demo's `site`. */
-  const covered = new Map<string, number>([['inode:16777232:5120', 2]])
+  /** Projects that cover a candidate, by key: workspace 2 is the demo's `site`, 1 its `ttyl`. */
+  const covered = new Map<string, number>([
+    ['inode:16777232:5120', 2],
+    ['inode:16777232:3301', 1],
+  ])
   let scans = 0
 
-  const candidate = (c: Omit<Candidate, 'ticked' | 'workspace'>): Candidate => {
+  const candidate = (c: Omit<Candidate, 'ticked' | 'workspace' | 'workspaces'>): Candidate => {
     const workspace = covered.get(c.key) ?? null
-    return { ...c, workspace, ticked: !workspace && c.recent > 0 }
+    // ttyld 1080 lists every covering project; the demo's folders are each in one.
+    return { ...c, workspace, workspaces: workspace ? [workspace] : [], ticked: !workspace && c.recent > 0 }
   }
 
   /** The candidates, newest first: the files' alone, or with Antigravity's sessions. */
@@ -91,6 +103,34 @@ export function createDemoImport({ emit, createWorkspace }: Hooks) {
         worktrees: 0,
       }),
     ]
+    if (scoped())
+      list.push(
+        candidate({
+          key: 'inode:16777232:3301',
+          path: '/Users/you/code/ttyl',
+          name: 'ttyl',
+          repo: 'warpy-ai/ttyl',
+          agents: [
+            { agent: 'codex', sessions: 9, recent: 7 },
+            { agent: 'gemini', sessions: 4, recent: 1 },
+          ],
+          sessions: 13,
+          recent: 8,
+          last_active: now - 4 * HOUR,
+          worktrees: 1,
+        }),
+        candidate({
+          key: 'inode:16777232:3418',
+          path: '/Users/you/code/ttyl/ios',
+          name: 'ios',
+          repo: null,
+          agents: [{ agent: 'claude', sessions: 6, recent: 6 }],
+          sessions: 6,
+          recent: 6,
+          last_active: now - 9 * HOUR,
+          worktrees: 0,
+        }),
+      )
     if (antigravity)
       list.push(
         candidate({
