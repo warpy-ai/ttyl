@@ -672,6 +672,126 @@ esac
     );
 }
 
+/// `complete` as the mate calls it: the text it gets, or the refusal.
+#[cfg(unix)]
+fn close(f: &Fixture, id: &str, conn: u64, outcome: Option<&str>) -> Result<String, String> {
+    match f.core.channel_frame(
+        id,
+        conn,
+        ChannelFrame::Complete {
+            req: 8,
+            epoch: None,
+            note: None,
+            outcome: outcome.map(Into::into),
+        },
+    ) {
+        Some(DaemonFrame::Answer { text, .. }) => Ok(text),
+        Some(DaemonFrame::Ack { ok: true, .. }) => Ok(String::new()),
+        Some(DaemonFrame::Ack { error, .. }) => Err(error.unwrap_or_default()),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+/// #1075's run: the mate handed its fix back to review, then closed its task
+/// while CI ran, and the review never came.
+#[cfg(unix)]
+#[tokio::test]
+async fn closing_a_task_keeps_the_review_it_handed_on_while_ci_runs() {
+    let f = fixture();
+    team_on(&f);
+    set_map(&f, "ci_green");
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let rev = named(&f.core, "review", None);
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (_rc, _rrx) = connect(&f.core, &rev.id);
+    hand(&f, &pm.id, pc, "implement", "Implement the change", None).unwrap();
+    arrive(&f, &eng.id);
+    hand(&f, &eng.id, ec, "review", "Review example/app#42", None).unwrap();
+    let state = || -> String {
+        f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT src.state FROM crew_review_ci gate
+                 JOIN crew_claims src ON src.id = gate.claim_id",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let report = |status: &str| {
+        let report = serde_json::json!([{"repo": "example/app", "number": 42, "head": null,
+                                         "status": status, "checks": []}]);
+        f.core
+            .lock()
+            .db
+            .execute(
+                "UPDATE crew_review_ci SET report = ?1",
+                [report.to_string()],
+            )
+            .unwrap();
+    };
+
+    // Before the first look at GitHub, and while CI runs or can't be read.
+    let said = close(&f, &eng.id, ec, None).unwrap();
+    assert!(said.contains("waits for required CI"), "{said}");
+    for status in ["waiting for required CI", "unreadable"] {
+        report(status);
+        assert!(!close(&f, &eng.id, ec, Some("done")).unwrap().is_empty());
+        assert_eq!(state(), "claimed", "{status}");
+    }
+    // Another handoff in the run doesn't end it either.
+    hand(&f, &eng.id, ec, &format!("#{}", pm.number), "FYI", None).unwrap();
+    assert_eq!(state(), "claimed");
+
+    // What can't pass by itself is the mate's to fix, or to call off.
+    for status in [
+        "failed",
+        "not ready for review",
+        "no required checks configured",
+    ] {
+        report(status);
+        let why = close(&f, &eng.id, ec, None).unwrap_err();
+        assert!(why.contains(status) && why.contains("`blocked`"), "{why}");
+        assert_eq!(state(), "claimed", "{status}");
+    }
+
+    // With the pull request merged there is nothing left to review.
+    report("not open");
+    assert_eq!(close(&f, &eng.id, ec, None).unwrap(), "");
+    assert_eq!(state(), "completed");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_mate_can_call_off_a_review_handoff_that_waits_for_ci() {
+    let f = fixture();
+    team_on(&f);
+    set_map(&f, "ci_green");
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let _rev = named(&f.core, "review", None);
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    hand(&f, &pm.id, pc, "implement", "Implement the change", None).unwrap();
+    arrive(&f, &eng.id);
+    hand(&f, &eng.id, ec, "review", "Review example/app#42", None).unwrap();
+    close(&f, &eng.id, ec, Some("blocked")).unwrap();
+    let open: i64 = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM crew_claims WHERE mate_id = ?1 AND state = 'claimed'",
+            [&eng.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(open, 0);
+}
+
 /// Run against the implementation PR while its required jobs are pending.
 /// The fixture uses the real tick and GitHub CLI with an isolated crew database.
 #[tokio::test]

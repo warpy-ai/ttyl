@@ -1031,8 +1031,11 @@ impl Core {
     ) -> Result<()> {
         sessions::note_run(&inner.db, &h.run, h.workspace, &h.task, h.at)?;
         sessions::hand_over(&inner.db, &h.from, &h.run, keep)?;
-        // Handing off ends the sender's claim, unless it goes on after.
-        if !keep {
+        // Handing off ends the sender's claim, unless it goes on after, or
+        // its review handoff waits for CI: that one ends it.
+        let parked = crew_review_ci::parked(&inner.db, &h.from, Some(&h.run))
+            == Some(crew_review_ci::Parked::Waits);
+        if !keep && !parked {
             crew_claims::complete(
                 &inner.db,
                 &h.from,

@@ -3568,17 +3568,18 @@ impl Core {
                     outcome,
                 } => {
                     let run = factory::current_run(&inner, mate_id);
-                    (
-                        req,
-                        Self::on_complete(
-                            &inner.db,
-                            mate_id,
-                            run.as_deref(),
-                            epoch,
-                            note.as_deref(),
-                            outcome.as_deref(),
-                        ),
-                    )
+                    let ended = Self::on_complete(
+                        &inner.db,
+                        mate_id,
+                        run.as_deref(),
+                        epoch,
+                        note.as_deref(),
+                        outcome.as_deref(),
+                    );
+                    match ended {
+                        Ok(Some(text)) => return Some(DaemonFrame::Answer { req, text }),
+                        ended => (req, ended.map(|_| ())),
+                    }
                 }
                 ChannelFrame::Reply {
                     req,

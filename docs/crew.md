@@ -265,6 +265,12 @@ turn ends. If the mate is gone, the task goes back to the front of its stage
 queue with the answer in its context. A mate that reports `blocked` after its
 claim lapsed gets the task back while it is still queued.
 
+A review handoff held for required CI closes its task by itself: `complete`
+leaves the task open and says so while CI can still pass. When CI failed or
+the pull request isn't ready, `complete` is refused with the reason; the mate
+fixes it, or ends the task as `blocked` or `failed`, which calls the review
+off. With the pull request merged or closed the task closes as usual.
+
 A mate that splits its task up passes `keep: true` with each `handoff`, so its
 own task stays with it, and then waits on the task ids. A permission prompt
 isn't a wait: it stops the turn midway, so its mate stays busy.

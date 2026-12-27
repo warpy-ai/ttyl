@@ -1037,12 +1037,13 @@ args: unknown,
     }
     case 'complete': {
       const a = ArgsSchemas.complete.parse(args)
-      await hub.request({
+      // ttyld answers with text when the claim stays: its review handoff waits for CI.
+      const kept = await hub.request({
         type: 'complete',
         ...(a.note?.trim() ? { note: a.note.trim() } : {}),
         ...(a.outcome ? { outcome: a.outcome } : {}),
       })
-      return 'claim released'
+      return kept || 'claim released'
     }
     case 'start_branch': {
       const a = ArgsSchemas.start_branch.parse(args)

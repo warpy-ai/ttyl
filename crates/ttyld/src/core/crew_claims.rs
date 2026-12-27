@@ -25,6 +25,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::crew_queue::{AFFINITY_MS, RELEASED, REWORK};
+use super::crew_review_ci::{self, Parked};
 use super::crew_tasks::{self, Outcome};
 use super::factory::Handing;
 use super::{crew, crew_events, now_ms, truncate, Core, Status};
@@ -639,6 +640,8 @@ pub(super) fn complete_claim(db: &Connection, claim_id: &str, reason: &str) -> b
 
 impl Core {
     /// The `complete` tool: the mate's claim is done without a handoff.
+    /// Answers with what to tell the mate when the claim stays: its review
+    /// handoff waits for CI, and only the open claim turns it into a review.
     pub(super) fn on_complete(
         db: &Connection,
         mate_id: &str,
@@ -646,15 +649,35 @@ impl Core {
         epoch: Option<i64>,
         note: Option<&str>,
         outcome: Option<&str>,
-    ) -> Result<(), String> {
+    ) -> Result<Option<String>, String> {
         let outcome = Outcome::parse(outcome)?;
         fence(db, mate_id, run, epoch, "complete")?;
+        // `failed` and `blocked` call the handoff off with the task.
+        if outcome == Outcome::Done {
+            match crew_review_ci::parked(db, mate_id, run) {
+                Some(Parked::Waits) => {
+                    return Ok(Some(
+                        "Nothing to close: your review handoff waits for required CI. Once it \
+                         passes, the review starts and your task closes by itself. End your turn."
+                            .into(),
+                    ))
+                }
+                Some(Parked::Stuck(why)) => {
+                    return Err(format!(
+                        "your review handoff is on hold, and closing the task would lose it: \
+                         {why}. Fix that: ttyl checks again and hands it on once CI is green. If \
+                         you can't, call `complete` with outcome `blocked` and say why"
+                    ))
+                }
+                Some(Parked::Over) | None => {}
+            }
+        }
         let reason = note
             .map(|n| truncate(n.trim(), 200))
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| "completed".into());
         if complete(db, mate_id, run, outcome, &reason) {
-            Ok(())
+            Ok(None)
         } else {
             Err("you hold no claim to complete".into())
         }
