@@ -222,7 +222,11 @@ impl Core {
             .filter(|f| f.last >= since)
             .collect();
         sessions.sort_by_key(|f| std::cmp::Reverse(f.last));
-        let n = match candidate.workspace {
+        let covering = p
+            .workspace
+            .filter(|n| candidate.workspaces.contains(n))
+            .or(candidate.workspace);
+        let n = match covering {
             Some(n) => n,
             None => {
                 let core = Arc::clone(self);

@@ -836,6 +836,35 @@ async fn an_import_into_an_existing_project_adds_to_it() {
 }
 
 #[tokio::test]
+async fn an_import_prefers_the_requested_project_for_a_shared_checkout() {
+    let fx = Fx::new();
+    let shop = fx.repo("shop");
+    fx.claude(&shop, "fix the login redirect");
+    let make_project = || {
+        fx.core
+            .create_workspace(ttyl_api::api::PutWorkspace {
+                dirs: Some(vec![shop.display().to_string()]),
+                ..Default::default()
+            })
+            .unwrap()
+            .workspace
+            .n
+    };
+    let lower = make_project();
+    let higher = make_project();
+    assert!(lower < higher);
+
+    let progress = fx.import(&[(&shop, Some(higher))]).await;
+
+    let end = progress.last().unwrap();
+    assert_eq!(end.state, ImportState::Done, "{end:?}");
+    assert_eq!(end.workspace, Some(higher));
+    assert_eq!(end.added, 1);
+    assert!(fx.sessions(lower).is_empty());
+    assert_eq!(fx.sessions(higher)[0].title, "fix the login redirect");
+}
+
+#[tokio::test]
 #[cfg(unix)]
 async fn a_load_that_fails_leaves_pending_and_the_next_import_fills_it() {
     use axum::body::{to_bytes, Body};

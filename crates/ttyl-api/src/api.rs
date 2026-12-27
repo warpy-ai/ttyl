@@ -6147,8 +6147,10 @@ pub struct ImportRequest {
 pub struct ImportProject {
     /// The candidate's `key`.
     pub key: String,
-    /// The project to bring it into when none covers it yet; it gains the
-    /// checkout as a folder. `None` makes a new project.
+    /// The preferred project. If it covers the checkout, import there.
+    /// Otherwise, use the lowest-numbered covering project. If none covers
+    /// the checkout, add it as a folder to the requested project or create
+    /// a new project when this is `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<u32>,
 }
