@@ -25,7 +25,7 @@ const MAX_COMMENT_CHARS: usize = 4_000;
 const MAX_QUOTE_CHARS: usize = 120;
 
 /// What happened to the doc's source file on an edit.
-enum SourceFile {
+pub(super) enum SourceFile {
     Written,
     /// It no longer held the edited version, or isn't a plain file.
     LeftAlone,
@@ -403,7 +403,7 @@ fn doc_only(a: &ArtifactView) -> Result<()> {
 
 /// Writes `text` over `source` when it's a plain file still holding
 /// `before`.
-fn write_source(source: &Path, before: &[u8], text: &[u8]) -> SourceFile {
+pub(super) fn write_source(source: &Path, before: &[u8], text: &[u8]) -> SourceFile {
     let plain = std::fs::symlink_metadata(source).is_ok_and(|m| m.is_file());
     if plain
         && std::fs::read(source).is_ok_and(|b| b == before)

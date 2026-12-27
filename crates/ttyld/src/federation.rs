@@ -1895,6 +1895,9 @@ fn forwarded(ev: &StreamEvent) -> bool {
         | Remote { .. }
         | Hosts { .. }
         | ArtifactDraft { .. }
+        | Prototype { .. }
+        | PrototypeRemoved { .. }
+        | PrototypeDraft { .. }
         | StepInput { .. }
         | TurnChanges { .. }
         | Appearance { .. }

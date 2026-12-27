@@ -53,7 +53,7 @@ fn kind_of(path: &Path, ext: &str, bytes: &[u8]) -> Result<ArtifactKind> {
 }
 
 /// One line of at most [`MAX_TITLE_CHARS`], or `None` when blank.
-fn clean_title(t: &str) -> Option<String> {
+pub(super) fn clean_title(t: &str) -> Option<String> {
     let t: String = t
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -579,8 +579,9 @@ impl Core {
         session_of(&self.lock().db, id)
     }
 
-    /// Artifacts, most recently updated first, from one workspace or one
-    /// mate when given.
+    /// The mates' artifacts, most recently updated first, from one workspace
+    /// or one mate when given. A page drawn on the Prototypes board has no
+    /// mate and is listed there (core/prototypes.rs).
     pub fn artifacts(
         &self,
         workspace: Option<u32>,
@@ -589,7 +590,8 @@ impl Core {
         let inner = self.lock();
         Ok(views(
             &inner.db,
-            "WHERE (?1 IS NULL OR workspace_id = ?1) AND (?2 IS NULL OR mate_id = ?2)
+            "WHERE mate_id != '' AND (?1 IS NULL OR workspace_id = ?1)
+                   AND (?2 IS NULL OR mate_id = ?2)
              ORDER BY updated_at DESC",
             params![workspace, mate_id],
         )?)
@@ -690,6 +692,14 @@ impl Core {
     pub fn delete_artifact(&self, id: &str) -> Result<()> {
         let (mate_id, source): (String, String) = {
             let inner = self.lock();
+            let on_board: Option<(String, u32)> = inner
+                .db
+                .query_row(
+                    "SELECT id, workspace_id FROM prototypes WHERE artifact_id = ?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
             let tx = inner.db.unchecked_transaction()?;
             let found = tx
                 .query_row(
@@ -703,14 +713,19 @@ impl Core {
             tx.execute("DELETE FROM artifact_versions WHERE artifact_id = ?1", [id])?;
             tx.execute("DELETE FROM artifact_grants WHERE artifact_id = ?1", [id])?;
             tx.execute("DELETE FROM artifact_state WHERE artifact_id = ?1", [id])?;
+            tx.execute("DELETE FROM prototypes WHERE artifact_id = ?1", [id])?;
             tx.commit()?;
+            if let Some((id, workspace)) = on_board {
+                self.emit(StreamEvent::PrototypeRemoved { id, workspace });
+            }
             found
         };
         let source = Path::new(&source);
-        if self
-            .artifact_folders(&mate_id)
-            .iter()
-            .any(|d| source.parent() == Some(d.as_path()))
+        if !mate_id.is_empty()
+            && self
+                .artifact_folders(&mate_id)
+                .iter()
+                .any(|d| source.parent() == Some(d.as_path()))
         {
             let _ = std::fs::remove_file(source);
         }
@@ -721,7 +736,8 @@ impl Core {
     }
 
     pub(super) fn emit_artifact(&self, inner: &Inner, id: &str) -> Result<()> {
-        if let Some(artifact) = views(&inner.db, "WHERE id = ?1", [id])?.pop() {
+        let found = views(&inner.db, "WHERE id = ?1 AND mate_id != ''", [id])?.pop();
+        if let Some(artifact) = found {
             self.emit(StreamEvent::Artifact { artifact });
         }
         Ok(())
@@ -745,7 +761,7 @@ pub(super) fn session_of(db: &Connection, id: &str) -> Result<Option<String>> {
 
 /// Drops the oldest versions past [`MAX_ARTIFACT_VERSIONS`], never the
 /// first, and returns their files.
-fn prune(db: &Connection, id: &str) -> rusqlite::Result<Vec<PathBuf>> {
+pub(super) fn prune(db: &Connection, id: &str) -> rusqlite::Result<Vec<PathBuf>> {
     let old: Vec<(u32, String)> = db
         .prepare(
             "SELECT n, path FROM artifact_versions WHERE artifact_id = ?1 AND n > 1
@@ -814,7 +830,7 @@ pub(crate) fn as_attachment(
 
 /// Artifacts matching `filter` (a `WHERE` clause and what follows), with
 /// their versions oldest first.
-fn views(
+pub(super) fn views(
     db: &Connection,
     filter: &str,
     args: impl rusqlite::Params,

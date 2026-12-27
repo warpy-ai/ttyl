@@ -2268,7 +2268,15 @@ async fn main() -> anyhow::Result<()> {
                         a.mate_id, a.id, a.latest, a.title
                     ),
                     // A draft is text still being written: the version follows as `artifact`.
+                    StreamEvent::Prototype { prototype: p } => println!(
+                        "prototype {} ({}): {}",
+                        p.id,
+                        p.title,
+                        p.runs.last().map_or("added", |r| r.state.as_str())
+                    ),
+                    StreamEvent::PrototypeRemoved { id, .. } => println!("prototype {id} removed"),
                     StreamEvent::ArtifactDraft { .. }
+                    | StreamEvent::PrototypeDraft { .. }
                     | StreamEvent::StepInput { .. }
                     | StreamEvent::TurnChanges { .. } => {}
                     StreamEvent::ArtifactComment { comment: c } => println!(

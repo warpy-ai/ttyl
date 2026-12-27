@@ -376,6 +376,8 @@ pub struct Core {
     agents: Arc<crate::agents::Catalog>,
     /// Free places for quick calls (core/quick.rs).
     quick_slots: tokio::sync::Semaphore,
+    /// The run going on each prototype (core/prototypes.rs), by its id.
+    drawings: prototypes::Drawings,
     /// Quick-call workers started ahead for the router (core/quick.rs).
     warm: quick::Warm,
     /// How long the router waits for its answer (core/router.rs), in ms.
@@ -519,6 +521,7 @@ impl Core {
         )?;
         consolidate::end_at_start(&db, &cfg.memory_dir, now)?;
         captain_coding::interrupt_at_start(&db, now)?;
+        prototypes::interrupt_at_start(&db, now)?;
         let (events, _) = broadcast::channel(1024);
         agents.publish_to(events.clone());
         let browsers = crate::browser::Browsers::new(&cfg.data_dir);
@@ -568,6 +571,7 @@ impl Core {
             captain_coding_start: Default::default(),
             agents,
             quick_slots: tokio::sync::Semaphore::new(quick::SLOTS),
+            drawings: Mutex::new(HashMap::new()),
             warm: quick::Warm::default(),
             router_deadline_ms: router::deadline_from_env().into(),
             importing: tokio::sync::Mutex::new(()),
@@ -5995,6 +5999,7 @@ mod placed;
 mod plugins;
 mod pr_sets;
 mod profiles;
+mod prototypes;
 mod prs;
 pub mod quick;
 mod recall;

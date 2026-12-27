@@ -714,6 +714,9 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         | StreamEvent::WorkspaceRemoved { .. }
         | StreamEvent::Artifact { .. }
         | StreamEvent::ArtifactDraft { .. }
+        | StreamEvent::Prototype { .. }
+        | StreamEvent::PrototypeRemoved { .. }
+        | StreamEvent::PrototypeDraft { .. }
         | StreamEvent::StepInput { .. }
         | StreamEvent::TurnChanges { .. }
         | StreamEvent::ArtifactComment { .. } => {}

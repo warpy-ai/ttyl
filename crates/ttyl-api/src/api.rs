@@ -1415,6 +1415,153 @@ pub struct ArtifactView {
     pub grants: Vec<ArtifactGrant>,
 }
 
+/// A page on a project's Prototypes board (ttyld core/prototypes.rs): where
+/// it lies, the artifact holding its versions, and the runs that drew them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PrototypeView {
+    pub id: String,
+    pub workspace_id: u32,
+    pub title: String,
+    /// Its place on the board and the size its page is drawn at, in CSS
+    /// pixels.
+    #[serde(flatten)]
+    pub place: Place,
+    /// Its versions; absent until the first one is drawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact: Option<ArtifactView>,
+    /// Oldest first; the last one may still be going.
+    pub runs: Vec<PrototypeRun>,
+    /// What the run going now has written so far, for a client that joins
+    /// midway. Only in `GET /v1/prototypes`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<String>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Place {
+    pub x: f64,
+    pub y: f64,
+    pub w: u32,
+    pub h: u32,
+}
+
+/// One model drawing or changing a prototype.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PrototypeRun {
+    pub id: String,
+    /// In a mate's terms: `opus`, `codex/gpt-5.5`, `cursor`.
+    pub model: String,
+    /// What the owner asked for.
+    pub prompt: String,
+    /// The version it started from; absent when it draws from nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<u32>,
+    pub state: PrototypeState,
+    /// Why it failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The version it made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+    pub created_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrototypeState {
+    /// Too much runs already; it starts when there is room.
+    Waiting,
+    /// The agent has it and hasn't written anything yet.
+    Thinking,
+    Writing,
+    /// ttyld loads the page and reads its console.
+    Checking,
+    /// The page logged errors, and the model is mending them.
+    Fixing,
+    Done,
+    Failed,
+    Stopped,
+}
+
+impl PrototypeState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Waiting => "waiting",
+            Self::Thinking => "thinking",
+            Self::Writing => "writing",
+            Self::Checking => "checking",
+            Self::Fixing => "fixing",
+            Self::Done => "done",
+            Self::Failed => "failed",
+            Self::Stopped => "stopped",
+        }
+    }
+
+    /// Anything unknown reads as `Failed`: no run goes on under it.
+    pub fn parse(s: &str) -> Self {
+        [
+            Self::Waiting,
+            Self::Thinking,
+            Self::Writing,
+            Self::Checking,
+            Self::Fixing,
+            Self::Done,
+            Self::Stopped,
+        ]
+        .into_iter()
+        .find(|k| k.as_str() == s)
+        .unwrap_or(Self::Failed)
+    }
+}
+
+/// `POST /v1/prototypes`: draws `prompt` once per model, side by side.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NewPrototypes {
+    pub workspace: u32,
+    pub prompt: String,
+    pub models: Vec<String>,
+    /// The first one's place; beside what is there when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
+}
+
+/// `POST /v1/prototypes/pin`: puts a page a mate made on the board.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PinPrototype {
+    pub workspace: u32,
+    pub artifact: String,
+}
+
+/// `PATCH /v1/prototypes/:id`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PatchPrototype {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
+}
+
+/// `POST /v1/prototypes/:id/change`: `model` makes the next version, from
+/// `version` or the latest. One nothing was drawn for yet is drawn.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangePrototype {
+    pub prompt: String,
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+}
+
+/// `POST /v1/prototypes/:id/copy`: a copy of `version`, or the latest,
+/// beside it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CopyPrototype {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+}
+
 /// What a page may do through the Mac's frame bridge
 /// (docs/ARTIFACTS-PHASE-3.md, C8). Both are off until the owner allows
 /// them, and either can be taken back.
@@ -2503,6 +2650,24 @@ pub enum StreamEvent {
         /// has it), or the draft was dropped (error, interrupt).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         end: Option<DraftEnd>,
+    },
+    /// A prototype was added, moved, or one of its runs got further.
+    Prototype {
+        prototype: PrototypeView,
+    },
+    /// It left the board, and a page drawn there is gone with it.
+    PrototypeRemoved {
+        id: String,
+        workspace: u32,
+    },
+    /// More of the page a prototype's run is writing: `append` goes after its
+    /// first `at` UTF-16 units, and what was there is dropped. Never stored:
+    /// its version comes with `prototype`.
+    PrototypeDraft {
+        id: String,
+        run: String,
+        at: usize,
+        append: String,
     },
     /// The text of a file edit still streaming, for the step's inline diff
     /// card (#840). Never stored: the step's `edit` replaces it once the

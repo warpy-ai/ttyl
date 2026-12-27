@@ -1115,6 +1115,37 @@ const MIGRATIONS: &[&str] = &[
     // one. A mate with `second` set works its `parent`'s stages beside it.
     "ALTER TABLE workspaces ADD COLUMN mate_tasks INTEGER",
     "ALTER TABLE mates ADD COLUMN second INTEGER NOT NULL DEFAULT 0",
+    // The Prototypes board (core/prototypes.rs).
+    "CREATE TABLE IF NOT EXISTS prototypes (
+        id            TEXT PRIMARY KEY,
+        workspace_id  INTEGER NOT NULL,
+        title         TEXT NOT NULL,
+        artifact_id   TEXT,
+        x             REAL NOT NULL,
+        y             REAL NOT NULL,
+        w             INTEGER NOT NULL,
+        h             INTEGER NOT NULL,
+        created_at    INTEGER NOT NULL
+    )",
+    "CREATE TABLE IF NOT EXISTS prototype_runs (
+        id            TEXT PRIMARY KEY,
+        prototype_id  TEXT NOT NULL,
+        model         TEXT NOT NULL,
+        prompt        TEXT NOT NULL,
+        base          INTEGER,
+        state         TEXT NOT NULL,
+        error         TEXT,
+        version       INTEGER,
+        created_at    INTEGER NOT NULL,
+        ended_at      INTEGER
+    )",
+    "CREATE INDEX IF NOT EXISTS prototype_runs_by_prototype
+        ON prototype_runs (prototype_id, created_at)",
+    "CREATE TRIGGER IF NOT EXISTS prototype_runs_go_with_prototype
+        AFTER DELETE ON prototypes
+     BEGIN
+        DELETE FROM prototype_runs WHERE prototype_id = OLD.id;
+     END",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {
