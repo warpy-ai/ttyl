@@ -9442,6 +9442,8 @@ mod lead;
 mod mate_busy;
 mod mem_caps;
 mod merge_facts;
+#[cfg(unix)]
+mod old_worker;
 mod pickup;
 mod placed;
 mod pressure;

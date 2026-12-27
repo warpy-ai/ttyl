@@ -26,6 +26,10 @@ pub enum ChannelFrame {
         mate_id: String,
         secret: String,
         version: u32,
+        /// The process id of the ttyld that started this worker
+        /// (`TTYL_DAEMON_PID`): the next ttyld refuses it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        daemon_pid: Option<u32>,
     },
     Reply {
         req: u64,

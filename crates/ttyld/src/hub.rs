@@ -51,12 +51,21 @@ async fn handle(socket: WebSocket, core: Arc<Core>) {
         mate_id,
         secret,
         version,
+        daemon_pid,
     }) = serde_json::from_str::<ChannelFrame>(&text)
     else {
         return;
     };
     if version != PROTOCOL_VERSION {
         tracing::warn!(%mate_id, version, "channel speaks another protocol version");
+        return;
+    }
+
+    // After a quick restart the last ttyld's workers are still up, and find
+    // this one's address in their env file before they notice and exit. One
+    // let in would take its mate's place from the worker started here.
+    if !core.owns_worker(&mate_id, daemon_pid) {
+        tracing::info!(%mate_id, ?daemon_pid, "refused a worker this ttyld didn't start");
         return;
     }
 

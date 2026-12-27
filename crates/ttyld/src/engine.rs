@@ -161,6 +161,12 @@ pub trait Engine: Send + Sync {
     /// `Some(false)` when the session is known to be gone, `None` when this
     /// engine can't tell.
     fn alive(&self, mate_id: &str) -> Option<bool>;
+    /// Whether a worker for the mate, started by the ttyld with process id
+    /// `daemon`, is one of this engine's. `None` is one that doesn't say.
+    /// Sessions that outlive ttyld are, whoever started them.
+    fn owns(&self, _mate_id: &str, _daemon: Option<u32>) -> bool {
+        true
+    }
     /// How the mate's worker ended, once it has; `None` when this engine
     /// can't tell.
     fn exit(&self, _mate_id: &str) -> Option<WorkerExit> {
@@ -368,7 +374,8 @@ impl CommandEngine {
             "TTYL_ADD_DIRS",
             std::env::join_paths(&spec.add_dirs).unwrap_or_default(),
         );
-        // The warm agent pool's broker exits when this ttyld does.
+        // The warm agent pool's broker exits when this ttyld does, and the
+        // worker says it in its hello ([`Engine::owns`]).
         set("TTYL_DAEMON_PID", std::process::id().to_string().into());
         set("TTYL_ARTIFACTS", spec.artifacts.clone().into());
         set("TTYL_PROJECT_MEMORY", spec.project_memory.clone().into());
@@ -601,6 +608,12 @@ impl Drop for SparePool {
     }
 }
 
+/// Where this ttyld's warm agent pool listens (`poolSocketIn` in
+/// channel/src/pool.ts).
+pub fn pool_socket(data_dir: &std::path::Path) -> std::path::PathBuf {
+    data_dir.join(format!("agent-pool-{}.sock", std::process::id()))
+}
+
 /// The folder holding the `ttyl` command next to this ttyld (the app's
 /// Contents/MacOS, or cargo's target dir), so the worker can put it on its
 /// agent's PATH for `ttyl handoff` (docs/MATE-CLI.md).
@@ -692,6 +705,12 @@ impl Engine for CommandEngine {
             return Some(false);
         };
         Some(matches!(w.child.try_wait(), Ok(None)))
+    }
+
+    /// Its workers are told their ttyld in `TTYL_DAEMON_PID` and say it back.
+    /// One that doesn't is from before they did, so not from this ttyld.
+    fn owns(&self, _mate_id: &str, daemon: Option<u32>) -> bool {
+        daemon == Some(std::process::id())
     }
 
     fn exit(&self, mate_id: &str) -> Option<WorkerExit> {
@@ -795,6 +814,13 @@ impl Engine for ModeEngine {
         match self.of(mate_id) {
             Some(mode) => self.pick(mode).alive(mate_id),
             None => self.subscription.alive(mate_id),
+        }
+    }
+
+    fn owns(&self, mate_id: &str, daemon: Option<u32>) -> bool {
+        match self.of(mate_id) {
+            Some(mode) => self.pick(mode).owns(mate_id, daemon),
+            None => self.subscription.owns(mate_id, daemon),
         }
     }
 

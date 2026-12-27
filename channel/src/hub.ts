@@ -202,11 +202,15 @@ export class HubClient {
     const ws = new WebSocket(env.hubUrl)
     this.ws = ws
     ws.onopen = () => {
+      // The ttyld that started this worker. After a restart the env file
+      // leads to the next one, which starts its own and refuses this one.
+      const daemon = Number(process.env.TTYL_DAEMON_PID)
       const hello: ChannelFrame = {
         type: 'hello',
         mate_id: env.mateId,
         secret: env.secret,
         version: PROTOCOL_VERSION,
+        ...(Number.isInteger(daemon) && daemon > 0 ? { daemon_pid: daemon } : {}),
       }
       ws.send(JSON.stringify(hello))
     }

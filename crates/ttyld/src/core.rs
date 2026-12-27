@@ -2911,6 +2911,12 @@ impl Core {
 
     // ---- channel side ---------------------------------------------------
 
+    /// Whether a worker that says the ttyld with process id `daemon` started
+    /// it may be this mate's (see [`crate::engine::Engine::owns`]).
+    pub fn owns_worker(&self, mate_id: &str, daemon: Option<u32>) -> bool {
+        self.engine.owns(mate_id, daemon)
+    }
+
     /// Authenticates a channel. Returns a connection number used to tell a
     /// stale socket from the current one.
     pub fn channel_hello(

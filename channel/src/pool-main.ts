@@ -4,7 +4,7 @@
 // pooled servers have been idle.
 
 import { dirname } from 'node:path'
-import { DEFAULT_POOL_IDLE_MS, PoolAlreadyRunning, servePool } from './pool.ts'
+import { DEFAULT_POOL_IDLE_MS, dropDeadPools, PoolAlreadyRunning, servePool } from './pool.ts'
 
 const socketPath = process.argv[2]
 if (!socketPath) {
@@ -35,6 +35,7 @@ const broker = await servePool(socketPath, {
   throw e
 })
 
+dropDeadPools(dirname(socketPath))
 log(`listening on ${socketPath} (idle ttl ${Math.round(idleMs / 1000)}s)`)
 
 // Pooled children must not outlive the ttyld that owns them: when it is gone,
