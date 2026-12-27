@@ -20,7 +20,7 @@ import { HostsTab } from './Hosts.tsx'
 import { matches } from '../lib/keys.ts'
 import { ArtifactsTab } from './Artifacts.tsx'
 import { Mark } from '../components/Mark.tsx'
-import { ROUTER_PATH } from '../components/TalkIcon.tsx'
+import { CAPTAIN_PATH } from '../components/TalkIcon.tsx'
 import { t } from '../lib/i18n/index.ts'
 
 export type { ManageTab }
@@ -113,8 +113,8 @@ const TABS: { tab: ManageTab; label: string; icon: ReactNode; words: string[] }[
   {
     tab: 'router',
     label: t('Captain'),
-    // The router's own mark everywhere it shows (components/TalkIcon.tsx).
-    icon: line(<path d={ROUTER_PATH} />),
+    // The Captain's own mark everywhere it shows (components/TalkIcon.tsx).
+    icon: line(<path d={CAPTAIN_PATH} />),
     words: [t('Model')],
   },
   {

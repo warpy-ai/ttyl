@@ -220,7 +220,7 @@ struct ProjectScreen: View {
         let dot: Color? = waits != nil ? Theme.ask : working > 0 ? Theme.working : nil
         return Button(action: toCaptain) {
             HStack(spacing: 12) {
-                CaptainDisc(size: 36)
+                CaptainGlyph(size: 36)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Captain").type(.row).fontWeight(.semibold)
                     line.type(.cap).foregroundStyle(Theme.dim).lineLimit(1)
@@ -473,22 +473,5 @@ private struct ProjectArtifactRow: View {
         .frame(height: 52)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// The Captain's mark: its route glyph on a disc, ink on dark and a dark
-/// disc on light, as the canvas draws it.
-private struct CaptainDisc: View {
-    @Environment(\.colorScheme) private var scheme
-    var size: CGFloat = 36
-
-    private static let glyph = "M6 4a2 2 0 1 0 0 4 2 2 0 1 0 0-4M6 16a2 2 0 1 0 0 4 2 2 0 1 0 0-4M18 10a2 2 0 1 0 0 4 2 2 0 1 0 0-4M8 6c5 0 4 6 8 6M8 18c5 0 4-6 8-6"
-
-    var body: some View {
-        let dark = scheme == .dark
-        PathIcon(d: Self.glyph).stroke(dark ? Theme.text : Theme.bg, size: size * 0.64, width: 2.2)
-            .frame(width: size, height: size)
-            .background(dark ? Theme.raised : Theme.text, in: Circle())
-            .accessibilityHidden(true)
     }
 }

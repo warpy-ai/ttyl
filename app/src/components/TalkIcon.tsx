@@ -1,6 +1,6 @@
 // The talk icons (docs/CREW-ROUTER-DESIGN.md, R5): one line glyph per kind
 // of mate-to-mate or router talk, coloured by its state, plus the chip that
-// names the other party ("→ review", "← eng-2") and the router's own mark.
+// names the other party ("→ review", "← eng-2") and the Captain's own mark.
 // They only show events the runtime already has; they never start one.
 // Glyphs are original line icons on a 24×24 box, never mirrored: the arrow
 // in the chip carries the direction.
@@ -12,12 +12,16 @@ import './talk.css'
 /** The speech bubble that consult, answer and ask draw inside. */
 const BUBBLE = 'M20 11.5a8 8 0 0 1-11.8 7L4 20l1.3-3.9A8 8 0 1 1 20 11.5z'
 
-/** The router glyph; Settings › Router draws the same one (decision 3). */
-export const ROUTER_PATH = 'M6 4a2 2 0 1 0 0 4 2 2 0 1 0 0-4M6 16a2 2 0 1 0 0 4 2 2 0 1 0 0-4M18 10a2 2 0 1 0 0 4 2 2 0 1 0 0-4M8 6c5 0 4 6 8 6M8 18c5 0 4-6 8-6'
+/**
+ * The Captain's cap, drawn as the mates' clips are: a 2px stroke on the 24
+ * grid (lib/glyphs.tsx). Settings › Captain draws the same one, and the
+ * iPhone keeps a copy (TtylKit's `Glyph.captain`).
+ */
+export const CAPTAIN_PATH = 'M5.5 14 2.5 9.5C5 6.5 8.5 5 12 5s7 1.5 9.5 4.5L18.5 14M5.5 14c4-1.3 9-1.3 13 0l1.5 5c-2.5-1.2-5.2-1.7-8-1.7S6.5 17.8 4 19zM12 9v.5'
 
 /** Every kind, in the icon sheet's order, with its glyph. */
 export const TALK_PATHS = {
-  router: [ROUTER_PATH],
+  router: [CAPTAIN_PATH],
   delegate: ['M5 4v6a4 4 0 0 0 4 4h11M16 10l4 4-4 4'],
   handoff: ['M4 6v12M8 12h12M16 8l4 4-4 4'],
   consult: [BUBBLE, 'M9.8 9.3a2.3 2.3 0 0 1 4.4.9c0 1.5-2.2 1.8-2.2 3.1M12 16.2h.01'],
@@ -170,12 +174,13 @@ export function TalkChip({
   )
 }
 
-/** The router's mark: its glyph in a round grey chip. Never a mate tile, never a mate hue. */
+/** The Captain's mark: its cap on a tile shaped like a mate's (components/Tile.tsx), in ink. Never a mate hue. */
 export function RouterMark({ size = 22 }: { size?: number }) {
-  const glyph = (size <= 18 ? 12 : size <= 26 ? 14 : 16) as TalkSize
   return (
     <span className="router-mark" style={{ width: size, height: size }} role="img" aria-label={t('Captain')}>
-      <Glyph kind="router" size={glyph} />
+      <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+        <path d={CAPTAIN_PATH} />
+      </svg>
     </span>
   )
 }

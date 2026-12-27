@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { ROUTER_PATH, RouterMark, TALK_KINDS, TALK_PATHS, TALK_STATES, TalkChip, TalkIcon, talkLabel } from './TalkIcon.tsx'
+import { CAPTAIN_PATH, RouterMark, TALK_KINDS, TALK_PATHS, TALK_STATES, TalkChip, TalkIcon, talkLabel } from './TalkIcon.tsx'
 
 // The talk icon family (R5): 15 kinds, four states, three sizes; a chip
 // names the other party with an arrow and never mirrors its glyph.
@@ -51,11 +51,12 @@ test('a paired chip gets the outline class; a clickable chip is a button', () =>
   expect(renderToStaticMarkup(<TalkChip kind="handoff" dir="out" party="qa" onClick={() => {}} />)).toMatch(/^<button type="button" class="talk-chip/)
 })
 
-test('the router mark is its glyph in a round chip, the same glyph Settings › Router draws', () => {
+test('the Captain is one cap: its mark, Settings › Captain and the iPhone draw the same path', () => {
   const html = renderToStaticMarkup(<RouterMark />)
   expect(html).toContain('router-mark')
-  expect(html).toContain(ROUTER_PATH)
-  expect(readFileSync(new URL('../views/Manage.tsx', import.meta.url), 'utf8')).toContain('ROUTER_PATH')
+  expect(html).toContain(CAPTAIN_PATH)
+  expect(readFileSync(new URL('../views/Manage.tsx', import.meta.url), 'utf8')).toContain('CAPTAIN_PATH')
+  expect(readFileSync(new URL('../../../ios/TtylKit/Sources/TtylKit/Glyphs.swift', import.meta.url), 'utf8')).toContain(`"${CAPTAIN_PATH}"`)
 })
 
 test('talk.css uses theme tokens only, and never a mate hue', () => {
