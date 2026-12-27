@@ -8,14 +8,23 @@ import { DEMO_AGENTS } from '../lib/demo-agents.ts'
 import type { PrototypeRun, PrototypeView, StreamEvent } from '../lib/types.ts'
 import { Prototypes } from './Prototypes.tsx'
 
+const SIZE = { clientWidth: 1000, clientHeight: 700 }
+const real: PropertyDescriptorMap = {}
+
 beforeAll(() => {
   GlobalRegistrator.register({ url: 'http://localhost:5173/' })
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   // happy-dom lays nothing out, and the board waits for a size.
-  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 1000 })
-  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 700 })
+  for (const [side, size] of Object.entries(SIZE)) {
+    real[side] = Object.getOwnPropertyDescriptor(HTMLElement.prototype, side)!
+    Object.defineProperty(HTMLElement.prototype, side, { configurable: true, get: () => size })
+  }
 })
-afterAll(() => GlobalRegistrator.unregister())
+afterAll(() => {
+  // The next file's window has the same HTMLElement.
+  Object.defineProperties(HTMLElement.prototype, real)
+  return GlobalRegistrator.unregister()
+})
 beforeEach(() => {
   localStorage.clear()
   // One that failed must not leave its board to the next.

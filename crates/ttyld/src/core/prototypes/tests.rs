@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(unix)]
 use crate::engine::{Engine, LaunchSpec};
 
 const PAGE: &str =
