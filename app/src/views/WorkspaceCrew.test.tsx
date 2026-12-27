@@ -53,7 +53,7 @@ afterEach(async () => {
 const settle = () => act(() => new Promise((r) => setTimeout(r, 20)))
 const tabs = () => [...host.querySelectorAll('.set-ws-tabs [role="tab"]')].map((b) => [b.textContent, b.getAttribute('aria-selected')])
 
-test('a saved workspace has General and Crew map tabs; General is first', async () => {
+test('a saved workspace has General, Crew map, Routines and Sessions tabs; General is first', async () => {
   const { bridge } = fakeTtyld(true)
   await act(async () => root.render(<WorkspaceSettings bridge={bridge} workspace={2} setWorkspace={() => {}} />))
   await settle()
@@ -61,6 +61,7 @@ test('a saved workspace has General and Crew map tabs; General is first', async 
     ['General', 'true'],
     ['Crew map', 'false'],
     ['Routines', 'false'],
+    ['Sessions', 'false'],
   ])
   expect(host.querySelector('input[aria-label="Name"]')).not.toBeNull()
   expect(host.querySelector('.crew-map')).toBeNull()

@@ -59,6 +59,7 @@ import type {
   ActivityView,
   FactoryView,
   HandoffView,
+  ImportedFrom,
   MergeView,
   TalkView,
   LiveTalk,
@@ -2235,9 +2236,12 @@ export function createDemoBridge(): Shell {
   const backlog: SessionView[] = []
   /** Each backlog session's history: in nobody's box yet. */
   const backlogSaid = new Map<string, MessageView[]>()
-  const imported = (agent: string, title: string, folder: string, ago: number, said: [MessageView['role'], string][]) => {
+  const imported = (agent: string, title: string, folder: string, ago: number, said: [MessageView['role'], string][], from: Partial<ImportedFrom> = {}) => {
     const sid = id('se')
-    backlog.push({ id: sid, title, state: 'backlog', agent, mate_id: null, run_id: null, updated_at: now() - ago, last_message: said.at(-1)![1], workspace: 1, imported: { agent, folder, last_active: now() - ago, gone: false } })
+    // Resumable unless the fixture says otherwise (#1080): the folder is
+    // there, the history was read and no mate has carried it on.
+    const was: ImportedFrom = { agent, folder, last_active: now() - ago, gone: false, kept: true, untouched: true, resume: { kind: 'native' }, ...from }
+    backlog.push({ id: sid, title, state: 'backlog', agent, mate_id: null, run_id: null, updated_at: now() - ago, last_message: said.at(-1)![1], workspace: 1, imported: was })
     backlogSaid.set(sid, said.map(([role, text], i) => msg('', role, text, ago + (said.length - 1 - i) * 600_000, { session: sid })))
   }
   imported('codex', 'The hub reconnect test fails one run in ten', '~/code/ttyl', 2 * 86_400_000, [
@@ -2246,14 +2250,16 @@ export function createDemoBridge(): Shell {
     ['user', 'Do the real fix.'],
     ['mate', 'The test now awaits the welcome frame. Locally 200 of 200 pass; I haven’t run it on CI yet.'],
   ])
+  // Its history never came back, so a pickup replays nothing (#1080).
   imported('gemini', 'Which SQLite tokenizer for recall?', '~/code/ttyl', 5 * 86_400_000, [
     ['user', 'Which SQLite tokenizer for recall?'],
     ['mate', 'trigram finds parts of words and costs about 3× the index; unicode61 with prefix indexes is smaller and enough for whole words.'],
-  ])
+  ], { kept: false, resume: { kind: 'history', why: 'history_pending' } })
+  // The folder it ran in is gone, so it never resumes natively.
   imported('claude', 'Dark mode for the settings window', '~/code/ttyl/app', 9 * 86_400_000, [
     ['user', 'Dark mode for the settings window'],
     ['mate', 'Done for the tabs and lists. The color pickers still draw on white.'],
-  ])
+  ], { gone: true, resume: { kind: 'history', why: 'folder_gone' } })
 
   // ---- the project view (docs/PROJECTS-PHASE-6.md, 6.3) -----------------
   // `?many=500`: project 1 gets 500 more backlog sessions and 500 more done

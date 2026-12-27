@@ -3102,6 +3102,11 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .import-row .state.failed { color: var(--error); }
 .import-row .agents { display: flex; align-items: center; gap: 10px; flex: none; }
 .import-row .agent-count { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-dim); }
+/* A group heading inside the project's own list (#1081): not an option. */
+.import-group { display: flex; flex-direction: column; gap: 2px; padding: 12px 12px 6px; }
+.import-group + .import-row { box-shadow: none; }
+.import-group b { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+.import-group small { font-size: 12px; line-height: 16px; }
 .import-foot {
   position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 8px 0 14px; background: var(--solid);
@@ -3153,6 +3158,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .project-row b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-row small { font-size: 11px; line-height: 15px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-row .gone { color: color-mix(in srgb, var(--ask) 75%, var(--text)); }
+.project-row .resumes { color: color-mix(in srgb, var(--ok) 75%, var(--text)); }
 .project-row .tag { flex: none; font-size: 11px; padding: 0 5px; border-radius: 4px; background: var(--fill); color: var(--text-dim); }
 .project-row .lead-badge { display: inline-flex; flex: none; width: 11px; height: 11px; color: color-mix(in srgb, var(--ask) 80%, var(--text)); }
 .project-row .lead-badge svg { width: 11px; height: 11px; }

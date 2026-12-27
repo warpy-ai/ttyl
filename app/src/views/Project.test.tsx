@@ -138,8 +138,12 @@ describe('the project view', () => {
     expect(document.querySelector('.project-col.roster .project-row .lead-badge')).not.toBeNull()
     expect(document.querySelector('.project-col.roster .project-row:last-child .tag')?.textContent).toBe('guest')
     expect(titles('Backlog')).toEqual(['Fix checkout redirect loop', 'CSV export for orders'])
-    // Not the project's first folder, and gone.
-    expect(document.querySelectorAll('.project-col.backlog .project-row')[1]!.textContent).toContain('/Users/you/code/shop/api · folder gone')
+    // Not the project's first folder, and gone: an older ttyld says only that, and the badge follows (#1080).
+    expect(document.querySelectorAll('.project-col.backlog .project-row')[1]!.textContent).toContain(
+      '/Users/you/code/shop/api · history only: the folder is gone',
+    )
+    // The one whose folder is there says nothing until ttyld reports its outlook.
+    expect(document.querySelectorAll('.project-col.backlog .project-row')[0]!.textContent).not.toContain('history only')
     expect(titles('Sessions')).toEqual(['login fix', 'Q1 roadmap', 'flaky cart test'])
   })
 

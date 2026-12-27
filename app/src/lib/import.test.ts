@@ -4,6 +4,14 @@ import { setAgents, type AgentView } from './agents.ts'
 import {
   agentsLine,
   alreadyLabel,
+  bringInLabel,
+  covers,
+  coveringWorkspaces,
+  related,
+  resumeBadge,
+  scopedAlreadyLabel,
+  scopedGroups,
+  tallyParts,
   currentImports,
   importing,
   importLabel,
@@ -19,7 +27,7 @@ import {
   tickedKeys,
 } from './import.ts'
 import { matchPalette, paletteActions, type PaletteHooks } from './palette.ts'
-import type { Candidate, ImportProgress, ScanView, StreamEvent } from './types.ts'
+import type { Candidate, ImportedFrom, ImportProgress, ScanView, StreamEvent } from './types.ts'
 
 const DAY = 86_400_000
 const NOW = 1_764_600_000_000
@@ -107,6 +115,66 @@ describe('what a row says', () => {
   })
 })
 
+describe('one project’s view of the scan', () => {
+  // ttyld 1080 lists every covering project; an older one says only the lowest.
+  test('the projects a candidate belongs to, on a new ttyld and an old one', () => {
+    expect(coveringWorkspaces(cand('shop', { workspace: 3, workspaces: [3, 7] }))).toEqual([3, 7])
+    expect(coveringWorkspaces(cand('shop', { workspace: 3 }))).toEqual([3])
+    expect(coveringWorkspaces(cand('shop'))).toEqual([])
+    // The second project of two sees itself covered, which `workspace` alone hides.
+    expect(covers(cand('shop', { workspace: 3, workspaces: [3, 7] }), 7)).toBe(true)
+    expect(covers(cand('shop', { workspace: 3 }), 7)).toBe(false)
+  })
+
+  test('a folder is related to one that holds it, sits in it, or is it', () => {
+    expect(related('/a/b', '/a/b')).toBe(true)
+    expect(related('/a/b/c', '/a/b')).toBe(true)
+    expect(related('/a/b', '/a/b/c')).toBe(true)
+    expect(related('/a/b', '/a/bc')).toBe(false)
+    expect(related('/a/b/', '/a/b')).toBe(true)
+    expect(related('', '/a/b')).toBe(false)
+    // A project may hold its folder shortened; ttyld reports the full path.
+    expect(related('/Users/you/code/shop/web', '~/code/shop')).toBe(true)
+    expect(related('/Users/you/code/shop', '~/code/shopping')).toBe(false)
+  })
+
+  const scope = { workspace: 7, dirs: ['/Users/you/code/shop', '/Users/you/code/web'] }
+  const list = [
+    cand('shop', { workspace: 3, workspaces: [3, 7] }),
+    cand('site', { workspace: 2, workspaces: [2] }),
+    cand('web-admin', { path: '/Users/you/code/web/admin' }),
+    cand('notes', { path: '/Users/you/notes' }),
+  ]
+
+  test('its own folders first, then the folders around it no project covers', () => {
+    const groups = scopedGroups(list, scope)
+    expect(groups.map((g) => [g.id, g.rows.map((c) => c.key)])).toEqual([
+      ['mine', ['shop']],
+      ['nearby', ['web-admin']],
+    ])
+    expect(groups[0]!.title).toBe('In this project’s folders')
+    expect(groups[1]!.note).toBe('Bringing one in adds the folder to this project as well as its sessions.')
+  })
+
+  test('an empty group is left out', () => {
+    expect(scopedGroups([list[1]!], scope).map((g) => g.id)).toEqual([])
+    expect(scopedGroups([list[2]!], scope).map((g) => g.id)).toEqual(['nearby'])
+  })
+
+  test('a row this project covers says what ticking it does, not that it becomes a project', () => {
+    expect(scopedAlreadyLabel(list[0]!, scope)).toBe('already in this project — ticking it brings in anything new')
+    // Another project's folder keeps naming that project.
+    expect(scopedAlreadyLabel(list[1]!, scope, new Map([[2, 'site']]))).toBe('already a project: site')
+    expect(scopedAlreadyLabel(list[2]!, scope)).toBeNull()
+  })
+
+  test('the tab’s button counts folders', () => {
+    expect(bringInLabel(2)).toBe('Bring in 2 folders')
+    expect(bringInLabel(1)).toBe('Bring in 1 folder')
+    expect(bringInLabel(0)).toBe('Bring in')
+  })
+})
+
 describe('a streamed scan', () => {
   test('the view with fewer agents still asking is the newer, whichever came first', () => {
     const files = view({ asking: ['antigravity', 'cursor'] })
@@ -180,6 +248,29 @@ describe('an import', () => {
     expect(importing(imports(), 'notes')).toBe(false)
   })
 
+  test('what it left alone, so a reimport doesn’t read as nothing', async () => {
+    const done = (o: Partial<ImportProgress>) => progressLine(progress('shop', { state: 'done', workspace: 3, ...o }), new Map([[3, 'shop']]))
+    // An older ttyld reports neither, and the line stays as it was.
+    expect(done({ added: 4 })).toBe('done: 4 new sessions in shop')
+    expect(done({ added: 4, refreshed: 2, unchanged: 11, pending: 1 })).toBe(
+      "done: 4 new sessions in shop, 2 refreshed, 11 already here, 1 couldn't be read yet — the next import tries again",
+    )
+    // Nothing new, and the eleven it correctly left alone are said so.
+    expect(done({ added: 0, unchanged: 11 })).toBe('done: 0 new sessions in shop, 11 already here')
+    expect(done({ added: 1, left_out: 2 })).toBe('done: 1 new session in shop, 2 left out')
+    expect(tallyParts(progress('shop', { state: 'done' }))).toEqual([])
+  })
+
+  test('a destination sends the project with each key (#1068)', async () => {
+    const { shell, calls } = fakeShell()
+    await startImport(shell, ['shop', 'site'], () => {}, () => 7)
+    expect(calls).toEqual([['POST', '/v1/import', { projects: [{ key: 'shop', workspace: 7 }, { key: 'site', workspace: 7 }] }]])
+
+    const per = fakeShell()
+    await startImport(per.shell, ['shop', 'site'], () => {}, (k) => (k === 'shop' ? 7 : null))
+    expect(per.calls).toEqual([['POST', '/v1/import', { projects: [{ key: 'shop', workspace: 7 }, { key: 'site' }] }]])
+  })
+
   test('a refused request takes the rows back', async () => {
     const { shell } = fakeShell(1)
     await expect(startImport(shell, ['shop'])).rejects.toThrow('ttyld is gone')
@@ -196,6 +287,23 @@ describe('an import', () => {
     expect(calls.map(([, , body]) => (body as { projects: unknown[] }).projects.length)).toEqual([64, 64])
     expect(taken).toEqual([keys.slice(0, 64)])
     expect([...currentImports().keys()]).toEqual(keys.slice(0, 64))
+  })
+})
+
+describe('resumable or history-only (#1080)', () => {
+  const from = (o: Partial<ImportedFrom> = {}): ImportedFrom => ({ agent: 'claude', folder: '/Users/you/code/shop', last_active: NOW, gone: false, ...o })
+
+  test('each outlook, with the reason it is history only', () => {
+    expect(resumeBadge(from({ resume: { kind: 'native' } }))).toEqual({ native: true, label: 'can carry on where it left off' })
+    expect(resumeBadge(from({ gone: true, resume: { kind: 'history', why: 'folder_gone' } }))?.label).toBe('history only: the folder is gone')
+    expect(resumeBadge(from({ resume: { kind: 'history', why: 'history_pending' } }))?.label).toBe('history only: its history hasn’t been read yet')
+    expect(resumeBadge(from({ resume: { kind: 'history', why: 'carried_on' } }))?.label).toBe('history only: a mate already carried it on')
+  })
+
+  test('an older ttyld says only that the folder is gone, and nothing is promised without it', () => {
+    expect(resumeBadge(from({ gone: true }))?.label).toBe('history only: the folder is gone')
+    expect(resumeBadge(from())).toBeNull()
+    expect(resumeBadge(null)).toBeNull()
   })
 })
 

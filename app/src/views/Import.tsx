@@ -5,13 +5,14 @@
 // Mod+A ticks all, ⏎ imports the ticked, and each row shows its import as it
 // goes. Esc closes the sheet; an import keeps going in ttyld.
 
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { AgentIcon } from '../components/AgentIcon.tsx'
 import type { Bridge } from '../lib/bridge.ts'
 import { useAgents } from '../lib/agents.ts'
 import {
   agentsLine,
   alreadyLabel,
+  bringInLabel,
   flip,
   importing,
   importLabel,
@@ -19,11 +20,15 @@ import {
   progressLine,
   rowMeta,
   scanNotes,
+  scopedAlreadyLabel,
+  scopedGroups,
   startImport,
   tickAll,
   tickedKeys,
   useImports,
   useScan,
+  type ImportGroup,
+  type ImportScope,
 } from '../lib/import.ts'
 import { useWorkspaceList } from '../lib/store.ts'
 import type { PageProps } from '../onboarding/steps.ts'
@@ -66,9 +71,9 @@ export function ImportStep({ bridge, state }: PageProps) {
 function Intro() {
   return (
     <div className="title">
-      <h1>{t('Bring in your projects')}</h1>
+      <h1>{t('Bring in your sessions')}</h1>
       <p className="sub">
-        {t('ttyl found these in your agents’ sessions. Each one you tick becomes a project, with its sessions from the last 30 days waiting in its backlog.')}
+        {t('ttyl found these folders in your agents’ sessions. Each one you tick brings its sessions from the last 30 days into a project’s backlog: the project that already covers the folder, or a new one.')}
       </p>
     </div>
   )
@@ -76,7 +81,12 @@ function Intro() {
 
 const rowId = (key: string) => `import-${key.replace(/[^\w-]/g, '_')}`
 
-export function ImportList({ bridge }: { bridge: Bridge }) {
+/**
+ * The found folders and their sessions. Without `scope` this is the whole
+ * scan, as the Mod+K sheet and Setup show it; with one it is a single
+ * project's view, grouped and imported into that project (#1081).
+ */
+export function ImportList({ bridge, scope }: { bridge: Bridge; scope?: ImportScope }) {
   useAgents()
   const { view, error } = useScan(bridge)
   const imports = useImports(bridge)
@@ -99,7 +109,10 @@ export function ImportList({ bridge }: { bridge: Bridge }) {
     return () => (clearInterval(timer), cancelAnimationFrame(frame))
   }, [])
 
-  const candidates = view?.candidates ?? []
+  const found = view?.candidates ?? []
+  const groups: ImportGroup[] = scope ? scopedGroups(found, scope) : []
+  // The cursor and Mod+A run over the rows as they read, down the groups.
+  const candidates = scope ? groups.flatMap((g) => g.rows) : found
   const first = candidates[0]?.key
   useEffect(() => {
     if (first) setAt((a) => a ?? first)
@@ -122,7 +135,7 @@ export function ImportList({ bridge }: { bridge: Bridge }) {
       setSentHere((s) => new Set([...s, ...keys]))
       setOwn((o) => new Map([...o, ...keys.map((k) => [k, false] as const)]))
     }
-    startImport(bridge, sendable, taken).catch((e) => setSendError(String((e as Error).message ?? e)))
+    startImport(bridge, sendable, taken, scope ? () => scope.workspace : undefined).catch((e) => setSendError(String((e as Error).message ?? e)))
   }
   const onKeyDown = (e: React.KeyboardEvent) => {
     const move = keyIndex(e, 'import-move')
@@ -138,6 +151,48 @@ export function ImportList({ bridge }: { bridge: Bridge }) {
 
   const now = Date.now()
   const notes = view ? scanNotes(view) : []
+  /** Each row's place in the flat order, so a grouped row knows where the cursor is. */
+  const order = new Map(candidates.map((c, i) => [c.key, i] as const))
+
+  const row = (c: Candidate, i: number) => {
+    const ticked = isTicked(c, own, imports)
+    // An import still going, or one sent from here.
+    const sent = importing(imports, c.key) || (sentHere.has(c.key) && imports.has(c.key))
+    const already = scope ? scopedAlreadyLabel(c, scope, names) : alreadyLabel(c, names)
+    return (
+      <li
+        key={c.key}
+        id={rowId(c.key)}
+        role="option"
+        aria-selected={ticked}
+        className={`import-row${i === cursor ? ' cursor' : ''}${ticked ? ' on' : ''}`}
+        onClick={() => (setAt(c.key), toggle(c), list.current?.focus())}
+      >
+        <span className="check" aria-hidden="true" />
+        <span className="main">
+          <span className="line1">
+            <b>{c.name}</b>
+            {c.repo && <span className="mono dim repo">{c.repo}</span>}
+          </span>
+          <span className="dim sub-line">{rowMeta(c, now)}</span>
+          {(already || sent) && (
+            <span className={`state ${sent ? (imports.get(c.key)?.state ?? 'waiting') : 'already'}`}>
+              {sent ? progressLine(imports.get(c.key) ?? undefined, names) : already}
+            </span>
+          )}
+        </span>
+        <span className="agents" title={agentsLine(c)}>
+          {c.agents.map((a) => (
+            <span key={a.agent} className="agent-count">
+              <AgentIcon agent={a.agent} size={14} />
+              <span className="mono">{a.sessions}</span>
+            </span>
+          ))}
+        </span>
+      </li>
+    )
+  }
+
   return (
     <div className="import-list">
       {!view && !error && <p className="dim center">{t('Looking at your agents’ sessions…')}</p>}
@@ -151,7 +206,9 @@ export function ImportList({ bridge }: { bridge: Bridge }) {
           ))}
         </ul>
       )}
-      {view && !candidates.length && !view.asking?.length && <p className="dim center">{t('No projects turned up in your agents’ sessions.')}</p>}
+      {view && !candidates.length && !view.asking?.length && (
+        <p className="dim center">{scope ? t('Nothing from other agents in this project’s folders.') : t('No projects turned up in your agents’ sessions.')}</p>
+      )}
       {/* There from the start, empty until candidates come, so it has the keyboard when they do. */}
       <ul
         className="import-rows"
@@ -159,54 +216,27 @@ export function ImportList({ bridge }: { bridge: Bridge }) {
         tabIndex={0}
         onKeyDown={onKeyDown}
         role="listbox"
-        aria-label={t('Projects ttyl found')}
+        aria-label={scope ? t('Sessions ttyl found in this project’s folders') : t('Projects ttyl found')}
         aria-multiselectable="true"
         aria-activedescendant={current ? rowId(current.key) : undefined}
       >
-        {candidates.map((c, i) => {
-          const ticked = isTicked(c, own, imports)
-          // An import still going, or one sent from here.
-          const sent = importing(imports, c.key) || (sentHere.has(c.key) && imports.has(c.key))
-          const already = alreadyLabel(c, names)
-          return (
-            <li
-              key={c.key}
-              id={rowId(c.key)}
-              role="option"
-              aria-selected={ticked}
-              className={`import-row${i === cursor ? ' cursor' : ''}${ticked ? ' on' : ''}`}
-              onClick={() => (setAt(c.key), toggle(c), list.current?.focus())}
-            >
-              <span className="check" aria-hidden="true" />
-              <span className="main">
-                <span className="line1">
-                  <b>{c.name}</b>
-                  {c.repo && <span className="mono dim repo">{c.repo}</span>}
-                </span>
-                <span className="dim sub-line">{rowMeta(c, now)}</span>
-                {(already || sent) && (
-                  <span className={`state ${sent ? (imports.get(c.key)?.state ?? 'waiting') : 'already'}`}>
-                    {sent ? progressLine(imports.get(c.key) ?? undefined, names) : already}
-                  </span>
-                )}
-              </span>
-              <span className="agents" title={agentsLine(c)}>
-                {c.agents.map((a) => (
-                  <span key={a.agent} className="agent-count">
-                    <AgentIcon agent={a.agent} size={14} />
-                    <span className="mono">{a.sessions}</span>
-                  </span>
-                ))}
-              </span>
-            </li>
-          )
-        })}
+        {scope
+          ? groups.map((g) => (
+              <Fragment key={g.id}>
+                <li className="import-group" role="presentation">
+                  <b>{g.title}</b>
+                  <small className="dim">{g.note}</small>
+                </li>
+                {g.rows.map((c) => row(c, order.get(c.key) ?? 0))}
+              </Fragment>
+            ))
+          : candidates.map(row)}
       </ul>
       {sendError && <div className="manage-error">{sendError}</div>}
       <div className="import-foot">
         <span className="dim keys">{t('↑↓ move · space ticks · {key} all · ⏎ imports', { key: keyLabel('Mod+A') })}</span>
         <button className="btn primary" disabled={!sendable.length} onClick={send}>
-          {importLabel(sendable.length)}
+          {scope ? bringInLabel(sendable.length) : importLabel(sendable.length)}
           <kbd>⏎</kbd>
         </button>
       </div>

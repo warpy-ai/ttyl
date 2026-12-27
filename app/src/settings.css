@@ -338,6 +338,21 @@
 .env-editor.stacked .env-tools { position: static; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .env-editor.stacked .env-tools .icon { width: 32px; height: 32px; border-radius: 999px; }
 /* The coding team, Project memory and Cleanup, under the form. */
+/* Workspaces → Sessions (#1081): the scoped import list and what came in. */
+.set-ws-sessions { display: flex; flex-direction: column; gap: 12px; }
+.set-ws-sessions .import-foot { padding-bottom: 0; background: transparent; }
+.set-ws-sessions .import-rows { max-height: 320px; overflow: auto; }
+.set-ws-imported { display: flex; flex-direction: column; gap: 8px; }
+.set-ws-imported h3 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+.set-ws-imported-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 260px; overflow: auto; }
+.set-ws-imported-rows li { display: flex; align-items: center; gap: 10px; padding: 8px 2px; font-size: 13px; }
+.set-ws-imported-rows li + li { box-shadow: inset 0 1px 0 var(--set-line); }
+.set-ws-imported-rows .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.set-ws-imported-rows .tx b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-ws-imported-rows .tx small { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-ws-imported-rows .resume { flex: none; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--fill); color: var(--text-dim); }
+.set-ws-imported-rows .resume.native { color: color-mix(in srgb, var(--ok) 75%, var(--text)); }
+.set-ws-imported-rows .resume.history { color: color-mix(in srgb, var(--ask) 75%, var(--text)); }
 .set-ws-team:empty { display: none; }
 .set-ws-team .field.team { display: flex; flex-direction: column; gap: 10px; }
 .set-ws-team .field.team > span:first-child { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
