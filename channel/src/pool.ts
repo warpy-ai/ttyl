@@ -51,6 +51,8 @@ export interface PoolOptions {
 
 /** How long a shared agent outlives its last session: a mate that wakes within it finds it warm. */
 export const DEFAULT_POOL_IDLE_MS = 60_000
+/** How long a thread's next worker waits for the turn the last one left running. */
+const TURN_END_MS = 5_000
 const DEFAULT_BROKER_IDLE_MS = 60_000
 
 /**
@@ -114,6 +116,12 @@ export class SharedServer {
   readonly leases = new Set<Lease>()
   private readonly routes = new Map<string, Lease>()
   private readonly pending = new Map<number, PendingClientReq>()
+  /** Codex: which lease last started or resumed each thread (threadId -> lease id). */
+  private readonly lastLease = new Map<string, number>()
+  /** Codex: the threads with a turn running, their worker gone or not. */
+  private readonly running = new Set<string>()
+  /** What waits for a thread's turn to end (threadId -> calls). */
+  private readonly onTurnEnd = new Map<string, Set<() => void>>()
   private nextWireId = 1
   private nextLeaseId = 1
   private nextSrvId = 1
@@ -305,20 +313,60 @@ export class SharedServer {
       } else if (m.method === 'thread/resume' && typeof m.params?.threadId === 'string') {
         this.bindRoute(m.params.threadId, lease)
       }
-      const wireId = this.nextWireId++
-      const threadId = m.method === 'turn/start' && typeof m.params?.threadId === 'string' ? m.params.threadId : undefined
-      this.pending.set(wireId, { lease, clientId: m.id, method: m.method, threadId })
-      this.transport.write(JSON.stringify({ ...m, id: wireId }))
+      const last = m.method === 'thread/resume' ? this.lastLease.get(m.params?.threadId) : undefined
+      if (last !== undefined && last !== lease.id) this.release(m.params.threadId, () => this.forward(lease, m))
+      else this.forward(lease, m)
     }
+  }
+
+  private forward(lease: Lease, m: any) {
+    if (this.dead || !this.leases.has(lease)) return
+    const wireId = this.nextWireId++
+    const threadId = m.method === 'turn/start' && typeof m.params?.threadId === 'string' ? m.params.threadId : undefined
+    this.pending.set(wireId, { lease, clientId: m.id, method: m.method, threadId })
+    this.transport.write(JSON.stringify({ ...m, id: wireId }))
+  }
+
+  /**
+   * Lets go of a thread an earlier worker had, then runs `next`. Codex keeps
+   * a thread loaded after that worker leaves, and while someone listens to
+   * it a resume ignores the new worker's settings: its shell and its ttyl
+   * server would go on calling the old worker's sockets. The same goes for a
+   * thread whose turn is still ending, interrupted as that worker left, so
+   * this waits for it, `TURN_END_MS` at most. A Codex that can't unsubscribe
+   * resumes the thread as it is.
+   */
+  private release(threadId: string, next: () => void) {
+    if (!this.running.has(threadId)) return this.unsubscribe(threadId, next)
+    const waiting = this.onTurnEnd.get(threadId) ?? new Set()
+    this.onTurnEnd.set(threadId, waiting)
+    const go = () => {
+      clearTimeout(timer)
+      waiting.delete(go)
+      if (!this.dead) this.unsubscribe(threadId, next)
+    }
+    const timer = setTimeout(go, TURN_END_MS)
+    timer.unref?.()
+    waiting.add(go)
+  }
+
+  private unsubscribe(threadId: string, next: () => void) {
+    const wireId = this.nextWireId++
+    this.pending.set(wireId, { lease: this.internalLease(next, () => {}), clientId: wireId, method: 'thread/unsubscribe' })
+    this.transport.write(this.frame({ id: wireId, method: 'thread/unsubscribe', params: { threadId } }))
+  }
+
+  /** Stands in for a mate on the pool's own requests. */
+  private internalLease(write: (raw: string) => void, close: () => void): Lease {
+    return { id: 0, write, close, routes: new Set(), serverPending: new Map(), turns: new Map() }
   }
 
   private handleInitialize(lease: Lease, clientId: unknown, params: unknown) {
     if (!this.initPromise) {
       const wireId = this.nextWireId++
       this.initPromise = new Promise<unknown>((resolve, reject) => {
-        const fakeLease: Lease = {
-          id: 0,
-          write: (raw) => {
+        const fakeLease = this.internalLease(
+          (raw) => {
             try {
               const resp = JSON.parse(raw)
               if (resp.error) reject(resp.error)
@@ -327,11 +375,8 @@ export class SharedServer {
               reject({ code: -32000, message: String(e) })
             }
           },
-          close: () => reject({ code: -32000, message: 'server closed during initialize' }),
-          routes: new Set(),
-          serverPending: new Map(),
-          turns: new Map(),
-        }
+          () => reject({ code: -32000, message: 'server closed during initialize' }),
+        )
         this.pending.set(wireId, { lease: fakeLease, clientId: wireId, method: 'initialize' })
         this.transport.write(this.frame({ id: wireId, method: 'initialize', ...(params === undefined ? {} : { params }) }))
       })
@@ -381,6 +426,7 @@ export class SharedServer {
           this.bindRoute(m.result.sessionId, p.lease)
         } else if ((p.method === 'thread/start' || p.method === 'thread/resume') && typeof m.result?.thread?.id === 'string') {
           this.bindRoute(m.result.thread.id, p.lease)
+          this.lastLease.set(m.result.thread.id, p.lease.id)
         } else if (p.method === 'turn/start' && p.threadId && typeof m.result?.turn?.id === 'string') {
           p.lease.turns.set(p.threadId, m.result.turn.id)
         }
@@ -405,6 +451,7 @@ export class SharedServer {
     // 3. Server notification.
     if (m.method) {
       const target = this.pickTarget(m.params)
+      if (this.protocol === 'codex') this.trackTurn(m)
       if (target && this.protocol === 'codex') {
         const threadId = this.routeKeyOf(m.params)
         const turnId = m.params?.turn?.id ?? m.params?.turnId
@@ -414,6 +461,17 @@ export class SharedServer {
         }
       }
       if (target) target.write(line)
+    }
+  }
+
+  private trackTurn(m: any) {
+    const threadId = this.routeKeyOf(m.params)
+    if (!threadId) return
+    if (m.method === 'turn/started') this.running.add(threadId)
+    else if (m.method === 'turn/completed' || m.method === 'thread/closed') {
+      this.running.delete(threadId)
+      for (const go of [...(this.onTurnEnd.get(threadId) ?? [])]) go()
+      this.onTurnEnd.delete(threadId)
     }
   }
 

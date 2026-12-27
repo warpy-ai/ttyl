@@ -143,7 +143,7 @@ test("C6 reads the run's 0-1 rubric score, the first-match line, the lane and th
     run: 'LIN-42',
     scored_at: T0 + 90 * 60_000,
     sampling: 'every',
-    run_score: { rubric: 'eng-pr', score: 0.84, passing: 0.7, pass: true, criteria: [crit('scope', 'Scope matches the issue', 0.92), crit('tests', 'Tests cover the change', 0.62)] },
+    run_score: { rubric: 'eng-pr', score: 0.84, passing: 0.7, pass: true, criteria: [crit('scope', 'Scope matches the issue', 0.92), crit('tests', 'Tests cover the change', 0.62)], ungraded: ['The PR says what and why'] },
     stages: [{ stage: 'review', rubric: 'eng-review', score: 0.83, passing: 0.7, pass: true, criteria: [crit('real', 'Caught a real problem', 0.9)] }],
   }
   const touches = [{ session: 's1', mate_id: 'eng', kind: 'branch', name: 'ttyl/lin-42', first_at: T0 + 6 * 60_000, last_at: T0 + 20 * 60_000, count: 3 }]
@@ -157,6 +157,7 @@ test("C6 reads the run's 0-1 rubric score, the first-match line, the lane and th
     ['0.62', true],
     ['0.90', false],
   ])
+  expect(side.textContent).toContain('Not graded, the run shows too little to tell: The PR says what and why')
   expect(side.querySelector('.crew-stage-rubric .crew-full-cap')!.textContent).toContain('Stage rubric · review')
   expect(side.querySelector('.crew-crit-bar u')!.getAttribute('style')).toContain('left: 70%')
   const steps = [...el.querySelectorAll('.crew-journey.full .crew-step')]

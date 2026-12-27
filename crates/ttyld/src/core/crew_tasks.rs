@@ -321,7 +321,7 @@ pub(super) fn ended(db: &Connection, workspace: u32, id: &str, state: &str, why:
 
 /// The pull requests a task's text names, as `(repo, number)`: `#12`,
 /// `owner/name#12`, `.../owner/name/pull/12` and `PR 12`.
-fn pr_refs(text: &str) -> Vec<(Option<String>, u64)> {
+pub(super) fn pr_refs(text: &str) -> Vec<(Option<String>, u64)> {
     let b = text.as_bytes();
     let is_name = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.');
     let digits = |from: usize| -> Option<(u64, usize)> {

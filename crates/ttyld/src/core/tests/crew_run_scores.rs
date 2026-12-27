@@ -3,7 +3,7 @@
 use super::crew_queue::team_on;
 use super::*;
 use crate::core::crew_rubrics::{parse as parse_rubrics, DEFAULT_RUBRICS};
-use crate::core::crew_run_scores::{applicable, line, parse, pick, prompt, Record};
+use crate::core::crew_run_scores::{applicable, cut_diff, line, parse, pick, prompt, Record};
 
 const MIN: i64 = 60_000;
 
@@ -18,6 +18,9 @@ fn record() -> Record {
         stages: vec!["review".into()],
         steps: vec![("review".into(), "rev: LGTM".into())],
         merges: vec![],
+        tasks: vec![],
+        prs: vec![],
+        pulls: vec![],
     }
 }
 
@@ -320,4 +323,154 @@ fn a_criterion_answered_twice_leaves_its_rubric_out() {
     let twice = r#"{"rubrics": {"eng-review": [{"id": "real", "score": 0.8},
         {"id": "real", "score": 0.1}, {"id": "missed", "score": 0.7}]}}"#;
     assert!(parse(twice, &rubrics()).is_empty());
+}
+
+/// The review of #1075 scored 0.00 for want of evidence, not for bad work.
+#[test]
+fn what_the_judge_cannot_tell_is_left_ungraded_not_scored_zero() {
+    let some = ANSWER.replace(r#""score": 1.4"#, r#""score": null"#);
+    let parts = parse(&some, &rubrics());
+    let run = &parts[0];
+    assert_eq!(run.criteria.len(), 2);
+    assert_eq!(run.ungraded, ["Tests cover the change"]);
+    assert!((run.score - (0.9 + 0.2) / 2.0).abs() < 1e-9);
+    let text = line(&parts);
+    assert!(
+        text.ends_with(" · not graded: Tests cover the change"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_run_with_nothing_to_grade_is_set_aside_without_a_score() {
+    let f = fixture();
+    team_on(&f);
+    task(&f, "t1", "r_a", "completed", 5 * MIN);
+    let job = {
+        let inner = f.core.lock();
+        pick(&inner.db, &inner.data_dir, 1, now_ms()).unwrap()
+    };
+    let raw = r#"{"rubrics": {"eng-pr": [{"id": "scope", "score": null},
+        {"id": "tests", "score": null}, {"id": "handoff", "score": null}]}}"#;
+    let parts = parse(raw, &job.rubrics);
+    assert_eq!(parts.len(), 1, "null is an answer, not a missing one");
+    assert!(!parts[0].pass);
+    let inner = f.core.lock();
+    assert_eq!(
+        crate::core::crew_run_scores::store_for_test(&inner.db, 1, &job, parts),
+        None
+    );
+    let state: String = inner
+        .db
+        .query_row(
+            "SELECT state FROM crew_run_scores WHERE run = 'r_a'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(state, "skipped");
+}
+
+#[test]
+fn the_judge_gets_every_task_with_what_was_handed_on_and_the_runs_pull_requests() {
+    let f = fixture();
+    team_on(&f);
+    task(&f, "t1", "r_a", "completed", 6 * MIN);
+    task(&f, "t2", "r_a", "completed", 5 * MIN);
+    claims(&f, "r_a", &["review"]);
+    {
+        let db = &f.core.lock().db;
+        db.execute(
+            "UPDATE crew_tasks SET task = 'Review Acme/App#42' WHERE id = 't1'",
+            [],
+        )
+        .unwrap();
+        // `#7` is a pull request of the run's mate, `#9` only an issue.
+        db.execute(
+            "UPDATE crew_tasks SET task = 'Fix #7 (closes #9)',
+                    context = 'Finding: the lock is dropped early. See acme/app#42.' WHERE id = 't2'",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO mate_prs (mate_id, repo, number, created_at) VALUES ('m', 'acme/app', 7, 1)",
+            [],
+        )
+        .unwrap();
+    }
+    let inner = f.core.lock();
+    let mut job = pick(&inner.db, &inner.data_dir, 1, now_ms()).unwrap();
+    assert_eq!(
+        job.record.prs,
+        [("Acme/App".to_owned(), 42), ("acme/app".to_owned(), 7)]
+    );
+    job.record.pulls = vec!["acme/app#7: couldn't be read from GitHub".into()];
+    let p = prompt(&job.record, &job.rubrics);
+    assert!(p.contains("1. [implement] Review Acme/App#42\n"), "{p}");
+    assert!(p.contains("Finding: the lock is dropped early."), "{p}");
+    assert!(p.contains("acme/app#7: couldn't be read"), "{p}");
+    assert!(p.contains("the score is null"), "{p}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pull_request_is_read_with_its_checks_reviews_and_diff() {
+    use crate::core::crew_run_scores::pulls;
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let gh = dir.path().join("gh");
+    std::fs::write(
+        &gh,
+        r#"#!/bin/sh
+case "$1/$2/$3/$5" in
+  pr/view/42/acme/app)
+    echo '{"title":"Add the share sheet","body":"Why: people ask.","state":"OPEN",
+      "files":[{"path":"a.rs","additions":3,"deletions":1}],
+      "statusCheckRollup":[{"__typename":"CheckRun","name":"Linux","conclusion":"SUCCESS"},
+        {"__typename":"StatusContext","context":"site","state":"PENDING"},
+        {"__typename":"CheckRun","name":"Mac","conclusion":"","status":"IN_PROGRESS"}],
+      "reviews":[{"state":"COMMENTED","body":"The lock is dropped early."},{"state":"APPROVED","body":""}]}'
+    echo 'A new release of gh is available' >&2 ;;
+  pr/diff/42/acme/app) printf 'diff --git a/a.rs b/a.rs\n+fn share() {}\n' ;;
+  *) exit 1 ;;
+esac
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let got = pulls(
+        Some(&gh),
+        &[("acme/app".to_owned(), 42), ("acme/app".to_owned(), 9)],
+    );
+    for part in [
+        "acme/app#42 (OPEN): Add the share sheet",
+        "Why: people ask.",
+        "Checks: Linux SUCCESS, site PENDING, Mac RUNNING",
+        "Review (COMMENTED): The lock is dropped early.",
+        "- a.rs +3 -1",
+        "+fn share() {}",
+    ] {
+        assert!(got[0].contains(part), "{part}: {}", got[0]);
+    }
+    assert_eq!(got[1], "acme/app#9: couldn't be read from GitHub");
+    assert!(pulls(None, &[("acme/app".to_owned(), 42)])[0].contains("couldn't be read"));
+}
+
+#[test]
+fn a_long_first_file_does_not_hide_the_ones_after_it() {
+    let file = |name: &str, lines: usize| {
+        format!(
+            "diff --git a/{name} b/{name}\n{}",
+            "+é line\n".repeat(lines)
+        )
+    };
+    let cut = cut_diff(&format!("{}{}", file("big.rs", 9_000), file("test.rs", 2)));
+    assert!(cut.contains("the rest of this file's diff is not shown"));
+    assert!(cut.ends_with("diff --git a/test.rs b/test.rs\n+é line\n+é line\n"));
+    let many: String = (0..60).map(|i| file(&format!("f{i}.rs"), 900)).collect();
+    let cut = cut_diff(&many);
+    assert!(cut.contains("more files not shown]"));
+    assert!(cut.chars().count() < 25_000);
+    assert_eq!(cut_diff(""), "");
 }

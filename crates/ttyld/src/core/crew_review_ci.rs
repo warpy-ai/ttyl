@@ -13,6 +13,9 @@ use super::factory::{self, Handing};
 use super::*;
 
 const RECHECK_MS: i64 = 30_000;
+const WAITING: &str = "waiting for required CI";
+const UNREADABLE: &str = "unreadable";
+const NOT_OPEN: &str = "not open";
 
 #[derive(Debug, Deserialize, Serialize)]
 struct Intent {
@@ -198,7 +201,7 @@ fn report(gh: Option<&Path>, repo: &str, number: u64, deadline: Instant) -> Repo
         repo: repo.into(),
         number,
         head: None,
-        status: "unreadable".into(),
+        status: UNREADABLE.into(),
         checks: vec![],
     };
     let Some(gh) = gh else {
@@ -208,7 +211,11 @@ fn report(gh: Option<&Path>, repo: &str, number: u64, deadline: Instant) -> Repo
         return report;
     };
     report.head = Some(pr.head_ref_oid.clone());
-    if pr.state != "OPEN" || pr.is_draft {
+    if pr.state != "OPEN" {
+        report.status = NOT_OPEN.into();
+        return report;
+    }
+    if pr.is_draft {
         report.status = "not ready for review".into();
         return report;
     }
@@ -274,7 +281,7 @@ fn report(gh: Option<&Path>, repo: &str, number: u64, deadline: Instant) -> Repo
     {
         "failed"
     } else {
-        "waiting for required CI"
+        WAITING
     }
     .into();
     report.checks = checks;
@@ -288,6 +295,48 @@ pub(super) fn waiting(db: &Connection, claim_id: &str) -> bool {
         |row| row.get(0),
     )
     .unwrap_or(false)
+}
+
+/// Where the review handoff `mate_id` made for the claim it works on (on
+/// `run`, when given) stands, while it waits for CI.
+#[derive(Debug, PartialEq)]
+pub(super) enum Parked {
+    /// CI can still pass: the open claim becomes the review then.
+    Waits,
+    /// It won't go out as things are: why, for the mate.
+    Stuck(String),
+    /// Its pull requests are merged or closed: there is nothing to review.
+    Over,
+}
+
+pub(super) fn parked(db: &Connection, mate_id: &str, run: Option<&str>) -> Option<Parked> {
+    let (epoch, run, _) = crew_claims::held_on(db, mate_id, run)?;
+    let report: String = db
+        .query_row(
+            "SELECT g.report FROM crew_claims c JOIN crew_review_ci g ON g.claim_id = c.id
+             WHERE c.mate_id = ?1 AND c.run = ?2 AND c.epoch = ?3 AND c.state = 'claimed'
+               AND g.review_task IS NULL",
+            params![mate_id, run, epoch],
+            |row| row.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten()?;
+    // Empty until the first look at GitHub.
+    let reports: Vec<Report> = serde_json::from_str(&report).unwrap_or_default();
+    if !reports.is_empty() && reports.iter().all(|r| r.status == NOT_OPEN) {
+        return Some(Parked::Over);
+    }
+    let stuck: Vec<String> = reports
+        .iter()
+        .filter(|r| !matches!(r.status.as_str(), "green" | WAITING | UNREADABLE))
+        .map(Report::summary)
+        .collect();
+    Some(if stuck.is_empty() {
+        Parked::Waits
+    } else {
+        Parked::Stuck(stuck.join("; "))
+    })
 }
 
 /// Whether the gate of `claim_id` is open and nothing failed so far: CI is
@@ -598,7 +647,11 @@ impl Core {
                 &format!("claim {claim} stays in implementation pending required CI"),
             );
             crew_waits::on_ci(db, &claim);
-            let reply = format!("Claim {claim} stays in its implementation lane. ttyl checks required CI automatically.");
+            let reply = format!(
+                "Claim {claim} stays in its implementation lane. ttyl checks required CI \
+                 automatically: once it passes, the review starts and your task closes by \
+                 itself. End your turn; don't call `complete`."
+            );
             if previous_at.is_some() {
                 Ok(format!("Updated the review handoff. {reply}"))
             } else {

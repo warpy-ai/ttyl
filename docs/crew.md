@@ -265,6 +265,12 @@ turn ends. If the mate is gone, the task goes back to the front of its stage
 queue with the answer in its context. A mate that reports `blocked` after its
 claim lapsed gets the task back while it is still queued.
 
+A review handoff held for required CI closes its task by itself: `complete`
+leaves the task open and says so while CI can still pass. When CI failed or
+the pull request isn't ready, `complete` is refused with the reason; the mate
+fixes it, or ends the task as `blocked` or `failed`, which calls the review
+off. With the pull request merged or closed the task closes as usual.
+
 A mate that splits its task up passes `keep: true` with each `handoff`, so its
 own task stays with it, and then waits on the task ids. A permission prompt
 isn't a wait: it stops the turn midway, so its mate stays busy.
@@ -463,3 +469,11 @@ keep their lead.
 
 Not built yet: the owner feed (#575), `recall`/`consult` answers (#576) and
 retry/continue/cancel in the chat (#577).
+
+## Scores
+
+A finished run is graded once it has been quiet for a minute. The judge reads
+the run's tasks with what was handed on, and its pull requests from GitHub
+(text, checks, reviews and the diff, cut to size; three at most). A criterion
+none of that shows is left ungraded: the score leaves it out and the chat line
+names it. A run with nothing to grade gets no score.

@@ -4729,6 +4729,10 @@ pub struct RunScorePart {
     pub passing: f64,
     pub pass: bool,
     pub criteria: Vec<RunScoreCriterion>,
+    /// Labels of the criteria the record didn't show enough to judge: they
+    /// count neither for nor against the score.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ungraded: Vec<String>,
 }
 
 /// `GET /v1/crew/runs/{run}/score` (#592): the 0 to 1 grade of a finished

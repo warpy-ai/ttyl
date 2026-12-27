@@ -1666,6 +1666,8 @@ export interface RubricResult {
   passing: number
   pass: boolean
   criteria: RubricCriterion[]
+  /** Labels of the criteria the judge couldn't tell from the record; the score leaves them out. */
+  ungraded?: string[]
 }
 
 /** `GET /v1/crew/runs/{run}/score` (#592): the run's rubric and each stage's, 0 to 1. 404 until the run is scored. */
