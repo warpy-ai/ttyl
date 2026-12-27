@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::core::backlog::{put, Entry, History, HistoryState, Put, Said};
-use ttyl_api::api::{ImportedFrom, SessionView};
+use ttyl_api::api::{ImportedFrom, ResumeHistoryReason, ResumeOutlook, SessionView};
 use ttyl_api::channel::RecallScope;
 
 const DAY: i64 = 86_400_000;
@@ -204,6 +204,9 @@ async fn a_backlog_session_has_no_mate_and_its_history_reaches_no_box() {
             folder: "/src/shop".into(),
             last_active: LAST,
             gone: false,
+            kept: true,
+            untouched: true,
+            resume: ResumeOutlook::Native,
         })
     );
     // ttyl's own sessions carry no `imported`.
@@ -358,6 +361,42 @@ async fn a_put_converges_and_a_mate_keeps_what_it_took() {
     assert_eq!(
         taken,
         ("Login and logout redirects".into(), "20:5:2:3".into())
+    );
+}
+
+#[tokio::test]
+async fn the_import_outlook_reports_a_removed_folder_and_a_carried_conversation() {
+    let f = fixture();
+    let mut gone = entry("gone", "1");
+    gone.gone = true;
+    put_in(&f, &gone, &login());
+    let id = session_of(&f, "gone").unwrap();
+    let imported = backlog_view(&f, &id).imported.unwrap();
+    assert!(imported.gone && imported.kept && imported.untouched);
+    assert_eq!(
+        imported.resume,
+        ResumeOutlook::History {
+            why: ResumeHistoryReason::FolderGone
+        }
+    );
+
+    put_in(&f, &entry("original", "1"), &login());
+    let id = session_of(&f, "original").unwrap();
+    f.core
+        .lock()
+        .db
+        .execute(
+            "UPDATE sessions SET native_id = 'carried' WHERE id = ?1",
+            [&id],
+        )
+        .unwrap();
+    let imported = backlog_view(&f, &id).imported.unwrap();
+    assert!(!imported.gone && imported.kept && !imported.untouched);
+    assert_eq!(
+        imported.resume,
+        ResumeOutlook::History {
+            why: ResumeHistoryReason::CarriedOn
+        }
     );
 }
 

@@ -506,6 +506,7 @@ async fn a_second_import_adds_nothing() {
     let again = fx.import_one(&shop).await;
 
     assert_eq!((again.done, again.added, again.refreshed), (2, 0, 0));
+    assert_eq!(again.unchanged, 2);
     assert_eq!(
         (
             fx.backlog(),
@@ -778,7 +779,9 @@ async fn chats_with_no_owner_message_and_ttyls_codex_threads_are_left_out() {
         .replace("codex_cli", "ttyl");
     write(&path, &text);
 
-    let n = fx.import_one(&shop).await.workspace.unwrap();
+    let progress = fx.import_one(&shop).await;
+    assert_eq!(progress.left_out, 2);
+    let n = progress.workspace.unwrap();
 
     assert_eq!(
         fx.sessions(n)
@@ -833,8 +836,41 @@ async fn an_import_into_an_existing_project_adds_to_it() {
 }
 
 #[tokio::test]
+async fn an_import_prefers_the_requested_project_for_a_shared_checkout() {
+    let fx = Fx::new();
+    let shop = fx.repo("shop");
+    fx.claude(&shop, "fix the login redirect");
+    let make_project = || {
+        fx.core
+            .create_workspace(ttyl_api::api::PutWorkspace {
+                dirs: Some(vec![shop.display().to_string()]),
+                ..Default::default()
+            })
+            .unwrap()
+            .workspace
+            .n
+    };
+    let lower = make_project();
+    let higher = make_project();
+    assert!(lower < higher);
+
+    let progress = fx.import(&[(&shop, Some(higher))]).await;
+
+    let end = progress.last().unwrap();
+    assert_eq!(end.state, ImportState::Done, "{end:?}");
+    assert_eq!(end.workspace, Some(higher));
+    assert_eq!(end.added, 1);
+    assert!(fx.sessions(lower).is_empty());
+    assert_eq!(fx.sessions(higher)[0].title, "fix the login redirect");
+}
+
+#[tokio::test]
 #[cfg(unix)]
 async fn a_load_that_fails_leaves_pending_and_the_next_import_fills_it() {
+    use axum::body::{to_bytes, Body};
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt as _;
+
     let fx = Fx::new();
     let shop = fx.repo("shop");
     fx.listed.borrow_mut().push((
@@ -854,7 +890,33 @@ async fn a_load_that_fails_leaves_pending_and_the_next_import_fills_it() {
             .count()
     };
 
-    let n = fx.import_one(&shop).await.workspace.unwrap();
+    let progress = fx.import_one(&shop).await;
+    assert_eq!(progress.pending, 1);
+    let n = progress.workspace.unwrap();
+
+    let list_import = || async {
+        let log = fx.root.join("loads");
+        let before = std::fs::read(&log).unwrap();
+        let response = crate::api::router(fx.core.clone())
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/v1/workspaces/{n}/sessions?state=backlog"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let sessions: Vec<Value> = serde_json::from_slice(&body).unwrap();
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(
+            std::fs::read(log).unwrap(),
+            before,
+            "listing backlog must send no ACP list or load requests"
+        );
+        sessions[0]["imported"].clone()
+    };
 
     let s = fx.by_title(n, "Deploy notes");
     assert_eq!(
@@ -873,6 +935,13 @@ async fn a_load_that_fails_leaves_pending_and_the_next_import_fills_it() {
             .unwrap()
     };
     assert_eq!(state(), "pending");
+    let pending = list_import().await;
+    assert_eq!(pending["kept"], false);
+    assert_eq!(pending["untouched"], true);
+    assert_eq!(
+        pending["resume"],
+        json!({"kind": "history", "why": "history_pending"})
+    );
 
     write(
         &fx.root.join("answer.json"),
@@ -885,8 +954,13 @@ async fn a_load_that_fails_leaves_pending_and_the_next_import_fills_it() {
     assert_eq!((end.added, end.refreshed), (0, 1));
     assert_eq!(fx.history(&s.id), ["deploy the preview", "Deployed."]);
     assert_eq!(state(), "full");
+    assert_eq!(end.pending, 0);
     assert_eq!(loads(), 2);
-    fx.import_one(&shop).await;
+    let full = list_import().await;
+    assert_eq!(full["kept"], true);
+    assert_eq!(full["untouched"], true);
+    assert_eq!(full["resume"], json!({"kind": "native"}));
+    assert_eq!(fx.import_one(&shop).await.unchanged, 1);
     assert_eq!(
         loads(),
         2,

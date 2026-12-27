@@ -7,7 +7,7 @@
 //! handoffs. A run's id is the `run` its handoffs and messages carry.
 
 use super::*;
-use ttyl_api::api::{ImportedFrom, SessionState, SessionView};
+use ttyl_api::api::{ImportedFrom, ResumeHistoryReason, ResumeOutlook, SessionState, SessionView};
 
 /// A new session's title until the owner's first chat message names it.
 const NEW_TITLE: &str = "New session";
@@ -26,23 +26,42 @@ pub(super) fn title_of(text: &str) -> Option<String> {
 }
 
 /// The columns [`row_to_session`] reads, in its order. An imported
-/// session's `imports` row says where it came from.
+/// session's `imports` row says where it came from. The history and
+/// original-conversation checks match [`backlog::imported`].
 pub(super) const SELECT_SESSIONS: &str =
     "SELECT s.id, s.title, s.state, s.agent, s.mate_id, s.run_id, s.updated_at,
             (SELECT m.text FROM messages m
              WHERE m.session_id = s.id AND m.kind NOT IN ('system', 'wrap_up', 'memory_pass')
              ORDER BY m.seq DESC LIMIT 1),
-            s.outcome, s.workspace, i.agent, i.folder, i.last_active, i.gone
+            s.outcome, s.workspace, i.agent, i.folder, i.last_active, i.gone,
+            i.history != 'pending', s.agent = i.agent AND s.native_id IS i.native_id
      FROM sessions s LEFT JOIN imports i ON i.session_id = s.id";
 
 pub(super) fn row_to_session(r: &rusqlite::Row<'_>) -> rusqlite::Result<SessionView> {
     let imported = match r.get::<_, Option<String>>(10)? {
-        Some(agent) => Some(ImportedFrom {
-            agent,
-            folder: r.get(11)?,
-            last_active: r.get(12)?,
-            gone: r.get(13)?,
-        }),
+        Some(agent) => {
+            let gone: bool = r.get(13)?;
+            let kept: bool = r.get(14)?;
+            let untouched: bool = r.get(15)?;
+            let reason = if gone {
+                Some(ResumeHistoryReason::FolderGone)
+            } else if !kept {
+                Some(ResumeHistoryReason::HistoryPending)
+            } else if !untouched {
+                Some(ResumeHistoryReason::CarriedOn)
+            } else {
+                None
+            };
+            Some(ImportedFrom {
+                agent,
+                folder: r.get(11)?,
+                last_active: r.get(12)?,
+                gone,
+                kept,
+                untouched,
+                resume: reason.map_or(ResumeOutlook::Native, |why| ResumeOutlook::History { why }),
+            })
+        }
         None => None,
     };
     Ok(SessionView {

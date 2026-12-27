@@ -790,6 +790,23 @@ fn ttyls_own_sessions_are_left_out_an_imported_one_counts_and_a_project_is_marke
     assert_eq!((claude.own, claude.in_project), (3, 2));
     let c = at(&view, &shop);
     assert_eq!((c.workspace, c.ticked), (Some(3), false));
+    assert_eq!(c.workspaces, [3]);
+}
+
+#[test]
+fn a_checkout_lists_every_project_that_covers_it_once_in_number_order() {
+    let fx = Fx::new();
+    let shop = fx.repo(&fx.home.join("shop"));
+    let src = fx.dir(&shop.join("src"));
+    fx.claude_in(&shop);
+    let mut cfg = fx.cfg();
+    cfg.workspaces = vec![(7, vec![shop.clone()]), (3, vec![shop.clone(), src])];
+
+    let view = run(&cfg).view;
+    let candidate = at(&view, &shop);
+    assert_eq!(candidate.workspaces, [3, 7]);
+    assert_eq!(candidate.workspace, Some(3));
+    assert!(!candidate.ticked);
 }
 
 fn listed(id: &str, cwd: Option<&Path>, days: i64) -> acp::Listed {

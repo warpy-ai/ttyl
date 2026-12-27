@@ -772,13 +772,16 @@ impl Scan {
             }
         }
 
-        let mut covered: HashMap<&str, u32> = HashMap::new();
+        let mut covered: HashMap<&str, Vec<u32>> = HashMap::new();
         let mut workspaces: Vec<&(u32, Vec<PathBuf>)> = cfg.workspaces.iter().collect();
         workspaces.sort_by_key(|(n, _)| *n);
         for (n, dirs) in workspaces {
             for d in dirs {
                 if let Some(Place::Project { checkout, .. }) = self.places.get(d) {
-                    covered.entry(checkout.key.as_str()).or_insert(*n);
+                    let projects = covered.entry(checkout.key.as_str()).or_default();
+                    if projects.last() != Some(n) {
+                        projects.push(*n);
+                    }
                 }
             }
         }
@@ -788,7 +791,11 @@ impl Scan {
             .into_values()
             .map(|t| {
                 sessions.insert(t.checkout.key.clone(), t.found);
-                let workspace = covered.get(t.checkout.key.as_str()).copied();
+                let workspaces = covered
+                    .get(t.checkout.key.as_str())
+                    .cloned()
+                    .unwrap_or_default();
+                let workspace = workspaces.first().copied();
                 let mut agents: Vec<AgentCount> = t.agents.into_values().collect();
                 agents.sort_by_key(|a| std::cmp::Reverse(a.sessions));
                 Candidate {
@@ -808,6 +815,7 @@ impl Scan {
                     worktrees: t.worktrees.len() as u32,
                     ticked: workspace.is_none() && t.recent > 0,
                     workspace,
+                    workspaces,
                 }
             })
             .collect();
