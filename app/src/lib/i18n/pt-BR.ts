@@ -2694,6 +2694,7 @@ const ptBR: Record<string, string> = {
   'Pass': 'Passou',
   'Fail': 'Falhou',
   'rubric {name} · passing {n}': 'critério {name} · nota de corte {n}',
+  'Not graded, the run shows too little to tell: {what}': 'Sem nota, a run mostra pouco para avaliar: {what}',
   'The tick on each bar is the passing score. A low criterion shows here and in the Captain chat, even when the run passes.': 'A marca em cada barra é a nota de corte. Um critério baixo aparece aqui e no chat do Capitão, mesmo quando a execução passa.',
   'No run rubric applies to this run.': 'Nenhum critério de execução vale para esta execução.',
   'Stage rubric · {stage}': 'Critério da etapa · {stage}',

@@ -429,6 +429,7 @@ function RunScores({ rubric, scores, who }: { rubric: RunRubricScore | null | un
         <span className="dim">{tx('rubric {name} · passing {n}', { name: <code>{run.rubric}</code>, n: two(run.passing) })}</span>
       </div>
       <Criteria r={run} />
+      {!!run.ungraded?.length && <p className="dim crew-score-note">{t('Not graded, the run shows too little to tell: {what}', { what: run.ungraded.join(', ') })}</p>}
       <p className="dim crew-score-note">{t('The tick on each bar is the passing score. A low criterion shows here and in the Captain chat, even when the run passes.')}</p>
     </>
   )

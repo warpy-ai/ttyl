@@ -469,3 +469,11 @@ keep their lead.
 
 Not built yet: the owner feed (#575), `recall`/`consult` answers (#576) and
 retry/continue/cancel in the chat (#577).
+
+## Scores
+
+A finished run is graded once it has been quiet for a minute. The judge reads
+the run's tasks with what was handed on, and its pull requests from GitHub
+(text, checks, reviews and the diff, cut to size; three at most). A criterion
+none of that shows is left ungraded: the score leaves it out and the chat line
+names it. A run with nothing to grade gets no score.
