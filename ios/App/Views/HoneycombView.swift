@@ -414,7 +414,7 @@ struct HoneycombView: View {
         let onTap: () -> Void
 
         var body: some View {
-            CrewDisc(size: 72) { CaptainGlyph(size: 44, disc: Theme.edge) }
+            CrewDisc(size: 72) { CaptainGlyph(size: 44) }
                 .overlay(alignment: .top) { CrewName(text: t("Captain").lowercased(), quiet: true).offset(y: 78) }
                 .opacity(faded ? 0.45 : 1)
                 .scaleEffect(Motion.unfoldScale(appeared, reduce: reduce))

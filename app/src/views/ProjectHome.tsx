@@ -17,7 +17,7 @@ import { BoardSwitch, HomeBoard, useBoardView } from '../components/HomeBoard.ts
 import { KeysSheet } from '../components/KeysSheet.tsx'
 import { CrewOff, LanesShown, mateAvatar } from '../components/Crew.tsx'
 import { Threads } from '../components/Threads.tsx'
-import { ROUTER_PATH, RouterMark } from '../components/TalkIcon.tsx'
+import { CAPTAIN_PATH, RouterMark } from '../components/TalkIcon.tsx'
 import { ModelPick } from '../components/ModelPick.tsx'
 import { CAPTAIN, InlineComposer, PanelMic, modelPick, pickModel, useCaptainModel, type LineFoot } from './InlineComposer.tsx'
 import { modelLabel } from '../lib/agents.ts'
@@ -157,7 +157,7 @@ export function ProjectHome({
     { icon: <MetaIcon d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM2 20h20" />, text: t('This Mac'), title: ws?.dirs?.[0] ?? ws?.dir ?? undefined },
     ...(ws?.branch ? [{ icon: <MetaIcon d="M6 3.5a2 2 0 1 0 0 4 2 2 0 1 0 0-4M18 6.5a2 2 0 1 0 0 4 2 2 0 1 0 0-4M6 7.5v13M18 10.5c0 4-6 3-12 7" />, text: ws.branch }] : []),
     ...(ws?.worktrees ? [{ icon: <span className="home-meta-box" />, text: t('Worktrees') }] : []),
-    { icon: <MetaIcon d={ROUTER_PATH} />, text: crewOn ? t('Crew on') : t('Crew off') },
+    { icon: <MetaIcon d={CAPTAIN_PATH} />, text: crewOn ? t('Crew on') : t('Crew off') },
   ]
   const faces = mates.slice(0, crewOn ? FACES - 1 : FACES)
   const more = mates.length - faces.length

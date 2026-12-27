@@ -9,28 +9,11 @@ enum ChatIcon {
     static let back = "M15 5l-7 7 7 7"
     /// The project's own screen, opened from a chat's header.
     static let panel = "M4 5h16v14H4zM14 5v14"
-    /// The Captain: one hand routing to two.
-    static let captain = "M6 4a2 2 0 1 0 0 4 2 2 0 1 0 0-4M6 16a2 2 0 1 0 0 4 2 2 0 1 0 0-4M18 10a2 2 0 1 0 0 4 2 2 0 1 0 0-4M8 6c5 0 4 6 8 6M8 18c5 0 4-6 8-6"
     static let ask = "M20 11.5a8 8 0 0 1-11.8 7L4 20l1.3-3.9A8 8 0 1 1 20 11.5zM12 7.5v4.5M12 15.6h.01"
     static let mic = "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M5 11a7 7 0 0 0 14 0M12 18v3"
     /// Handed on: down and round to the right, as a reply's mate chip leads.
     static let handed = "M5 4v6a4 4 0 0 0 4 4h11M16 10l4 4-4 4"
     static let pull = "M6 3.5a2 2 0 1 0 0 4 2 2 0 1 0 0-4M6 7.5v13M18 20.5a2 2 0 1 0 0-4 2 2 0 1 0 0 4M18 16.5V9a3 3 0 0 0-3-3h-4M13 3.5 10.5 6 13 8.5"
-}
-
-/// The Captain's mark: its glyph in ink on a round disc (the canvas's `.cp`).
-struct CaptainGlyph: View {
-    var size: CGFloat = 22
-    /// The disc: `raised` on the ground, `edge` on a raised chip.
-    var disc: Color = Theme.raised
-
-    var body: some View {
-        PathIcon(d: ChatIcon.captain)
-            .stroke(Theme.text, size: size * 0.64, width: 2.2)
-            .frame(width: size, height: size)
-            .background(disc, in: Circle())
-            .accessibilityHidden(true)
-    }
 }
 
 /// A chat's header: back on the left, the mark and name with a line under
@@ -160,7 +143,7 @@ struct FromCaptainChip: View {
     var body: some View {
         Button(action: onOpen) {
             ChatChip(text: tag.map { t("From the Captain · {run}", ["run": $0]) } ?? t("From the Captain")) {
-                CaptainGlyph(size: 18, disc: Theme.edge)
+                CaptainGlyph(size: 18)
             }
         }
         .buttonStyle(.plain)

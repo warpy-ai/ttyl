@@ -4315,7 +4315,6 @@ button.captain-work-who { border: 0; padding: 0; background: none; font: inherit
 .home-faces { display: flex; align-items: center; }
 .home-faces > * + * { margin-left: -6px; }
 .home-face { all: unset; display: flex; border-radius: 30%; box-shadow: 0 0 0 2px var(--card); cursor: pointer; --under: var(--card); }
-.home-face:has(.router-mark) { border-radius: 50%; }
 .home-face .mate-tile { --size: 22px; }
 .home-face:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 2px; }
 .home-more { font: var(--t-small) var(--font); }

@@ -60,6 +60,18 @@ struct MateTile: View {
     }
 }
 
+/// The Captain's mark: its cap on a tile shaped like a mate's, in ink where
+/// a mate has its tint.
+struct CaptainGlyph: View {
+    var size: CGFloat = Theme.Metric.updateGlyph
+
+    var body: some View {
+        PathIcon(d: Glyph.captain)
+            .stroke(Theme.text, size: size * 0.62, width: 2)
+            .tile(Theme.text, size: size, edge: 0.3)
+    }
+}
+
 /// A project's mark: the canvas's cube on a tile of the tint its number
 /// picks.
 struct ProjectMark: View {

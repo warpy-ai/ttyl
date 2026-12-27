@@ -34,6 +34,10 @@ public enum Glyph {
          .circle(cx: 12, cy: 11.5, r: 2.2)],
     ]
 
+    /// The Captain's cap, on the same grid and stroke. The desktop draws the
+    /// same path (app/src/components/TalkIcon.tsx, `CAPTAIN_PATH`).
+    public static let captain = "M5.5 14 2.5 9.5C5 6.5 8.5 5 12 5s7 1.5 9.5 4.5L18.5 14M5.5 14c4-1.3 9-1.3 13 0l1.5 5c-2.5-1.2-5.2-1.7-8-1.7S6.5 17.8 4 19zM12 9v.5"
+
     /// The desktop tints for dark mode, by slot.
     public static let tints: [UInt32] = [
         0x6CB4FF, 0x5FD3A7, 0xF2B451, 0xF27BA3, 0xA98BFF,

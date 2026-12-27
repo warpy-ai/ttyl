@@ -371,7 +371,7 @@ final class PairLinkTests: XCTestCase {
 final class GlyphTests: XCTestCase {
     func testEveryGlyphParses() {
         XCTAssertEqual(Glyph.all.count, 9)
-        for (i, shapes) in Glyph.all.enumerated() {
+        for (i, shapes) in (Glyph.all + [[.path(Glyph.captain)]]).enumerated() {
             for s in shapes {
                 guard case .path(let d) = s else { continue }
                 let ops = SVGPath.parse(d)
