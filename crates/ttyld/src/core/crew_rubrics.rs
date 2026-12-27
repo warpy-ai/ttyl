@@ -47,6 +47,8 @@ pub fn rubrics_path(data_dir: &Path, workspace: u32) -> PathBuf {
 
 /// The rubrics a workspace without a file uses: one for the run, one for
 /// the review stage of the default map.
+/// A question asks only for what a run's record can show, so nothing here asks
+/// whether a test failed before the change: runs don't record that.
 pub const DEFAULT_RUBRICS: &str = "\
 sampling: every
 rubrics:
@@ -59,7 +61,7 @@ rubrics:
         ask: Did the change stay inside what the issue asked for?
       - id: tests
         label: Tests cover the change
-        ask: Do the tests fail without the change and pass with it?
+        ask: Does the test code check what the change does? A test result alone is not enough to tell.
       - id: handoff
         label: The PR says what and why
         ask: Could a reviewer follow the description without the thread?
