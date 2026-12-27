@@ -223,6 +223,7 @@ final class AppModel: ObservableObject {
         Keychain.save(p)
         pairing = p
         board = Board()
+        mateTasksSaves.drop()
         start()
         Notifications.shared.requestAuthorization()
     }
@@ -241,6 +242,7 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.removeObject(forKey: Prefs.macAppearance)
         pairing = nil
         board = Board()
+        mateTasksSaves.drop()
         agents = AgentView.fallback
         path = []
         connection = .offline(nil)
@@ -1098,16 +1100,18 @@ final class AppModel: ObservableObject {
         #if DEBUG
         if Demo.isOn { board.workspaces[n]?.mateTasks = tasks; return }
         #endif
-        guard let client, mateTasksSaves.begin(n, tasks, saved: before.mateTasks) else { return }
+        guard let client, let save = mateTasksSaves.begin(n, tasks, saved: before.mateTasks) else { return }
         UISelectionFeedbackGenerator().selectionChanged()
         Task {
-            defer { mateTasksSaves.end(n) }
             do {
                 let saved = try await client.setMateTasks(n, tasks)
+                // The phone may be on another Mac by now, whose project `n` is a different one.
+                guard mateTasksSaves.end(n, save) else { return }
                 // A newer streamed edit (the desktop's) outranks this older answer.
                 let now = board.workspaces[n]?.mateTasks
                 board.workspaces[n]?.mateTasks = MateTasksSaves.settled(board: now, before: before.mateTasks, answer: saved.mateTasks ?? tasks)
             } catch {
+                guard mateTasksSaves.end(n, save) else { return }
                 show(error)
             }
         }

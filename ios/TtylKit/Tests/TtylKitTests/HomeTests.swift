@@ -107,19 +107,32 @@ final class HomeTests: XCTestCase {
         XCTAssertFalse(b.canSetMateTasks)
     }
 
-    func testOverlappingMateTasksEditsSaveOneAtATime() {
+    func testOverlappingMateTasksEditsSaveOneAtATime() throws {
         var s = MateTasksSaves()
-        XCTAssertTrue(s.begin(1, 2, saved: 1))
+        let first = try XCTUnwrap(s.begin(1, 2, saved: 1))
         // Tap 3 while 2 is saving: refused, so a failure can't leave 2 shown.
-        XCTAssertFalse(s.begin(1, 3, saved: 1))
+        XCTAssertNil(s.begin(1, 3, saved: 1))
         XCTAssertEqual(s.saving[1], 2)
         // Another project is its own save.
-        XCTAssertTrue(s.begin(2, 3, saved: 1))
+        XCTAssertNotNil(s.begin(2, 3, saved: 1))
         // The first fails: nothing saved, the board kept 1, the picker frees.
-        s.end(1)
+        XCTAssertTrue(s.end(1, first))
         XCTAssertNil(s.saving[1])
-        XCTAssertTrue(s.begin(1, 3, saved: 1))
-        XCTAssertFalse(s.begin(2, 3, saved: 3))
+        XCTAssertNotNil(s.begin(1, 3, saved: 1))
+        XCTAssertNil(s.begin(2, 3, saved: 3))
+    }
+
+    func testASaveFromTheLastMacDoesNotTouchTheNewOne() throws {
+        var s = MateTasksSaves()
+        let old = try XCTUnwrap(s.begin(1, 2, saved: 1))
+        // Paired with another Mac: its project 1 has no save under way.
+        s.drop()
+        XCTAssertNil(s.saving[1])
+        let new = try XCTUnwrap(s.begin(1, 3, saved: 1))
+        // The last Mac answers late: ignored, and the new save goes on.
+        XCTAssertFalse(s.end(1, old))
+        XCTAssertEqual(s.saving[1], 3)
+        XCTAssertTrue(s.end(1, new))
     }
 
     func testASlowSaveAnswerKeepsANewerStreamedEdit() {

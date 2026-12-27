@@ -473,17 +473,34 @@ public struct WorkspaceGroup: Equatable, Sendable, Identifiable {
 /// ttyld answers, so a refusal leaves the saved value, nothing to roll back.
 public struct MateTasksSaves: Equatable, Sendable {
     public private(set) var saving: [Int: Int] = [:]
+    private var tickets: [Int: Int] = [:]
+    private var lastTicket = 0
     public init() {}
 
-    /// Starts saving `tasks` for project `n`; false when it is the saved
-    /// value already or a save is in flight.
-    public mutating func begin(_ n: Int, _ tasks: Int, saved: Int?) -> Bool {
-        guard saved != tasks, saving[n] == nil else { return false }
+    /// Starts saving `tasks` for project `n` and returns the save's ticket;
+    /// nil when it is the saved value already or a save is in flight.
+    public mutating func begin(_ n: Int, _ tasks: Int, saved: Int?) -> Int? {
+        guard saved != tasks, saving[n] == nil else { return nil }
+        lastTicket += 1
         saving[n] = tasks
+        tickets[n] = lastTicket
+        return lastTicket
+    }
+
+    /// Ends the save `ticket` stands for. False when it was dropped since:
+    /// its answer is about another Mac's project `n`.
+    public mutating func end(_ n: Int, _ ticket: Int) -> Bool {
+        guard tickets[n] == ticket else { return false }
+        saving[n] = nil
+        tickets[n] = nil
         return true
     }
 
-    public mutating func end(_ n: Int) { saving[n] = nil }
+    /// Lets go of every save in flight, when the phone leaves its Mac.
+    public mutating func drop() {
+        saving = [:]
+        tickets = [:]
+    }
 
     /// What the board shows once a save's answer arrives. The answer is
     /// older than any stream event that landed meanwhile: if the board no
