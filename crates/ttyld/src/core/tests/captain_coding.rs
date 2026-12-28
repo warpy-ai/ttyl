@@ -1,5 +1,5 @@
 use super::*;
-use ttyl_api::api::{PatchRouter, RouterArtifactIn, RouterChatMessage, RouterPick};
+use ttyl_api::api::{RouterArtifactIn, RouterChatMessage};
 
 pub(super) fn git(dir: &Path, args: &[&str]) {
     let output = factory::git_in(
@@ -33,7 +33,9 @@ pub(super) fn init_repo(root: &Path, name: &str) -> PathBuf {
     repo
 }
 
+#[cfg(unix)]
 pub(super) fn pick(core: &Core, agent: &str, model: &str) {
+    use ttyl_api::api::{PatchRouter, RouterPick};
     core.set_router(PatchRouter {
         pick: Some(Some(RouterPick {
             agent: agent.into(),
