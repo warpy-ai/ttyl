@@ -658,18 +658,21 @@ for (const platform of ['mac', 'linux'] as const)
       await press(document.body, 'Mod+B')
       expect(!!$('.window-inbox')).toBe(false)
 
-      // research's session has one shell: "terminal" shows it rather than opening another.
+      // research's session has one shell: "terminal" shows that one in the
+      // side panel (#1086) rather than opening another.
       await target([])
       await box('c_demo1')
-      const terms = () => [...document.querySelectorAll<HTMLElement>('.box .term-view')]
-      const shown = () => terms().find((x) => x.style.display !== 'none')
-      expect(shown()).toBeUndefined()
-      const before = terms().length
+      const view = () => $('.box.focused .session-switch > .icon-btn')?.getAttribute('aria-label')?.match(/: (.+)\. /)?.[1]
+      const opened = async () => (await bridge.api<unknown[]>('GET', '/v1/mates/c_demo1/terms')).length
+      const had = await opened()
+      expect($('.box .tsurf')).toBeNull()
       await palette('terminal')
-      await until(shown)
-      expect([!!shown(), terms().length]).toEqual([true, before])
+      await until(() => document.querySelector('.box .tsurf .xterm'))
+      expect([view(), await opened(), document.querySelectorAll('.box .tsurf').length]).toEqual(['Terminal', had, 1])
+      // "stream" puts the keys back in the chat; the tab stays where it is.
       await palette('stream')
-      expect(shown()).toBeUndefined()
+      await settle(60)
+      expect([view(), !!$('.box .tsurf')]).toEqual(['Chat', true])
       await fresh()
     }, 20_000)
 
@@ -692,9 +695,10 @@ for (const platform of ['mac', 'linux'] as const)
       bridge.termWrite = (_id, data) => void sent.push(data)
       const column = () => $('.window-sidebar-btn')!.getAttribute('aria-pressed')
       const tabs = () => document.querySelectorAll('.box .term-view').length
-      // research's session has a terminal tab: ⌃Tab walks to it, and it takes the keyboard.
+      // The terminal is a side panel tab now (#1086): Mod+T opens one, and it
+      // takes the keyboard.
       await box('c_demo1')
-      await press(document.body, 'Ctrl+Tab')
+      await press(document.body, 'Mod+T')
       await until(() => document.activeElement?.closest('.xterm'))
       const term = document.activeElement!
       expect(term.closest('.xterm')).not.toBeNull()

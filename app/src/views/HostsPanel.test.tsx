@@ -214,7 +214,7 @@ describe('Box mate menu Move to host…', () => {
     const el = document.createElement('div')
     document.body.append(el)
     const root = createRoot(el)
-    const pane = { tabs: null, body: null, stream: true, showStream() {} }
+    const pane = { tabs: null }
     await act(async () => root.render(<Box bridge={bridge} state={state} mateId="c1" focused={false} expanded={false} focusMode={false} pane={pane} />))
     await act(async () => void (await new Promise((r) => setTimeout(r, 10))))
 

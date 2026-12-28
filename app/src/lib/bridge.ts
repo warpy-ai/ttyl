@@ -315,9 +315,9 @@ export interface Bridge extends Shell {
    * "Open Neovim"…). `keep` leaves the keyboard where it is, as `/view` in
    * the input bar does: a terminal it shows doesn't take it.
    */
-  askView(id: string, view: PaneView, opts?: { keep?: boolean }): Promise<void>
+  askView(id: string, view: PaneView, opts?: { keep?: boolean; term?: string }): Promise<void>
   /** The box asked to show a view: an ask made before the box listens waits for it. */
-  onAskView(mateId: string, cb: (view: PaneView, keep: boolean) => void): () => void
+  onAskView(mateId: string, cb: (view: PaneView, keep: boolean, term?: string) => void): () => void
   /** Shows a mate's box with its Crew tab on this view (Mod+K "Crew", "Router chat", C10). */
   askCrew(id: string, view: CrewView): Promise<void>
   /** The box asked to show its Crew tab: an ask made before the box listens waits for it. */

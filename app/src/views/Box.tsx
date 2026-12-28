@@ -46,7 +46,7 @@ import { MergeCard } from '../components/MergeCard.tsx'
 import { MemoryPassCard, MemoryPassNote } from '../components/MemoryPass.tsx'
 import { openPass } from '../lib/memory-pass.ts'
 import { cardKey, latestOptions, MAX_KEYED, optionIndex, pendingAsk, typingIn } from '../lib/asks.ts'
-import { hint, keyIndex, keyLabel, matches, modDown } from '../lib/keys.ts'
+import { hint, keyIndex, keyLabel, matches, modDown, terminalKeeps } from '../lib/keys.ts'
 import { githubUrl, pickRepo, repoOf, type Refs } from '../lib/refs.ts'
 import { githubRef, parsePullTab, pullTabId } from '../lib/pulls.ts'
 import { DETAILS_TAB, backgroundTasks, newTab, snapshot, typing, workedOn, type Seen } from '../lib/details.ts'
@@ -54,6 +54,10 @@ import { DetailsTab } from '../components/Details.tsx'
 import { CrewTab } from '../components/Crew.tsx'
 import { CREW_TAB, type CrewView } from '../lib/crew.ts'
 import { BrowserSurface } from './BrowserSurface.tsx'
+import { TerminalSurface } from './TerminalSurface.tsx'
+import { useTerms } from '../lib/terms.ts'
+import { loadTermTabs, reconcileTerms, saveTermTabs, inPanel, type TermTabs } from '../lib/term-tabs.ts'
+import { setShownView } from '../lib/pane-view.ts'
 import { PullPicker } from '../components/PullPicker.tsx'
 import { dropPages } from '../lib/pages.ts'
 import { clampWidth, loadWidth, saveWidth, splitStep } from '../lib/split.ts'
@@ -87,14 +91,8 @@ interface Props {
 
 /** A box as a session pane in the one window (views/Window.tsx). */
 export interface PaneProps {
-  /** The session's tab strip, under the header. */
+  /** The session's view switch, under the header. */
   tabs: React.ReactNode
-  /** The terminal tabs' content, kept mounted while the stream shows. */
-  body: React.ReactNode | null
-  /** The stream tab is showing. */
-  stream: boolean
-  /** Shows the stream tab. */
-  showStream(): void
   /** Its agent's sign-in, over the line, while it needs one. */
   signIn?: React.ReactNode
 }
@@ -799,6 +797,28 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const docIds = useMemo(() => [...artifacts.values()].filter((a) => a.kind === 'doc').map((a) => a.id), [artifacts])
   const comments = useArtifactComments(bridge, docIds)
   const [artTabs, setArtTabs] = useState<Record<string, ArtifactTab>>({})
+  // The mate's terminals (#1086): every Terminal tab of the panel holds one.
+  // The tab and its term are bound in lib/term-tabs.ts and remembered beside
+  // the tabs, so closing the panel and opening it again comes back to the
+  // same shell instead of starting a second one.
+  const listedTerms = useTerms(bridge, mateId)
+  const terms = useMemo(() => listedTerms?.filter(inPanel) ?? [], [listedTerms])
+  const [termTabs, setTermTabs] = useState<TermTabs>(() => loadTermTabs(mateId))
+  const bound = useRef(termTabs)
+  bound.current = termTabs
+  useEffect(() => saveTermTabs(mateId, termTabs), [mateId, termTabs])
+  // The tab waiting for the term it asked ttyld for, whichever answer comes
+  // first: the POST's or the stream's `term` event.
+  const claim = useRef<string | null>(null)
+  // The terms the box found already open: they keep to the header's view
+  // switch until one is picked, instead of filling the panel with tabs.
+  const seenTerms = useRef<Set<string> | null>(null)
+  // Terminal tabs that came up on their own and have not been looked at.
+  const [freshTabs, setFreshTabs] = useState<Set<string>>(new Set())
+  // False after `/view term` from the input bar, which keeps the keyboard:
+  // the terminal it shows doesn't take it until you pick its tab.
+  const [takesKeys, setTakesKeys] = useState(true)
+  const lookedAt = (id: string) => setFreshTabs((f) => (f.has(id) ? new Set([...f].filter((x) => x !== id)) : f))
   const openSub = (id: string) => {
     if (subActive === id) return setSubActive(null)
     setSubTabs((t) => (t.includes(id) ? t : [...t, id]))
@@ -987,6 +1007,14 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const closeSubTab = (id: string) => {
     // A Browser tab's pages close with it (lib/pages.ts).
     if (parseSurfaceTab(id)?.kind === 'browser') dropPages(bridge.pages, mateId, id)
+    // A Terminal tab's shell closes with it (#1086); closing the panel does not.
+    const held = bound.current[id]
+    if (held) {
+      setTermTabs(({ [id]: _closed, ...rest }) => rest)
+      void bridge.api('DELETE', `/v1/terms/${held}`).catch(() => {})
+    }
+    if (claim.current === id) claim.current = null
+    lookedAt(id)
     const rest = subTabs.filter((t) => t !== id)
     setSubTabs(rest)
     if (subActive === id) setSubActive(rest[rest.length - 1] ?? (sim ? SIM_TAB : DETAILS_TAB))
@@ -1008,6 +1036,63 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const booted = useSimulator(bridge)
   const sim = booted && usesSimulator(turns) ? booted : null
   const panelOpen = subActive != null
+  // Terminal tabs against the terms ttyld has (#1086): a term the owner
+  // asked for lands on the tab that asked, a term a mate or the CLI opened
+  // gets a tab of its own (with a dot, until it is looked at), and a tab
+  // whose term is gone closes.
+  useEffect(() => {
+    if (!listedTerms) return
+    if (seenTerms.current === null) seenTerms.current = new Set(terms.map((x) => x.id))
+    const next = reconcileTerms(bound.current, subTabs, claim.current, terms, seenTerms.current)
+    claim.current = next.claim
+    const same = Object.keys(next.bind).length === Object.keys(bound.current).length && Object.entries(next.bind).every(([k, v]) => bound.current[k] === v)
+    if (!same) setTermTabs(next.bind)
+    if (next.closed.length || next.opened.length) setSubTabs(next.tabs)
+    if (next.fresh.length) setFreshTabs((f) => new Set([...f, ...next.fresh]))
+    // A terminal you asked for yourself (`ttyl term` from the CLI) comes to
+    // the front, opening the panel; one a mate opened waits behind its dot.
+    const mine = next.opened.find((id) => !next.fresh.includes(id))
+    if (mine) setSubActive(mine)
+    else if (subActive != null && next.closed.includes(subActive)) setSubActive(next.tabs.at(-1) ?? (sim ? SIM_TAB : DETAILS_TAB))
+  }, [terms, subTabs])
+  // A Terminal tab and the shell it holds: the "+" menu, Mod+T, the header's
+  // Terminal row and `/view term` all land here.
+  const openTerm = (kind: 'shell' | 'run' | 'nvim' = 'shell', command?: string) => {
+    const tab = nextSurfaceTab(subTabs, 'terminal')
+    claim.current = tab
+    setSubTabs((t) => withTab(t, tab))
+    setSubActive(tab)
+    setTakesKeys(true)
+    void bridge.api('POST', `/v1/mates/${mateId}/terms`, { kind, ...(command ? { command } : {}) }).catch(() => {
+      if (claim.current === tab) claim.current = null
+      setSubTabs((t) => t.filter((x) => x !== tab))
+      setSubActive((at) => (at === tab ? (sim ? SIM_TAB : DETAILS_TAB) : at))
+    })
+  }
+  /** Shows a term's tab, or the newest Terminal tab, and opens one if there is none. */
+  const showTerm = (termId?: string) => {
+    setTakesKeys(true)
+    const termTab = termId ? Object.keys(bound.current).find((tab) => bound.current[tab] === termId && subTabs.includes(tab)) : null
+    const tab = termTab ?? (termId ? null : subTabs.filter((id) => parseSurfaceTab(id)?.kind === 'terminal').at(-1) ?? null)
+    if (tab) {
+      setSubActive(tab)
+      lookedAt(tab)
+      return
+    }
+    // A term with no tab: one the CLI opened as the list arrives, or the
+    // shell this session already had. `/view term` shows that one rather
+    // than opening another.
+    const held = new Set(Object.values(bound.current))
+    const free = termId ? terms.find((x) => x.id === termId) : [...terms].reverse().find((x) => x.kind === 'shell' && !held.has(x.id))
+    if (free) {
+      const made = nextSurfaceTab(subTabs, 'terminal')
+      setTermTabs((b) => ({ ...b, [made]: free.id }))
+      setSubTabs((t) => withTab(t, made))
+      setSubActive(made)
+      return
+    }
+    openTerm()
+  }
   // Open tabs are remembered per mate; shut, the panel reopens on the tab it left.
   useEffect(() => {
     if (subActive) saved.current.last = subActive
@@ -1066,6 +1151,54 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const zoomed = expanded
   // Attached above the input bar (Mod+Shift+F).
   const attached = focusMode
+  // The panel's Terminal tab in front, with the keyboard: the input bar says
+  // so, since what you type then goes to the shell (lib/pane-view.ts).
+  const termOn = parseSurfaceTab(subActive ?? '')?.kind === 'terminal'
+  useEffect(() => {
+    setShownView(mateId, termOn && takesKeys ? 'terminal' : 'chat')
+    return () => setShownView(mateId, null)
+  }, [mateId, termOn, takesKeys])
+  // Mod+K's panel views and `/view` from the input bar. An ask waits until
+  // the terminals are listed, so "Show terminal" finds a shell that is
+  // already open instead of opening one.
+  useEffect(() => {
+    if (!listedTerms) return
+    return bridge.onAskView(mateId, (view, keep, term) => {
+      if (view === 'stream') return setTakesKeys(false)
+      if (view === 'new-terminal') openTerm()
+      else if (view === 'nvim') openTerm('nvim')
+      else showTerm(term)
+      if (keep) setTakesKeys(false)
+    })
+  })
+  // Mod+T opens a terminal in the panel, ⌃Tab / ⌃⇧Tab walk its tabs, and
+  // Mod+Shift+W on a Terminal tab closes the tab and its shell. Capture, so
+  // a terminal with the keyboard doesn't swallow them first (lib/keys.ts).
+  const strip = useMemo(() => (sim ? [SIM_TAB, ...subTabs] : subTabs), [sim, subTabs])
+  useEffect(() => {
+    if (!focused) return
+    const onKey = (e: KeyboardEvent) => {
+      if (terminalKeeps(e)) return
+      const step = keyIndex(e, 'box-tab')
+      if (step >= 0 && strip.length > 1 && panelOpen) {
+        e.preventDefault()
+        const at = strip.indexOf(subActive ?? '')
+        const next = strip[(Math.max(at, 0) + (step === 1 ? strip.length - 1 : 1)) % strip.length]!
+        setSubActive(next)
+        lookedAt(next)
+        setTakesKeys(true)
+      } else if (matches(e, 'box-terminal')) {
+        e.preventDefault()
+        openTerm()
+      } else if (matches(e, 'terminal-close') && termOn) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        closeSubTab(subActive!)
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  })
   // The box's place grows by the panel's width while it is open. The shell
   // ignores a repeat, and a box that was hidden and shown again gets its
   // room back here.
@@ -1163,8 +1296,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
 
   // Mod+Shift+W in the input bar or Mod+K asks this box to confirm archiving its mate.
   useEffect(() => bridge.onAskArchive(mateId, () => setArchiving(true)), [bridge, mateId])
-  // The card is in the stream: a terminal tab in front would hide it.
-  useEffect(() => void (archiving && pane.showStream()), [archiving])
+  // The card is in the conversation: a Terminal tab must not hold the keys.
+  useEffect(() => void (archiving && setTakesKeys(false)), [archiving])
   const approval = state.approvals.find((a) => a.mate_id === mateId)
   const merges = state.merges.filter((m) => m.mate_id === mateId && (m.state === 'open' || m.state === 'merging'))
   // A memory pass this mate ran as its project's lead, waiting for you.
@@ -1411,7 +1544,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     if (how?.meta) return void bridge.openUrl(url).catch(() => {})
     showSub(pullTabId(r, n))
   }
-  // The "+" menu's surfaces (lib/surfaces.ts): the ones ttyl can back today. Terminal, Files and Diff stay greyed out until something draws them.
+  // The "+" menu's surfaces (lib/surfaces.ts): the ones ttyl can back today. Files and Diff stay greyed out until something draws them.
   const latestPr = [mate, ...helpers].flatMap((m) => m.prs ?? []).at(-1)
   const surfaces: SurfaceBackends = {
     pr: {
@@ -1427,7 +1560,14 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       ),
     },
     linked: { open: () => showSub(DETAILS_TAB) },
-    browser: { render: (tabId) => <BrowserSurface key={tabId} bridge={bridge} mate={mateId} tab={tabId} n={home} mates={state.mates} /> },
+    browser: { render: (tabId, visible) => <BrowserSurface key={tabId} bridge={bridge} mate={mateId} tab={tabId} n={home} mates={state.mates} visible={visible} /> },
+    terminal: {
+      render: (tabId, visible) => (
+        <TerminalSurface key={tabId} bridge={bridge} term={terms.find((x) => x.id === termTabs[tabId]) ?? null} visible={visible} focus={takesKeys} />
+      ),
+      // A tab of its own each time, with a shell of its own.
+      open: () => openTerm(),
+    },
   }
   const openSurface = (kind: SurfaceKind) => {
     const b = surfaces[kind]
@@ -1492,7 +1632,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     >
       <div className="hairline" style={{ background: tintVar(mate.slot) }} />
       {sessionsOpen && (
-        <Switcher bridge={bridge} mate={mate} sessions={sessions} project={here?.workspace ?? home} projectOf={projectOf} onSwitched={pane.showStream} onClose={() => setSessionsOpen(false)} />
+        <Switcher bridge={bridge} mate={mate} sessions={sessions} project={here?.workspace ?? home} projectOf={projectOf} onSwitched={() => setTakesKeys(false)} onClose={() => setSessionsOpen(false)} />
       )}
       <div
         className="box-header"
@@ -1752,6 +1892,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               <rect x="3" y="4" width="18" height="16" rx="3" />
               <path d="M12 4v16" />
             </svg>
+            {/* A terminal a mate opened, with the panel shut: the dot is the only cue (#1086). */}
+            {!panelOpen && freshTabs.size > 0 && <span className="tab-dot" aria-label={t('new')} />}
           </button>
           {!attached && (
             <button
@@ -1779,9 +1921,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       </div>
       <div className={`box-row${dragging ? ' splitting' : ''}`} ref={row}>
       <div className="box-main">
-      {pane.body}
-
-      <div className="box-stream" style={{ display: pane.stream ? 'contents' : 'none' }}>
+      <div className="box-stream">
 
       {/* Helpers and subagents: a quiet line above the conversation, so the panel's foot keeps to its corner. */}
       <SubagentStrip bridge={bridge} agents={subagents} helpers={helpers} open={subActive} onOpen={openSub} />
@@ -2095,7 +2235,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           tabs={sim ? [SIM_TAB, ...subTabs] : subTabs}
           active={subActive}
           simulator={sim && <Simulator bridge={bridge} device={sim} branch={mate.branch} mates={state.mates.filter((m) => (m.workspace ?? 1) === (mate.workspace ?? 1))} />}
-          onPick={setSubActive}
+          dots={freshTabs}
+          onPick={(id) => (setSubActive(id), lookedAt(id), setTakesKeys(true))}
           onCloseTab={closeSubTab}
           onClose={() => setSubActive(null)}
           surfaces={surfaces}

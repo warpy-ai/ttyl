@@ -178,6 +178,15 @@ function PrGlyph() {
   )
 }
 
+/** A terminal's glyph: a prompt and a line, as the header switch draws it. */
+function TermGlyph() {
+  return (
+    <svg className="pr-glyph" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M5 7l5 5-5 5M12 18h7" />
+    </svg>
+  )
+}
+
 /** An issue's glyph: a dot in a ring. */
 function IssueGlyph() {
   return (
@@ -280,7 +289,7 @@ function tabOf(
   const surf = parseSurfaceTab(id)
   if (surf) {
     const name = surfaceName(surf.kind)
-    return { name: surf.n > 1 ? `${name} ${surf.n}` : name, title: name, icon: 'list', dot: null }
+    return { name: surf.n > 1 ? `${name} ${surf.n}` : name, title: name, icon: surf.kind === 'terminal' ? 'terminal' : 'list', dot: null }
   }
   if (id === JOURNAL_TAB) return { name: t('Journal'), title: t('One line per session it wrapped up'), icon: 'journal', dot: null }
   const art = parseArtifactTab(id)
@@ -308,6 +317,7 @@ export function SubagentPanel({
   renderApproval,
   tabs,
   active,
+  dots,
   onPick,
   onCloseTab,
   onClose,
@@ -378,6 +388,8 @@ export function SubagentPanel({
   /** The subagents and helpers open as tabs, in the order they were opened. */
   tabs: string[]
   active: string
+  /** Tabs that came up on their own and haven't been looked at: a terminal a mate opened (#1086). */
+  dots?: Set<string>
   onPick(id: string): void
   onCloseTab(id: string): void
   onClose(): void
@@ -419,9 +431,18 @@ export function SubagentPanel({
   const crewOn = active === CREW_TAB && crew != null
   const simOn = active === SIM_TAB && simulator != null
   const surf = parseSurfaceTab(active)
-  const surfBody = surf ? (surfaces[surf.kind]?.render?.(active) ?? <div className="sub-body"><div className="sub-live">{t('Not available yet')}</div></div>) : undefined
-  if (!a && !helper && !pull && !changesTurn && !artTab && !journalOn && !listOn && !simOn && !detailsOn && !crewOn && surfBody == null) return null
-  const running = pull || changesTurn || artTab || journalOn || listOn || simOn || detailsOn || crewOn || surfBody != null ? false : helper ? helper.status === 'running' || helper.status === 'stalled' : a!.status === 'running'
+  // Every open surface tab is drawn, and all but the one in front are
+  // hidden (#1086): a terminal's shell or a browser's page would otherwise
+  // be torn down on each tab switch. The other tabs keep today's behaviour.
+  const surfTabs = tabs.flatMap((id) => {
+    const kind = parseSurfaceTab(id)?.kind
+    const render = kind && surfaces[kind]?.render
+    return render ? [{ id, body: render(id, id === active) }] : []
+  })
+  const surfOn = surf != null && surfaces[surf.kind]?.render != null
+  const surfBody = surf && !surfOn ? <div className="sub-body"><div className="sub-live">{t('Not available yet')}</div></div> : undefined
+  if (!a && !helper && !pull && !changesTurn && !artTab && !journalOn && !listOn && !simOn && !detailsOn && !crewOn && !surfOn && surfBody == null) return null
+  const running = pull || changesTurn || artTab || journalOn || listOn || simOn || detailsOn || crewOn || surf != null ? false : helper ? helper.status === 'running' || helper.status === 'stalled' : a!.status === 'running'
   const stop = () =>
     void bridge.api('POST', helper ? `/v1/mates/${helper.id}/stop` : `/v1/mates/${mateId}/subagents/${a!.id}/stop`).catch(() => {})
   // One view open (#800, the Quiet frame's side panel): its name and a close
@@ -446,10 +467,11 @@ export function SubagentPanel({
         {shown.map(({ id, tab }) => (
           <span key={id} className={`sub-tab${id === active ? ' on' : ''}`}>
             <button className="sub-tab-pick" onClick={() => onPick(id)} title={tab.title}>
-              {tab.icon === 'list' ? null : tab.kind ? <ArtifactGlyph kind={tab.kind} size={12} /> : tab.icon === 'journal' ? <JournalGlyph /> : tab.icon === 'pr' ? <PrGlyph /> : tab.icon === 'issue' ? <IssueGlyph /> : <AgentIcon agent={tab.icon} size={12} />}
+              {tab.icon === 'list' ? null : tab.kind ? <ArtifactGlyph kind={tab.kind} size={12} /> : tab.icon === 'journal' ? <JournalGlyph /> : tab.icon === 'terminal' ? <TermGlyph /> : tab.icon === 'pr' ? <PrGlyph /> : tab.icon === 'issue' ? <IssueGlyph /> : <AgentIcon agent={tab.icon} size={12} />}
               <span className="sub-name">{tab.name}</span>
               {tab.count != null && <span className="sub-count">{tab.count}</span>}
               {tab.dot && <Dot status={tab.dot} />}
+              {dots?.has(id) && <span className="tab-dot" aria-label={t('new')} />}
             </button>
             <button className="sub-tab-x" aria-label={t('Close {name}', { name: tab.name })} onClick={() => (id === SIM_TAB ? onClose() : onCloseTab(id))}>
               ×
@@ -549,7 +571,14 @@ export function SubagentPanel({
           </button>
         )}
       </div>
-      {surfBody != null ? (
+      {surfTabs.map(({ id, body }) => (
+        <div key={id} className={`sub-surface${id === active ? ' on' : ''}`} style={{ display: id === active ? undefined : 'none' }}>
+          {body}
+        </div>
+      ))}
+      {surf ? (
+        // Its body is up above, kept mounted; `surfBody` is the note for a
+        // surface kind nothing backs yet.
         surfBody
       ) : simOn ? (
         simulator
