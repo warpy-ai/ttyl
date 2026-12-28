@@ -22,6 +22,7 @@ use ttyl_api::api::{
     PutRemote, ReceiveMate, RemoteView, RenderIn, RestoreArtifact, SendMessage, SetArtifactState,
 };
 use ttyl_api::api::{AppAction, CrewMapText, StreamEvent};
+use ttyl_api::api::{ChangePrototype, CopyPrototype, NewPrototypes, PatchPrototype, PinPrototype};
 
 use crate::core::{Core, CoreError};
 
@@ -321,6 +322,16 @@ pub fn router(core: Arc<Core>) -> Router {
             "/v1/artifacts/{id}/comments",
             get(artifact_comments).post(add_artifact_comment),
         )
+        .route("/v1/prototypes", get(prototypes).post(new_prototypes))
+        .route("/v1/prototypes/pin", post(pin_prototype))
+        .route(
+            "/v1/prototypes/{id}",
+            axum::routing::patch(patch_prototype).delete(delete_prototype),
+        )
+        .route("/v1/prototypes/{id}/change", post(change_prototype))
+        .route("/v1/prototypes/{id}/stop", post(stop_prototype))
+        .route("/v1/prototypes/{id}/restore", post(restore_prototype))
+        .route("/v1/prototypes/{id}/copy", post(copy_prototype))
         .route("/v1/messages/{id}/attachments/{n}", get(message_attachment))
         .route("/v1/messages/{id}/rating", put(rate_message))
         .route(
@@ -2274,6 +2285,83 @@ async fn restore_artifact(
     Json(body): Json<RestoreArtifact>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.restore_artifact(&id, body.version)?))
+}
+
+#[derive(Debug, Deserialize)]
+struct PrototypesQuery {
+    workspace: u32,
+}
+
+/// A project's Prototypes board (core/prototypes.rs).
+async fn prototypes(
+    State(core): State<Arc<Core>>,
+    Query(q): Query<PrototypesQuery>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.prototypes(q.workspace)?))
+}
+
+async fn new_prototypes(
+    State(core): State<Arc<Core>>,
+    Json(body): Json<NewPrototypes>,
+) -> ApiResult<impl IntoResponse> {
+    Ok((StatusCode::CREATED, Json(core.new_prototypes(&body)?)))
+}
+
+async fn pin_prototype(
+    State(core): State<Arc<Core>>,
+    Json(body): Json<PinPrototype>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.pin_prototype(&body)?))
+}
+
+async fn patch_prototype(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(body): Json<PatchPrototype>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.patch_prototype(&id, &body)?))
+}
+
+async fn delete_prototype(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    core.delete_prototype(&id)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn change_prototype(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(body): Json<ChangePrototype>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.change_prototype(&id, &body)?))
+}
+
+async fn stop_prototype(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.stop_prototype(&id)?))
+}
+
+async fn restore_prototype(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(body): Json<RestoreArtifact>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.restore_prototype(&id, body.version)?))
+}
+
+async fn copy_prototype(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(body): Json<CopyPrototype>,
+) -> ApiResult<impl IntoResponse> {
+    Ok((
+        StatusCode::CREATED,
+        Json(core.copy_prototype(&id, body.version)?),
+    ))
 }
 
 /// The owner lets an artifact's page do something (docs/ARTIFACTS-PHASE-3.md,

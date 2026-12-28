@@ -33,7 +33,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context as _};
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::sync::mpsc;
 
 use super::{open_live, sessions, workspaces, Core, CoreError, Result};
 
@@ -107,6 +108,16 @@ struct Answer {
     model_access_denied: Option<bool>,
 }
 
+/// A line a streamed call prints before its answer (channel/src/ask.ts).
+#[derive(Debug, Deserialize, PartialEq)]
+pub(super) struct Written {
+    /// The agent began its message again: what came before isn't part of it.
+    #[serde(default)]
+    pub reset: bool,
+    #[serde(default)]
+    pub append: String,
+}
+
 /// A call that missed its deadline: the error inside its
 /// [`CoreError::Internal`], so a caller can tell it from a failure.
 #[derive(Debug)]
@@ -142,7 +153,8 @@ impl Core {
                 sessions::runs_in(&inner.db, rec),
             )
         };
-        self.ask_on(&profile, model, n, Some(mate_id), ask).await
+        self.ask_on(&profile, model, n, Some(mate_id), ask, None)
+            .await
     }
 
     /// Asks one question with no mate: on `profile`'s login, in project
@@ -157,7 +169,22 @@ impl Core {
                 agent.label
             )));
         }
-        self.ask_on(profile, model, n, None, ask).await
+        self.ask_on(profile, model, n, None, ask, None).await
+    }
+
+    /// Asks for something long, on any agent, and passes each line the
+    /// worker prints to `live` as it comes ([`Written`], then the answer).
+    /// It takes no slot: the caller says how many go at once
+    /// (core/prototypes.rs).
+    pub(super) async fn quick_write(
+        &self,
+        profile: &str,
+        n: u32,
+        ask: Ask,
+        live: mpsc::UnboundedSender<String>,
+    ) -> Result<String> {
+        let model = ask.model.clone();
+        self.ask_on(profile, model, n, None, ask, Some(live)).await
     }
 
     async fn ask_on(
@@ -167,11 +194,15 @@ impl Core {
         n: u32,
         mate_id: Option<&str>,
         ask: Ask,
+        live: Option<mpsc::UnboundedSender<String>>,
     ) -> Result<String> {
         if let Some(reason) = self.model_access(profile, model.as_deref()) {
             return Err(CoreError::ModelAccess(reason));
         }
-        let cmd = self.worker(Mode::Ask, profile, Some(n))?;
+        let mut cmd = self.worker(Mode::Ask, profile, Some(n))?;
+        if live.is_some() {
+            cmd.env("TTYL_ASK_STREAM", "1");
+        }
         let input = serde_json::to_vec(&Question {
             prompt: &ask.prompt,
             system: &ask.system,
@@ -182,11 +213,15 @@ impl Core {
         let mut warm = false;
         let began = Instant::now();
         let result = tokio::time::timeout(ask.deadline, async {
-            let _slot = self
-                .quick_slots
-                .acquire()
-                .await
-                .map_err(anyhow::Error::from)?;
+            let _slot = match live {
+                Some(_) => None,
+                None => Some(
+                    self.quick_slots
+                        .acquire()
+                        .await
+                        .map_err(anyhow::Error::from)?,
+                ),
+            };
             if let Some(reason) = self.model_access(profile, model.as_deref()) {
                 return Err(CoreError::ModelAccess(reason));
             }
@@ -197,7 +232,7 @@ impl Core {
             );
             warm = parked.is_some();
             let start = parked.map_or(Start::Cold(cmd), Start::Warm);
-            let (line, bytes) = self.run_once(Mode::Ask, start, &input).await?;
+            let (line, bytes) = self.run_once(Mode::Ask, start, &input, live).await?;
             let answer: Answer =
                 serde_json::from_str(&line).context("the worker's answer isn't JSON")?;
             if answer.model_access_denied == Some(true) {
@@ -262,7 +297,7 @@ impl Core {
                 }
                 let spec = serde_json::json!({ "system": system, "model": model });
                 cmd.env("TTYL_ASK_WARM", spec.to_string());
-                let run = Running::spawn(cmd)?;
+                let run = Running::spawn(cmd, None)?;
                 Ok::<_, anyhow::Error>(Some((agent, terms, run)))
             })();
             match started {
@@ -359,7 +394,7 @@ impl Core {
     ) -> Result<(String, usize)> {
         tokio::time::timeout(deadline, async {
             let _slot = self.quick_slots.acquire().await?;
-            self.run_once(mode, start, input).await
+            self.run_once(mode, start, input, None).await
         })
         .await
         .unwrap_or_else(|_| Err(Timeout(deadline).into()))
@@ -371,9 +406,10 @@ impl Core {
         mode: Mode,
         start: Start,
         input: &[u8],
+        live: Option<mpsc::UnboundedSender<String>>,
     ) -> anyhow::Result<(String, usize)> {
         let run = match start {
-            Start::Cold(cmd) => Running::spawn(cmd)?,
+            Start::Cold(cmd) => Running::spawn(cmd, live)?,
             Start::Warm(run) => run,
         };
         run.finish(mode, input).await
@@ -399,8 +435,12 @@ struct Running {
 }
 
 impl Running {
-    /// Starts `cmd`. Needs the tokio runtime.
-    fn spawn(cmd: std::process::Command) -> anyhow::Result<Self> {
+    /// Starts `cmd`, each line it prints passed to `live` as it comes. Needs
+    /// the tokio runtime.
+    fn spawn(
+        cmd: std::process::Command,
+        live: Option<mpsc::UnboundedSender<String>>,
+    ) -> anyhow::Result<Self> {
         let mut cmd = tokio::process::Command::from(cmd);
         // Its own group, so `Group` can kill what it leaves running. Windows
         // has no process groups; there only the worker itself is killed.
@@ -412,7 +452,10 @@ impl Running {
             .kill_on_drop(true);
         let mut child = cmd.spawn().context("couldn't start the worker")?;
         let group = Group(child.id());
-        let out = tokio::spawn(read_all(child.stdout.take()));
+        let out = match live {
+            Some(live) => tokio::spawn(read_lines(child.stdout.take(), live)),
+            None => tokio::spawn(read_all(child.stdout.take())),
+        };
         let err = tokio::spawn(read_all(child.stderr.take()));
         Ok(Self {
             child,
@@ -613,6 +656,25 @@ async fn read_all(pipe: Option<impl AsyncRead + Unpin>) -> Vec<u8> {
         let _ = p.read_to_end(&mut buf).await;
     }
     buf
+}
+
+/// [`read_all`], passing each whole line on as it comes.
+async fn read_lines(
+    pipe: Option<impl AsyncRead + Unpin>,
+    live: mpsc::UnboundedSender<String>,
+) -> Vec<u8> {
+    let mut all = Vec::new();
+    let Some(pipe) = pipe else { return all };
+    let mut pipe = BufReader::new(pipe);
+    loop {
+        let from = all.len();
+        match pipe.read_until(b'\n', &mut all).await {
+            Ok(0) | Err(_) => return all,
+            Ok(_) => {
+                let _ = live.send(String::from_utf8_lossy(&all[from..]).trim().to_owned());
+            }
+        }
+    }
 }
 
 /// How long an agent the worker stopped may take to finish shutting down

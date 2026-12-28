@@ -3,7 +3,7 @@
 
 import { t } from './i18n/index.ts'
 
-export const HOME_TABS = ['activity', 'threads', 'graph', 'lanes', 'board', 'map'] as const
+export const HOME_TABS = ['activity', 'threads', 'graph', 'lanes', 'board', 'map', 'prototypes'] as const
 export type HomeTab = (typeof HOME_TABS)[number]
 
 export function homeTabName(tab: HomeTab): string {
@@ -20,6 +20,8 @@ export function homeTabName(tab: HomeTab): string {
       return t('Board')
     case 'map':
       return t('Map')
+    case 'prototypes':
+      return t('Prototypes')
   }
 }
 

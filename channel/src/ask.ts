@@ -12,7 +12,10 @@
 // The working directory is ttyld's quick folder. TTYL_ASK_WARM makes it a
 // warm worker (issue #494): it holds {system, model}, and the agent starts
 // on those before the question comes; a question on other terms starts
-// its own.
+// its own. With TTYL_ASK_STREAM=1 (a prototype, crates/ttyld
+// core/prototypes.rs) it also prints the answer as it is written, one JSON
+// line each: {append} for more of it, {reset} when the agent starts its
+// message over. The last line is {text} all the same.
 
 import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { startAcp } from './acp.ts'
@@ -29,6 +32,48 @@ export interface QuickAsk {
   system: string
   /** The model on the agent; its own default when absent. */
   model?: string
+  /** Hears the answer while it is written. Claude may think first then. */
+  live?: AnswerSink
+}
+
+/** The answer as the agent writes it; what `ask` returns is still the whole of it. */
+export interface AnswerSink {
+  append(text: string): void
+  /** The agent began another message: what came before isn't the answer. */
+  reset(): void
+}
+
+/** Milliseconds between two streamed pieces. */
+const STREAM_MS = 120
+
+/** An {@link AnswerSink} that prints at most one piece each `ms`. `flush` sends what waits. */
+export function streamedAnswer(print: (line: string) => void, ms = STREAM_MS): AnswerSink & { flush(): void } {
+  let waiting = ''
+  let started = false
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const flush = () => {
+    if (timer) clearTimeout(timer)
+    timer = null
+    if (waiting) print(JSON.stringify({ append: waiting }))
+    waiting = ''
+  }
+  return {
+    append(text) {
+      if (!text) return
+      started = true
+      waiting += text
+      timer ??= setTimeout(flush, ms)
+    },
+    reset() {
+      if (!started) return
+      started = false
+      waiting = ''
+      if (timer) clearTimeout(timer)
+      timer = null
+      print(JSON.stringify({ reset: true }))
+    },
+    flush,
+  }
 }
 
 /** What ttyld writes on stdin. */
@@ -79,7 +124,7 @@ function profileAuth(o: ClaudeAskOptions): Auth {
 
 /** One turn on Claude Code with no tools, no settings and nothing saved. */
 export async function askClaude(sdk: ClaudeQuery, q: QuickAsk, o: ClaudeAskOptions): Promise<string> {
-  return answerOf(sdk.query({ prompt: q.prompt, options: claudeOptions(q, o) }), o.log)
+  return answerOf(sdk.query({ prompt: q.prompt, options: claudeOptions(q, o) }), o.log, q.live)
 }
 
 /** {@link askClaude}'s Claude Code, started before the prompt is known. */
@@ -103,6 +148,9 @@ export async function startClaude(sdk: ClaudeQuery, q: Omit<QuickAsk, 'prompt'>,
   }
 }
 
+/** What Claude may write in one streamed answer, thinking included: a whole page is long. */
+const MAX_PAGE_TOKENS = '64000'
+
 function claudeOptions(q: Omit<QuickAsk, 'prompt'>, o: ClaudeAskOptions): Options {
   const auth = profileAuth(o)
   const model = q.model ?? readProfileConfig(o.profileDir).model
@@ -116,18 +164,24 @@ function claudeOptions(q: Omit<QuickAsk, 'prompt'>, o: ClaudeAskOptions): Option
     persistSession: false,
     maxTurns: 1,
     permissionMode: 'dontAsk',
-    thinking: { type: 'disabled' },
+    // A page is worth thinking about; a one-line answer isn't.
+    ...(q.live ? { includePartialMessages: true } : { thinking: { type: 'disabled' as const } }),
     // No CLAUDE.md, skills, plugins, hooks or agents either.
     extraArgs: { 'safe-mode': null },
-    env: sdkEnv(o.baseEnv, auth, o.home),
+    env: { ...sdkEnv(o.baseEnv, auth, o.home), ...(q.live ? { CLAUDE_CODE_MAX_OUTPUT_TOKENS: MAX_PAGE_TOKENS } : {}) },
     ...(o.claudePath && (auth.kind === 'plan' || !hasBundledCli()) ? { pathToClaudeCodeExecutable: o.claudePath } : {}),
     ...(model ? { model } : {}),
     stderr: (d) => o.log(d.trimEnd()),
   }
 }
 
-async function answerOf(messages: AsyncIterable<SDKMessage>, log: (m: string) => void): Promise<string> {
+async function answerOf(messages: AsyncIterable<SDKMessage>, log: (m: string) => void, live?: AnswerSink): Promise<string> {
   for await (const m of messages) {
+    if (live && m.type === 'stream_event') {
+      const e = m.event
+      if (e.type === 'message_start') live.reset()
+      else if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') live.append(e.delta.text)
+    }
     if (m.type === 'assistant') {
       for (const b of m.message.content) if (b.type === 'tool_use') log(`tool call: ${b.name}`)
     }
@@ -219,6 +273,7 @@ export async function runAsk(
   const began = performance.now()
   const log = (m: string) => console.error(`ttyl-sdk ask +${Math.round(performance.now() - began)}ms: ${m}`)
   const cwd = process.cwd()
+  const live = env.TTYL_ASK_STREAM === '1' ? streamedAnswer((line) => void process.stdout.write(`${line}\n`)) : undefined
   const claudeOptions = (): ClaudeAskOptions => ({
     cwd,
     profileDir: need(env, 'TTYL_PROFILE_DIR'),
@@ -229,7 +284,7 @@ export async function runAsk(
   })
   const terms = (r: Omit<AskRequest, 'prompt'>) => {
     const picked = parseModel(r.model)
-    return { agent: picked.agent, q: { system: r.system, ...(picked.model ? { model: picked.model } : {}) } }
+    return { agent: picked.agent, q: { system: r.system, ...(picked.model ? { model: picked.model } : {}), ...(live ? { live } : {}) } }
   }
   let warm: { spec: Omit<AskRequest, 'prompt'>; started: Promise<Started | null> } | null = null
   try {
@@ -278,6 +333,7 @@ export async function runAsk(
         ? await askClaude(sdk, { ...q, prompt: req.prompt }, claudeOptions())
         : await askAgent(agent, { ...q, prompt: req.prompt }, { cwd, env, log })
     log(`${agent.id} answered`)
+    live?.flush()
     const line = `${JSON.stringify({ text })}\n`
     await new Promise<void>((resolve, reject) => process.stdout.write(line, (e) => (e ? reject(e) : resolve())))
     return 0

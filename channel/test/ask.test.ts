@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path'
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
 import { askAcp } from '../src/acp.ts'
 import { agentById } from '../src/agents.ts'
-import { askClaude, startClaude, type ClaudeQuery } from '../src/ask.ts'
+import { askClaude, startClaude, streamedAnswer, type AnswerSink, type ClaudeQuery } from '../src/ask.ts'
 import { askCodex } from '../src/codex.ts'
 import { Rpc, type Transport } from '../src/rpc.ts'
 
@@ -286,6 +286,91 @@ describe('claude', () => {
         })(),
     }
     await expect(askClaude(sdk, QUESTION, claudeOptions(profile()))).rejects.toThrow('error max turns')
+  })
+})
+
+// A prototype (crates/ttyld core/prototypes.rs) shows the page while it is written.
+describe('a streamed answer', () => {
+  /** What a live sink hears: the answer so far, and each time it started over. */
+  const heard = () => {
+    const h = { text: '', resets: 0 }
+    const live: AnswerSink = { append: (t) => void (h.text += t), reset: () => void ((h.text = ''), h.resets++) }
+    return { h, live }
+  }
+
+  test('Codex: the last message, piece by piece', async () => {
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: {} })
+      if (m.method === 'thread/start') return out.send({ id: m.id, result: { thread: { id: 'th1' } } })
+      if (m.method !== 'turn/start') return
+      out.send({ id: m.id, result: { turn: { id: 't1' } } })
+      const delta = (itemId: string, delta: string) => out.send({ method: 'item/agentMessage/delta', params: { threadId: 'th1', turnId: 't1', itemId, delta } })
+      const done = (id: string, text: string) => out.send({ method: 'item/completed', params: { turnId: 't1', item: { type: 'agentMessage', id, text } } })
+      delta('a1', 'Let me see.')
+      done('a1', 'Let me see.')
+      delta('a2', '<h1>')
+      delta('a2', 'Hi</h1>')
+      done('a2', '<h1>Hi</h1>')
+      out.send({ method: 'turn/completed', params: { turn: { id: 't1', status: 'completed' } } })
+    })
+    const { h, live } = heard()
+    expect(await askCodex(new Rpc(a.t), { ...QUESTION, cwd: '/tmp', version: '1', live })).toBe('<h1>Hi</h1>')
+    expect(h.text).toBe('<h1>Hi</h1>')
+  })
+
+  test('ACP: what it says after its last tool call', async () => {
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: {} })
+      if (m.method === 'session/new') return out.send({ id: m.id, result: { sessionId: 's1' } })
+      if (m.method !== 'session/prompt') return
+      const update = (update: unknown) => out.send({ method: 'session/update', params: { sessionId: 's1', update } })
+      const say = (text: string) => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } })
+      say('Looking.')
+      update({ sessionUpdate: 'tool_call', toolCallId: 't', title: 'ls', kind: 'execute' })
+      say('<h1>')
+      say('Hi</h1>')
+      out.send({ id: m.id, result: { stopReason: 'end_turn' } })
+    })
+    const { h, live } = heard()
+    const answer = await askAcp(new Rpc(a.t), { ...QUESTION, agent: agentById('cursor')!, cwd: '/tmp', version: '1', live })
+    expect(answer).toBe('<h1>Hi</h1>')
+    expect(h).toEqual({ text: '<h1>Hi</h1>', resets: 1 })
+  })
+
+  test('Claude: its text and not its thinking, which it may do here', async () => {
+    let options: Options | undefined
+    const event = (event: unknown) => ({ type: 'stream_event', event })
+    const query = ((q: { options: Options }) => {
+      options = q.options
+      return (async function* () {
+        yield event({ type: 'message_start' })
+        yield event({ type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'hm' } })
+        yield event({ type: 'content_block_delta', delta: { type: 'text_delta', text: '<h1>' } })
+        yield event({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'Hi</h1>' } })
+        yield { type: 'result', subtype: 'success', is_error: false, result: '<h1>Hi</h1>' }
+      })()
+    }) as unknown as ClaudeQuery
+    const { h, live } = heard()
+    const home = mkdtempSync(join(tmpdir(), 'ttyl-ask-'))
+    const answer = await askClaude({ query } as any, { ...QUESTION, live }, { profileDir: home, home, cwd: home, baseEnv: {}, log: () => {} } as any)
+    expect(answer).toBe('<h1>Hi</h1>')
+    expect(h.text).toBe('<h1>Hi</h1>')
+    expect(options!.includePartialMessages).toBe(true)
+    expect(options!.thinking).toBeUndefined()
+    expect(options!.tools).toEqual([])
+  })
+
+  test('is printed in few lines, and starts over when the agent does', async () => {
+    const lines: string[] = []
+    const s = streamedAnswer((l) => lines.push(l), 5)
+    s.reset()
+    s.append('<h')
+    s.append('1>')
+    await new Promise((r) => setTimeout(r, 20))
+    s.reset()
+    s.append('<p>')
+    s.flush()
+    expect(lines.map((l) => JSON.parse(l))).toEqual([{ append: '<h1>' }, { reset: true }, { append: '<p>' }])
   })
 })
 

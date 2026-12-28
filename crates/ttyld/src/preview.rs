@@ -78,6 +78,17 @@ pub async fn render(
     bytes: &[u8],
     theme: Theme,
 ) -> Result<PreviewAnswer, String> {
+    render_at(bin, name, bytes, theme, WIDTH).await
+}
+
+/// [`render`] in a frame `width` px wide.
+pub async fn render_at(
+    bin: Result<PathBuf, String>,
+    name: &str,
+    bytes: &[u8],
+    theme: Theme,
+    width: u32,
+) -> Result<PreviewAnswer, String> {
     let shown = shown(name)?;
     let bin = match bin {
         Ok(bin) => bin,
@@ -91,7 +102,7 @@ pub async fn render(
     let request = serde_json::json!({
         "document": document,
         "csp": frame::CSP,
-        "width": WIDTH,
+        "width": width,
         "theme": theme,
         "max_height": MAX_HEIGHT,
         // A diagram draws after it loads; wait for its `ttyl-drawn`.

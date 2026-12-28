@@ -197,8 +197,8 @@ export const KEYS = [
   { id: 'setup-page', scope: 'sheet:setup', keys: ['←', '→'], label: 'The previous or the next page' },
 
   // ---- the project view (docs/PROJECTS-PHASE-6.md, 6.3) ----
-  { id: 'project-view', scope: 'window', keys: ['Mod+P'], label: 'The Project home: the project’s header and Captain line, then Activity, Threads, Graph, Lanes, Board and Map', palette: 'home' },
-  { id: 'home-tab', scope: 'home', keys: ['Alt+1', 'Alt+2', 'Alt+3', 'Alt+4', 'Alt+5', 'Alt+6'], label: 'Go to that tab of the Project home, in order' },
+  { id: 'project-view', scope: 'window', keys: ['Mod+P'], label: 'The Project home: the project’s header and Captain line, then Activity, Threads, Graph, Lanes, Board, Map and Prototypes', palette: 'home' },
+  { id: 'home-tab', scope: 'home', keys: ['Alt+1', 'Alt+2', 'Alt+3', 'Alt+4', 'Alt+5', 'Alt+6', 'Alt+7'], label: 'Go to that tab of the Project home, in order' },
   { id: 'home-captain', scope: 'home', keys: ['Mod+K'], shadows: 'palette', label: 'The Captain, inline above the tabs, in place of the palette; again from its line, the palette' },
   { id: 'home-tab-step', scope: 'home', keys: ['Ctrl+Tab', 'Ctrl+Shift+Tab'], label: 'The next or the previous tab of the Project home' },
   { id: 'home-move', scope: 'home', keys: ['↑', '↓', 'K', 'J'], label: 'Move through the tab’s list: Threads’ rows, Activity’s mates, the Board’s tasks, the runs under Graph and Lanes' },

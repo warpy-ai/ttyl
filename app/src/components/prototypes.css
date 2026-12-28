@@ -1,0 +1,111 @@
+/* The Prototypes board (components/Prototypes.tsx). Theme tokens only. The
+   board is laid out at life size and scaled as one; what must stay readable
+   at any zoom (names, chips) is scaled back by --z. */
+
+.project-home.prototypes .home-head { max-width: none; padding-top: 16px; padding-bottom: 12px; }
+/* The board takes the room: the project's facts and the Captain line step aside until asked for. */
+.project-home.prototypes .home-meta { display: none; }
+.project-home.prototypes:not(.asking) .home-ask { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
+.project-home.prototypes .home-tabs { margin-top: 10px; }
+
+.proto-board { position: relative; flex: 1; min-height: 0; align-self: stretch; width: 100%; overflow: hidden; outline: none; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; background: var(--window-bg); box-shadow: inset 0 1px 0 var(--edge); }
+.proto-board:active { cursor: grabbing; }
+.proto-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+
+.proto { position: absolute; }
+.proto.on { z-index: 1; }
+.proto-frame { position: absolute; inset: 0; overflow: hidden; border-radius: 8px; background: var(--card); box-shadow: 0 0 0 calc(1px / var(--z)) var(--edge-strong); cursor: default; }
+.proto.on .proto-frame { box-shadow: 0 0 0 calc(2px / var(--z)) var(--accent); }
+.proto.going .proto-frame { box-shadow: 0 0 0 calc(2px / var(--z)) var(--working); }
+/* On the board a page is a picture: Play lets you use it. */
+.proto-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; background: var(--card); }
+.proto-blank { position: absolute; left: 0; top: 0; width: calc(100% * var(--z, 1)); height: calc(100% * var(--z, 1)); transform: scale(calc(1 / var(--z, 1))); transform-origin: 0 0; margin: 0; padding: 16px; box-sizing: border-box; display: grid; place-items: center; text-align: center; font: var(--t-ui) var(--font); white-space: pre-wrap; overflow: hidden; }
+.proto-label, .proto-foot { position: absolute; left: 0; display: flex; align-items: center; gap: 8px; transform: scale(calc(1 / var(--z))); white-space: nowrap; font: var(--t-small) var(--font); }
+.proto-label { bottom: 100%; height: 28px; transform-origin: 0 100%; overflow: hidden; }
+.proto-foot { top: 100%; padding-top: 8px; transform-origin: 0 0; }
+.proto-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--text); }
+.proto-by { display: inline-flex; align-items: center; gap: 5px; flex: none; max-width: 60%; }
+.proto-by > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.proto-play { margin-left: auto; }
+.proto-ghost { position: absolute; border-radius: 8px; border: calc(2px / var(--z)) dashed var(--edge-strong); box-sizing: border-box; }
+
+.proto-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 26px; padding: 0 4px 0 9px; box-sizing: border-box; border-radius: 999px; background: var(--raised); color: var(--body); }
+.proto-chip b { font-weight: 500; color: var(--text); }
+.proto-chip button { all: unset; box-sizing: border-box; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; line-height: 20px; text-align: center; color: var(--text-dim); cursor: pointer; }
+.proto-chip button:hover { background: var(--hover); color: var(--text); }
+.proto-chip.failed { color: var(--error); }
+.proto-chip.failed button { flex: none; color: var(--text); }
+.proto-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.proto-spin { width: 10px; height: 10px; border-radius: 999px; border: 1.5px solid var(--working); border-right-color: transparent; animation: proto-spin 900ms linear infinite; }
+@keyframes proto-spin { to { transform: rotate(1turn); } }
+
+.proto-card, .proto-pages, .proto-bar { position: absolute; z-index: 3; box-sizing: border-box; border-radius: 14px; background: var(--card); color: var(--text); box-shadow: inset 0 0 0 1px var(--edge), var(--shadow); cursor: default; }
+.proto-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
+.proto-card-head, .proto-card-foot { display: flex; align-items: center; gap: 6px; }
+.proto-card-head b { flex: 1; font-weight: 600; }
+.proto-name { all: unset; flex: 1; min-width: 0; font-weight: 600; text-overflow: ellipsis; }
+.proto-name:focus { box-shadow: 0 1px 0 var(--edge-strong); }
+.proto-card textarea { all: unset; box-sizing: border-box; width: 100%; min-height: 22px; font: var(--t-body) var(--font); white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; user-select: text; -webkit-user-select: text; }
+.proto-card textarea::placeholder { color: var(--text-dim); }
+.proto-versions { display: inline-flex; align-items: center; gap: 2px; font: var(--t-small) var(--font); color: var(--body); white-space: nowrap; }
+.proto-card .icon-btn:disabled, .proto-bar button:disabled { opacity: 0.4; }
+.proto-old { margin: 0; font: var(--t-small) var(--font); }
+.proto-old button { all: unset; color: var(--text); text-decoration: underline; cursor: pointer; }
+.proto-leave { display: flex; align-items: center; gap: 6px; margin: 0; font: var(--t-small) var(--font); }
+.proto-leave span { flex: 1; min-width: 0; }
+.proto-leave .btn.danger, .proto-leave .btn.danger:hover { background: var(--error); color: var(--on-tint); }
+.proto-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.proto-pick { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 4px 0 8px; border-radius: 999px; background: var(--raised); font: var(--t-small) var(--font); }
+.proto-pick button { all: unset; width: 18px; height: 18px; border-radius: 999px; text-align: center; line-height: 18px; color: var(--text-dim); cursor: pointer; }
+.proto-pick button:hover { background: var(--hover); color: var(--text); }
+.proto-agents { display: inline-flex; flex: 0 1 auto; min-width: 0; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.proto-agents button { all: unset; display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 8px; color: var(--text); opacity: 0.5; cursor: pointer; }
+.proto-agents button:hover:not(:disabled) { background: var(--fill); opacity: 1; }
+.proto-agents button.on { background: var(--hover); opacity: 1; }
+.proto-agents button:disabled { opacity: 0.2; cursor: default; }
+.proto-card .model-pick { flex: 1 1 0; min-width: 0; }
+.proto-card .mp-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proto-card .mp-panel { right: auto; left: 0; }
+.proto-send { all: unset; display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 999px; background: var(--accent); color: var(--on-accent); cursor: pointer; }
+.proto-send:disabled { background: var(--hover); color: var(--text-dim); cursor: default; }
+.proto-board :where(button, input):focus-visible, .proto-player :where(button):focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 1px; }
+
+.proto-sizes { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--raised); }
+.proto-sizes button { all: unset; height: 20px; padding: 0 8px; border-radius: 6px; font: var(--t-small) var(--font); line-height: 20px; color: var(--text-dim); cursor: pointer; }
+.proto-sizes button.on { background: var(--hover); color: var(--text); }
+
+.proto-bar { left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 6px; border-radius: 999px; white-space: nowrap; }
+.proto-bar button { all: unset; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px; border-radius: 999px; font: var(--t-ui) var(--font); color: var(--body); cursor: pointer; }
+.proto-bar button:hover:not(:disabled), .proto-bar button.on { background: var(--hover); color: var(--text); }
+.proto-bar button:disabled { cursor: default; }
+.proto-bar .proto-zoom { min-width: 34px; justify-content: center; font-variant-numeric: tabular-nums; }
+.proto-bar-gap { width: 1px; height: 18px; margin: 0 4px; background: var(--edge-strong); }
+
+.proto-pages { left: 50%; bottom: 62px; transform: translateX(-50%); width: 340px; max-height: 50%; overflow-y: auto; padding: 12px; }
+.proto-pages b { font-weight: 600; }
+.proto-pages p { margin: 6px 0 0; }
+.proto-pages ul { list-style: none; margin: 6px -6px -6px; padding: 0; }
+.proto-pages li button { all: unset; display: flex; align-items: baseline; gap: 8px; width: 100%; box-sizing: border-box; padding: 6px; border-radius: 8px; cursor: pointer; }
+.proto-pages li button:hover { background: var(--fill); }
+.proto-pages li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.proto-empty, .proto-note { position: absolute; inset: 0; margin: auto; width: 320px; height: fit-content; text-align: center; }
+.proto-empty b { font: var(--t-heading) var(--font); }
+.proto-empty p { margin: 6px 0 14px; }
+.proto-problem { position: absolute; z-index: 4; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; max-width: 80%; margin: 0; padding: 6px 8px 6px 12px; border-radius: 10px; background: var(--card); color: var(--error); box-shadow: inset 0 0 0 1px var(--edge), var(--shadow); cursor: default; }
+
+/* Full size: over the whole window but its title bar. */
+.proto-player { position: fixed; z-index: 60; inset: 48px 0 0; display: flex; flex-direction: column; background: var(--card); color: var(--text); font-size: 13px; outline: none; animation: rise 160ms var(--ease); }
+.proto-player header { display: flex; align-items: center; gap: 8px; flex: none; height: 44px; padding: 0 12px; box-shadow: inset 0 -1px 0 var(--edge); }
+.proto-player header b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proto-badge { padding: 0 6px; border-radius: 6px; background: var(--raised); color: var(--text-dim); font: var(--t-tag) var(--mono); }
+.proto-stage { position: relative; flex: 1; min-height: 0; overflow: auto; background: var(--window-bg); }
+.proto-stage.small { display: grid; place-items: safe center; padding: 24px; }
+.proto-screen { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.proto-stage.small .proto-screen { max-width: 100%; border-radius: 14px; box-shadow: 0 0 0 1px var(--edge-strong), var(--shadow); }
+.proto-screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.proto-stage pre { margin: 0; padding: 16px 20px; font: var(--t-code) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+@media (prefers-reduced-motion: reduce) {
+  .proto-player { animation: none; }
+  .proto-spin { animation-duration: 3s; }
+}

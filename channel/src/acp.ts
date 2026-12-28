@@ -357,7 +357,9 @@ export async function startAcp(
     if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') {
       if (!texts.length) texts.push('')
       texts[texts.length - 1] += u.content.text
+      o.live?.append(u.content.text)
     } else if (u.sessionUpdate === 'tool_call') {
+      o.live?.reset()
       log(`tool call: ${acpToolLine(u) ?? u.kind ?? 'tool'}`)
       // What it says after its last tool call is the answer.
       if (texts.at(-1)) texts.push('')
