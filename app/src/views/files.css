@@ -9,6 +9,9 @@
 }
 .fsurf-tree::-webkit-scrollbar { display: none; }
 
+.sub-more [role='menuitemcheckbox']::before { content: '✓'; margin-right: 6px; visibility: hidden; }
+.sub-more [role='menuitemcheckbox'][aria-checked='true']::before { visibility: visible; }
+
 .fsurf-root + .fsurf-root { margin-top: 8px; }
 .fsurf-root-label {
   padding: 6px 10px 3px; font: 600 11px/1.2 var(--font); letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-dim);

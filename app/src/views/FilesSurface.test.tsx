@@ -1,7 +1,8 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { act, createElement, StrictMode } from 'react'
-import { createRoot, type Root } from 'react-dom/client'
+import type { Root } from 'react-dom/client'
+import { createRoot, isolate } from '../lib/testing.ts'
 import { demoRead, demoTree } from '../lib/demo-files.ts'
 import { FilesSurface } from './FilesSurface.tsx'
 
@@ -13,8 +14,7 @@ beforeAll(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 })
 afterAll(() => GlobalRegistrator.unregister())
-
-const settle = () => act(() => new Promise((r) => setTimeout(r, 20)))
+isolate()
 
 function fakeBridge() {
   const calls: string[] = []
@@ -38,25 +38,22 @@ function fakeBridge() {
 
 let root: Root
 let host: HTMLDivElement
-async function mount(mate: string, b = fakeBridge(), visible = true, fresh = true, hidden = false, scope = mate) {
-  if (fresh) await act(async () => root.render(null))
+async function mount(mate: string, b = fakeBridge(), visible = true, hidden = false, scope = mate) {
   await act(async () => root.render(createElement('div', { style: { display: visible ? undefined : 'none' } }, createElement(FilesSurface, { bridge: b.bridge, mate, hidden, scope }))))
-  await settle()
   return b
 }
 const rows = () => [...host.querySelectorAll('.fsurf-tree .fsurf-row')].map((r) => r.textContent)
 const rootLabels = () => [...host.querySelectorAll('.fsurf-root-label')].map((r) => r.textContent)
 const row = (name: string) => [...host.querySelectorAll<HTMLElement>('.fsurf-row')].find((r) => r.textContent === name)!
-const click = async (el: HTMLElement) => (await act(async () => el.click()), await settle())
+const click = (el: HTMLElement) => act(async () => el.click())
 const viewer = () => host.querySelector('.fsurf-body')?.getAttribute('data-viewer')
 
 describe('the Files surface', () => {
-  beforeAll(() => {
+  beforeEach(() => {
     host = document.createElement('div')
     document.body.appendChild(host)
     root = createRoot(host)
   })
-  afterAll(() => act(() => root.unmount()))
 
   test('lists one labelled group per root, with .git and dotfiles hidden', async () => {
     await mount('c_demo1')
@@ -67,10 +64,10 @@ describe('the Files surface', () => {
 
   test('the panel’s hidden-files setting shows dotfiles without .git', async () => {
     const b = await mount('c_demo1')
-    await mount('c_demo1', b, true, false, true)
+    await mount('c_demo1', b, true, true)
     expect(rows()).toContain('.env.example')
     expect(rows()).not.toContain('.git')
-    await mount('c_demo1', b, true, false)
+    await mount('c_demo1', b, true)
     expect(rows()).not.toContain('.env.example')
   })
 
@@ -89,6 +86,8 @@ describe('the Files surface', () => {
   })
 
   test('a .ts file opens in the line column, under its path and size', async () => {
+    await mount('c_demo2')
+    await click(row('src'))
     await click(row('export.ts'))
     expect(viewer()).toBe('text')
     expect(host.querySelector('.fsurf-path')!.textContent).toBe('src/export.ts')
@@ -98,6 +97,7 @@ describe('the Files surface', () => {
   })
 
   test('a Markdown file opens in the preview, with a Source switch', async () => {
+    await mount('c_demo2')
     await click(row('README.md'))
     expect(viewer()).toBe('markdown')
     expect(host.querySelector('.fsurf-md h1')?.textContent).toBe('demo2')
@@ -120,6 +120,7 @@ describe('the Files surface', () => {
   })
 
   test('an image opens in the image viewer', async () => {
+    await mount('c_demo2')
     await click(row('assets'))
     await click(row('logo.png'))
     expect(viewer()).toBe('image')
@@ -128,7 +129,6 @@ describe('the Files surface', () => {
     expect(document.querySelector('.viewer, [role="dialog"]')).not.toBeNull()
     await act(async () => void document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
     await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
-    await settle()
   })
 
   test('a binary shows its name, size and Show in Finder, no bytes', async () => {
@@ -143,6 +143,7 @@ describe('the Files surface', () => {
   })
 
   test('a file over the cap shows the cut notice, not its text', async () => {
+    await mount('c_demo2')
     await click(row('data.csv'))
     expect(viewer()).toBe('info')
     expect(host.querySelector('.fsurf-cut')!.textContent).toContain('2 MB')
@@ -154,8 +155,8 @@ describe('the Files surface', () => {
     await mount('c_demo2', b)
     await click(row('src'))
     await click(row('export.ts'))
-    await mount('c_demo2', b, false, false)
-    await mount('c_demo2', b, true, false)
+    await mount('c_demo2', b, false)
+    await mount('c_demo2', b, true)
     expect(rows()).toContain('export.ts')
     expect(host.querySelector('.fsurf-path')!.textContent).toBe('src/export.ts')
   })
@@ -165,7 +166,7 @@ describe('the Files surface', () => {
     await mount('c_demo1', b)
     await click(row('src'))
     await click(row('README.md'))
-    await mount('c_demo2', b, true, false)
+    await mount('c_demo2', b, true)
     expect(rootLabels()).toEqual(['demo2'])
     expect(rows()).not.toContain('export.ts')
     expect(host.querySelector('.fsurf-head')).toBeNull()
@@ -177,21 +178,19 @@ describe('the Files surface', () => {
     const original = b.bridge.api
     let workspace = 2
     b.bridge.api = (method, path) => original(method, workspace === 2 ? path : path.replace('/c_demo2/', '/c_demo1/'))
-    await mount('c_demo2', b, true, true, false, 'workspace:2')
+    await mount('c_demo2', b, true, false, 'workspace:2')
     expect(rootLabels()).toEqual(['demo2'])
     await click(row('src'))
     await click(row('export.ts'))
     workspace = 3
-    await mount('c_demo2', b, true, false, false, 'workspace:3')
+    await mount('c_demo2', b, true, false, 'workspace:3')
     expect(rootLabels()).toEqual(['web', 'api'])
     expect(rows()).not.toContain('export.ts')
     expect(host.querySelector('.fsurf-head')).toBeNull()
   })
 
   test('under StrictMode, which mounts twice, the listing still arrives', async () => {
-    await act(async () => root.render(null))
     await act(async () => root.render(createElement(StrictMode, null, createElement(FilesSurface, { bridge: fakeBridge().bridge, mate: 'c_demo2', scope: '2', hidden: false }))))
-    await settle()
     expect(rows()).toContain('src')
   })
 
@@ -199,7 +198,6 @@ describe('the Files surface', () => {
     const b = fakeBridge()
     const refuse = { ...b.bridge, api: async () => Promise.reject(new Error('403 Forbidden: outside the mate’s folders')) }
     await act(async () => root.render(createElement(FilesSurface, { bridge: refuse, mate: 'c_demo3', scope: '3', hidden: false })))
-    await settle()
     const alert = host.querySelector('[role="alert"]')!
     expect(alert.textContent).toBe('ttyld refused this path: it is outside the mate’s folders.')
   })
