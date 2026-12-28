@@ -58,6 +58,7 @@ import { TerminalSurface } from './TerminalSurface.tsx'
 import { useTerms } from '../lib/terms.ts'
 import { loadTermTabs, reconcileTerms, saveTermTabs, inPanel, type TermTabs } from '../lib/term-tabs.ts'
 import { setShownView } from '../lib/pane-view.ts'
+import { FilesSurface } from './FilesSurface.tsx'
 import { PullPicker } from '../components/PullPicker.tsx'
 import { dropPages } from '../lib/pages.ts'
 import { clampWidth, loadWidth, saveWidth, splitStep } from '../lib/split.ts'
@@ -765,6 +766,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const rail = useMemo(() => turnRail(shown), [shown])
   // Its sessions, for the header's switcher and the dividers between them.
   const sessions = useSessions(bridge, mateId)
+  const here = sessions.find((s) => s.id === mate?.session)
+  const filesScope = `${mateId}:${here?.workspace ?? mate?.workspace ?? 1}:${mate?.session ?? ''}`
   const hosts = useHosts(bridge)
   const [moveHostOpen, setMoveHostOpen] = useState(false)
   const [movingHost, setMovingHost] = useState(false)
@@ -790,6 +793,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const saved = useRef(loadPanel(mateId))
   const [subTabs, setSubTabs] = useState<string[]>(() => saved.current.tabs)
   const [subActive, setSubActive] = useState<string | null>(null)
+  const [filesHidden, setFilesHidden] = useState<Record<string, string>>({})
+  useEffect(() => setFilesHidden({}), [filesScope])
   // The Crew tab's view, kept while the panel shows other tabs; Mod+K sets it.
   const [crewView, setCrewView] = useState<CrewView>('graph')
   // The mate's artifacts at their newest, and what each open artifact tab shows.
@@ -1006,7 +1011,9 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   }, [])
   const closeSubTab = (id: string) => {
     // A Browser tab's pages close with it (lib/pages.ts).
-    if (parseSurfaceTab(id)?.kind === 'browser') dropPages(bridge.pages, mateId, id)
+    const kind = parseSurfaceTab(id)?.kind
+    if (kind === 'browser') dropPages(bridge.pages, mateId, id)
+    if (kind === 'files') setFilesHidden(({ [id]: _closed, ...rest }) => rest)
     // A Terminal tab's shell closes with it (#1086); closing the panel does not.
     const held = bound.current[id]
     if (held) {
@@ -1521,7 +1528,6 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const home = mate.workspace ?? 1
   const names = new Map([...wsList.values()].map((w) => [w.n, w.name] as const))
   const projectOf = (s: SessionView) => (s.workspace != null && s.workspace !== home ? projectName(s.workspace, names) : null)
-  const here = sessions.find((s) => s.id === mate.session)
   const away = mate.global && here ? projectOf(here) : null
   // Links and #N in the mate's words: helpers open in the side panel,
   // other mates in their box, the rest on GitHub.
@@ -1544,7 +1550,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     if (how?.meta) return void bridge.openUrl(url).catch(() => {})
     showSub(pullTabId(r, n))
   }
-  // The "+" menu's surfaces (lib/surfaces.ts): the ones ttyl can back today. Files and Diff stay greyed out until something draws them.
+  // Surfaces with a backend are available in the panel’s "+" menu.
   const latestPr = [mate, ...helpers].flatMap((m) => m.prs ?? []).at(-1)
   const surfaces: SurfaceBackends = {
     pr: {
@@ -1567,6 +1573,17 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       ),
       // A tab of its own each time, with a shell of its own.
       open: () => openTerm(),
+    },
+    files: {
+      render: (tabId) => <FilesSurface key={tabId} bridge={bridge} mate={mateId} scope={filesScope} hidden={filesHidden[tabId] === filesScope} />,
+      menu: (tabId, close) => (
+        <button role="menuitemcheckbox" aria-checked={filesHidden[tabId] === filesScope} onClick={() => {
+          close()
+          setFilesHidden(({ [tabId]: old, ...rest }) => old === filesScope ? rest : { ...rest, [tabId]: filesScope })
+        }}>
+          {t('Show hidden files')}
+        </button>
+      ),
     },
   }
   const openSurface = (kind: SurfaceKind) => {
