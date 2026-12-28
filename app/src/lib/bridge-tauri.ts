@@ -69,6 +69,8 @@ export function createTauriBridge(): Shell {
     onForward: (cb) => sub<Forward>('ttyl://forward', cb, true),
     windowShows: (mates, huddle) => void invoke('window_shows', { mates, huddle }).catch(() => {}),
     openFile: (id, name, reveal) => invoke('open_file', { id, name, reveal: !!reveal }),
+    revealTreeFile: (mateId, path) => invoke('reveal_tree_file', { id: mateId, path }),
+    fileDiagram: (source) => invoke('file_diagram', { source }),
     artifactBytes: async (id, version) => new Uint8Array(await invoke<ArrayBuffer>('artifact_bytes', { id, version })),
     simulatorState: () => invoke('simulator_state'),
     simulatorFrame: async (udid) => new Uint8Array(await invoke<ArrayBuffer>('simulator_frame', { udid })),

@@ -84,6 +84,8 @@ pub fn run() {
             launch::launch_mark,
             daemon::api,
             daemon::open_file,
+            daemon::reveal_tree_file,
+            daemon::file_diagram,
             daemon::upload_path,
             daemon::artifact_bytes,
             daemon::artifact_file,

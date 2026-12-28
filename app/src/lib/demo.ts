@@ -3,6 +3,7 @@
 
 import type { RouterChatLine } from './routerChat.ts'
 import { createDemoTerms } from './demo-terms.ts'
+import { demoRead, demoTree } from './demo-files.ts'
 import { createDemoBrowser } from './demo-browser.ts'
 import { createDemoImport } from './demo-import.ts'
 import { createDemoCrewMap } from './demo-crewmap.ts'
@@ -2678,6 +2679,10 @@ export function createDemoBridge(): Shell {
     const fail = (m: string) => {
       throw new Error(m)
     }
+    if (res === 'mates' && sub === 'tree') {
+      const at = new URLSearchParams(path.split('?')[1] ?? '').get('path') ?? ''
+      return (parts[4] === 'read' ? demoRead(rid!, at) : demoTree(rid!, at)) as T
+    }
     if (res === 'mates' && sub === 'terms') {
       return (method === 'POST' ? demoTerms.open(rid!, body as { kind?: string; command?: string; title?: string }) : demoTerms.list(rid!)) as T
     }
@@ -3550,6 +3555,8 @@ export function createDemoBridge(): Shell {
     },
     openTerminal: async () => {},
     openMateFolder: async () => {},
+    revealTreeFile: async () => {},
+    fileDiagram: async (source) => `<!doctype html><pre>${source.replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</pre>`,
     openMemory: async () => {},
     onFocusChange: () => () => {},
     windowControl: async () => {},

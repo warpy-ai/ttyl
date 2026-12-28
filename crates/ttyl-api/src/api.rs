@@ -3926,6 +3926,12 @@ pub struct FileRead {
     pub cut: bool,
     /// Media type inferred from the file extension, when known.
     pub mime: Option<String>,
+    /// Base64 image bytes, when a raster image fits within the preview cap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<String>,
+    /// Canonical path on this daemon's host, for revealing the file locally.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub abs: Option<String>,
 }
 
 /// What a turn changed in the mate's worktrees: a git snapshot at its start

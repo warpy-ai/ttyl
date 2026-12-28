@@ -1512,6 +1512,7 @@ const ptBR: Record<string, string> = {
   // The one window and session tabs.
   'Opened by the mate': 'Aberta pelo parça',
   'New terminal': 'Novo terminal',
+  'Starting a shell…': 'Abrindo um shell…',
   'More': 'Mais',
   '{alt}-click: show its folder in Finder.': '{alt}-clique: mostra a pasta no Finder.',
   'Back to its place': 'De volta ao lugar',
@@ -2200,7 +2201,7 @@ const ptBR: Record<string, string> = {
   'nvim': 'nvim',
   'Chat': 'Chat',
   'Main view: {view}. Change view': 'Vista principal: {view}. Trocar a vista',
-  'Main view: chat, terminal or nvim ({ctrl}Tab walks them)': 'Vista principal: chat, terminal ou nvim ({ctrl}Tab passa por eles)',
+  'Where your keys are: the chat, or a terminal in the side panel': 'Onde ficam suas teclas: o chat, ou um terminal no painel lateral',
   'Nothing needs you': 'Nada precisa de você',
   'Edit role…': 'Editar papel…',
   'Side panel': 'Painel lateral',
@@ -3186,6 +3187,16 @@ const ptBR: Record<string, string> = {
   'Thinking…': 'Pensando…',
   'Drawing…': 'Desenhando…',
   'Fixing errors…': 'Corrigindo erros…',
+  // views/FilesSurface.tsx
+  'Show hidden files': 'Mostrar arquivos ocultos',
+  'This mate works in no folder.': 'Este parça não trabalha em nenhuma pasta.',
+  'Pick a file to see it here.': 'Escolha um arquivo para vê-lo aqui.',
+  '{n} more not listed': 'mais {n} não listados',
+  'Empty': 'Vazia',
+  'ttyld refused this path: it is outside the mate’s folders.': 'O ttyld recusou este caminho: ele está fora das pastas do parça.',
+  'This file is over the 2 MB the panel reads, so it isn’t shown.': 'Este arquivo passa dos 2 MB que o painel lê, então não é mostrado.',
+  'Not a text file.': 'Não é um arquivo de texto.',
+  'Show all {n} lines': 'Mostrar todas as {n} linhas',
 }
 
 export default ptBR

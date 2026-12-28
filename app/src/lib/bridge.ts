@@ -119,6 +119,10 @@ export interface Shell {
   windowShows(mates: string[], huddle: boolean): void
 
   openFile(id: string, name: string, reveal?: boolean): Promise<void>
+  /** Shows a file of a mate's project in Finder; ttyld resolves `root/rest` and refuses one outside its folders (#1088). */
+  revealTreeFile(mateId: string, path: string): Promise<void>
+  /** Sandboxed artifact-frame HTML for a project Mermaid source. */
+  fileDiagram(source: string): Promise<string>
   /** One artifact version's bytes (`GET /v1/artifacts/{id}/v/{version}/raw`). */
   artifactBytes(id: string, version: number): Promise<Uint8Array>
   /** The booted iOS Simulator, if any (src-tauri simulator.rs); always null off a Mac. */
@@ -318,9 +322,9 @@ export interface Bridge extends Shell {
    * "Open Neovim"…). `keep` leaves the keyboard where it is, as `/view` in
    * the input bar does: a terminal it shows doesn't take it.
    */
-  askView(id: string, view: PaneView, opts?: { keep?: boolean }): Promise<void>
+  askView(id: string, view: PaneView, opts?: { keep?: boolean; term?: string }): Promise<void>
   /** The box asked to show a view: an ask made before the box listens waits for it. */
-  onAskView(mateId: string, cb: (view: PaneView, keep: boolean) => void): () => void
+  onAskView(mateId: string, cb: (view: PaneView, keep: boolean, term?: string) => void): () => void
   /** Shows a mate's box with its Crew tab on this view (Mod+K "Crew", "Router chat", C10). */
   askCrew(id: string, view: CrewView): Promise<void>
   /** The box asked to show its Crew tab: an ask made before the box listens waits for it. */

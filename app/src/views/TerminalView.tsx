@@ -22,9 +22,13 @@ interface Props {
   visible: boolean
   /** Take the keyboard when it shows. */
   focus?: boolean
+  /** The screen's size, as it changes: the panel's foot row shows it (#1086). */
+  onSize?: (cols: number, rows: number) => void
 }
 
-export function TerminalView({ bridge, term, visible, focus }: Props) {
+export function TerminalView({ bridge, term, visible, focus, onSize }: Props) {
+  const sized = useRef(onSize)
+  sized.current = onSize
   const host = useRef<HTMLDivElement>(null)
   const xterm = useRef<{ t: Terminal; fit: FitAddon } | null>(null)
 
@@ -67,6 +71,7 @@ export function TerminalView({ bridge, term, visible, focus }: Props) {
       const size = `${t.cols}x${t.rows}`
       if (size === last) return
       last = size
+      sized.current?.(t.cols, t.rows)
       clearTimeout(timer)
       timer = setTimeout(() => {
         void bridge.api('POST', `/v1/terms/${term.id}/resize`, { cols: t.cols, rows: t.rows }).catch(() => {})
