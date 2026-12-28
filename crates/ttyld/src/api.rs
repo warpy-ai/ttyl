@@ -26,6 +26,8 @@ use ttyl_api::api::{ChangePrototype, CopyPrototype, NewPrototypes, PatchPrototyp
 
 use crate::core::{Core, CoreError};
 
+mod tree;
+
 pub fn router(core: Arc<Core>) -> Router {
     Router::new()
         .route("/v1/health", get(|| async { "ok" }))
@@ -71,6 +73,8 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/mates/{id}/branch", post(start_branch))
         .route("/v1/mates/{id}/sessions", get(mate_sessions))
         .route("/v1/mates/{id}/memory", get(mate_memory))
+        .route("/v1/mates/{id}/tree", get(tree::mate_tree))
+        .route("/v1/mates/{id}/tree/read", get(tree::mate_read))
         .route("/v1/mates/{id}/clear", post(clear_mate))
         .route("/v1/mates/{id}/sessions/{sid}/resume", post(resume_session))
         .route("/v1/archived", get(archived))
@@ -83,6 +87,8 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/workspaces/{n}/roster", post(invite))
         .route("/v1/workspaces/{n}/roster/{mate}", delete(uninvite))
         .route("/v1/workspaces/{n}/memory", get(project_memory))
+        .route("/v1/workspaces/{n}/tree", get(tree::workspace_tree))
+        .route("/v1/workspaces/{n}/tree/read", get(tree::workspace_read))
         .route(
             "/v1/workspaces/{n}/crew/map",
             get(crew_map_file).put(save_crew_map).delete(reset_crew_map),
@@ -363,6 +369,7 @@ impl IntoResponse for CoreError {
         let status = match &self {
             CoreError::NotFound(_) => StatusCode::NOT_FOUND,
             CoreError::BadRequest(_) => StatusCode::BAD_REQUEST,
+            CoreError::Forbidden(_) => StatusCode::FORBIDDEN,
             CoreError::Conflict(_) | CoreError::ModelAccess(_) => StatusCode::CONFLICT,
             CoreError::Internal(e) => {
                 tracing::error!("internal error: {e:#}");
@@ -3003,26 +3010,7 @@ async fn step_output(
 
 /// A downloaded file's media type, by its name, so a client can show it.
 fn content_type(name: &str) -> &'static str {
-    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
-    match ext.as_deref() {
-        Some("png") => "image/png",
-        Some("jpg" | "jpeg") => "image/jpeg",
-        Some("gif") => "image/gif",
-        Some("webp") => "image/webp",
-        Some("heic") => "image/heic",
-        Some("svg") => "image/svg+xml",
-        Some("pdf") => "application/pdf",
-        Some("md" | "markdown") => "text/markdown; charset=utf-8",
-        Some("html" | "htm") => "text/html; charset=utf-8",
-        Some("json") => "application/json",
-        Some("csv") => "text/csv; charset=utf-8",
-        Some("tsv") => "text/tab-separated-values; charset=utf-8",
-        Some(
-            "txt" | "log" | "rs" | "ts" | "tsx" | "js" | "jsx" | "py" | "swift" | "go" | "rb"
-            | "sh" | "toml" | "yaml" | "yml" | "css" | "sql" | "c" | "h" | "cpp" | "java" | "kt",
-        ) => "text/plain; charset=utf-8",
-        _ => "application/octet-stream",
-    }
+    crate::core::known_content_type(name).unwrap_or("application/octet-stream")
 }
 
 /// The daily budgets set, and today's spend against them (#825).

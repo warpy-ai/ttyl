@@ -76,6 +76,8 @@ pub enum CoreError {
     #[error("{0}")]
     BadRequest(String),
     #[error("{0}")]
+    Forbidden(String),
+    #[error("{0}")]
     Conflict(String),
     #[error("{0}")]
     ModelAccess(String),
@@ -5551,6 +5553,30 @@ pub const MAX_SHOWN_BYTES: u64 = 50 * 1024 * 1024;
 /// Largest paste or upload ttyld keeps for an attachment.
 pub const MAX_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
 
+/// A file's media type, by extension, for clients that can preview it.
+pub(crate) fn known_content_type(name: &str) -> Option<&'static str> {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+    Some(match ext.as_deref() {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("heic") => "image/heic",
+        Some("svg") => "image/svg+xml",
+        Some("pdf") => "application/pdf",
+        Some("md" | "markdown") => "text/markdown; charset=utf-8",
+        Some("html" | "htm") => "text/html; charset=utf-8",
+        Some("json") => "application/json",
+        Some("csv") => "text/csv; charset=utf-8",
+        Some("tsv") => "text/tab-separated-values; charset=utf-8",
+        Some(
+            "txt" | "log" | "rs" | "ts" | "tsx" | "js" | "jsx" | "py" | "swift" | "go" | "rb"
+            | "sh" | "toml" | "yaml" | "yml" | "css" | "sql" | "c" | "h" | "cpp" | "java" | "kt",
+        ) => "text/plain; charset=utf-8",
+        _ => return None,
+    })
+}
+
 /// An image's media type, by extension.
 fn image_mime(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
@@ -6017,6 +6043,7 @@ mod talks;
 mod team;
 #[cfg(test)]
 mod tests;
+mod tree;
 mod turn_changes;
 mod usage;
 mod workspaces;
