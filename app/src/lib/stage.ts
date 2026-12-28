@@ -235,7 +235,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   const sessionAsks = new BoxAsk()
   const archiveAsks = new BoxAsk()
   const roleAsks = new BoxAsk()
-  const viewAsks = new BoxAsk<{ view: PaneView; keep: boolean }>()
+  const viewAsks = new BoxAsk<{ view: PaneView; keep: boolean; term?: string }>()
   const crewAsks = new BoxAsk<CrewView>()
   const routerOnlyHere = () => s.routerOnly.includes(s.workspace)
   /**
@@ -458,9 +458,9 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     onAskRole: (id, cb) => roleAsks.on(id, cb),
     askView: (id, view, opts) => {
       const keep = !!opts?.keep
-      return askBox(viewAsks)(id, { view, keep }, !keep)
+      return askBox(viewAsks)(id, { view, keep, ...(opts?.term ? { term: opts.term } : {}) }, !keep)
     },
-    onAskView: (id, cb) => viewAsks.on(id, (a) => cb(a.view, a.keep)),
+    onAskView: (id, cb) => viewAsks.on(id, (a) => cb(a.view, a.keep, a.term)),
     askCrew: (id, view) => askBox(crewAsks)(id, view),
     onAskCrew: (id, cb) => crewAsks.on(id, cb),
     toggleInboxColumn: async () => {

@@ -1,10 +1,10 @@
-// Which view each box shows (design canvas, Views): the chat, a terminal or
-// nvim. The box's switch sets it and the input bar reads it, to say that a
-// terminal takes your keys once you click into it.
+// Where a box's keys are (design canvas, Views): its chat, or a terminal in
+// its side panel. The box's side panel sets it (#1086) and the header's view
+// switch and the input bar read it, to say that a terminal has your keys.
 
 import { useSyncExternalStore } from 'react'
 
-export type ShownView = 'chat' | 'terminal' | 'nvim'
+export type ShownView = 'chat' | 'terminal'
 
 const shown = new Map<string, ShownView>()
 const listeners = new Set<() => void>()

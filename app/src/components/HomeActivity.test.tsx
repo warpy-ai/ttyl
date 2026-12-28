@@ -4,7 +4,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Bridge } from '../lib/bridge.ts'
 import type { DaemonState } from '../lib/store.ts'
-import { WEEKS, mapStart, periodStart, ymd } from '../lib/team-activity.ts'
+import { mapStart, periodStart, WEEKS, ymd } from '../lib/team-activity.ts'
 import type { ActivityView } from '../lib/types.ts'
 import { HomeActivity } from './HomeActivity.tsx'
 
@@ -21,8 +21,7 @@ afterAll(() => GlobalRegistrator.unregister())
 const now = new Date()
 const ago = (days: number) => ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - days))
 const today = ago(0)
-// In the last days of December, 1 January is before By mate's 52 weeks.
-const newYear = [periodStart('year', now), ymd(mapStart(now, WEEKS))].sort().at(-1)!
+const newYear = periodStart('year', now)
 // In the first days of January, 1 January is in this week too.
 const pmThisWeek = newYear >= periodStart('week', now)
 
@@ -143,9 +142,10 @@ test('“by mate” opens each mate’s year, busiest first without the Captain;
   const { el, calls, done } = await mount(busy)
   await click(el.querySelector('.home-activity-link'))
   expect(el.querySelector('.home-activity-row')).toBeNull()
-  expect(texts(el, '.home-activity-year .home-activity-name')).toEqual(['eng', 'review', 'pm'])
+  const pmInLast52Weeks = newYear >= ymd(mapStart(now, WEEKS))
+  expect(texts(el, '.home-activity-year .home-activity-name')).toEqual(['eng', 'review', ...(pmInLast52Weeks ? ['pm'] : [])])
   expect(texts(el, '.home-activity-year .home-activity-model')).toEqual(['High'])
-  expect(texts(el, '.home-activity-sum > span:first-child')).toEqual(['6 runs', '2 reviews', '1 spec'])
+  expect(texts(el, '.home-activity-sum > span:first-child')).toEqual(['6 runs', '2 reviews', ...(pmInLast52Weeks ? ['1 spec'] : [])])
   const tabs = [...el.querySelectorAll<HTMLElement>('.home-activity-seg [role="tab"]')]
   expect(tabs.map((b) => [b.textContent, b.getAttribute('aria-selected')])).toEqual([
     ['All', 'false'],

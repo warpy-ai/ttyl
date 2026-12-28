@@ -61,7 +61,7 @@ async function openBox({ approval, focused = false }: { approval?: ApprovalView;
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  const pane = { tabs: null, body: null, stream: true, showStream() {} }
+  const pane = { tabs: null }
   await act(async () => root.render(<Box bridge={bridge} state={state} mateId="c1" focused={focused} expanded={false} focusMode={false} pane={pane} />))
   await act(async () => void (await new Promise((r) => setTimeout(r, 0))))
   const emit = async (ev: StreamEvent) => {

@@ -47,7 +47,7 @@ describe("a box's header", () => {
     const { bridge, calls } = recorder()
     const host = document.body.appendChild(document.createElement('div'))
     const root = createRoot(host)
-    const pane = { tabs: null, body: null, stream: true, showStream() {} }
+    const pane = { tabs: null }
     await act(async () => root.render(createElement(Box, { bridge, state: state(over), mateId: 'c1', focused: true, expanded: false, focusMode: false, pane })))
     await settle()
     const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
