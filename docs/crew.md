@@ -340,7 +340,8 @@ it is asked again with what came of them, up to four calls. All but `code`
 are the same on Claude, Codex and ACP agents.
 
 What it reads (`core/captain_sense.rs`): the crew map and its pinned lines,
-the latest 20 tasks and the last lines of the chat; per stage what is queued,
+the latest 20 tasks, its own latest coding turns with their results, and the
+last lines of the chat; per stage what is queued,
 since when, in hand and by whom; which mates are free and for how long; what
 each stage finished, timed out or got back in 14 days; the latest sessions and
 their outcome; and earlier map changes with what the owner made of them.
@@ -361,9 +362,10 @@ What it can do:
 - `map`: add, change or remove stages. Below.
 - `start` and `close`: add a mate, or close an idle one. Below.
 - `code`: make one self-contained change itself, in its own worktrees
-  (`core/captain_coding.rs`). It is offered only on a Claude model, within the
-  bounds and with a repository in the workspace. Work it turns out it can't
-  code is queued for the crew. **Code directly** makes any turn a coding turn.
+  (`core/captain_coding.rs`), on whatever agent it runs. It is offered only
+  with a repository in the workspace, a model within the bounds and no coding
+  turn of its own running. Work it can't code after all is queued for the
+  crew. The owner never picks: they ask, and can say who should do it.
 - `consult`: ask mates. It weighs what they answer, says whose answer it went
   with and names what stays open.
 - `bounds`, `route` and `refs`, as before.

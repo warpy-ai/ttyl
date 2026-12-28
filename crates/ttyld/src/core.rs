@@ -2409,16 +2409,8 @@ impl Core {
             msg.attachments = attachments.to_vec();
         }
         match about {
-            Some(About::Captain(n, prompt, baseline, asked)) => {
-                captain_coding::record(
-                    &inner.db,
-                    n,
-                    id,
-                    &msg.id,
-                    &prompt,
-                    now,
-                    asked.echo(attachments),
-                )?;
+            Some(About::Captain(n, baseline)) => {
+                captain_coding::record(&inner.db, n, id, &msg.id, now)?;
                 self.seed_captain_snapshot(id, &msg.id, baseline);
             }
             Some(About::Routine(r)) => {
@@ -4871,9 +4863,9 @@ fn pick_number(inner: &Inner, now: i64) -> Result<u32> {
 
 /// What an owner message is about, besides its text.
 enum About {
-    /// A Captain coding turn: the workspace, the work in words, the
-    /// worktrees as they were before it, and who decided on the turn.
-    Captain(u32, String, Vec<(PathBuf, String)>, captain_coding::Asked),
+    /// A Captain coding turn: the workspace, and the worktrees as they were
+    /// before it.
+    Captain(u32, Vec<(PathBuf, String)>),
     /// The routine that sent it.
     Routine(String),
     /// The artifact, at the version it is about.
