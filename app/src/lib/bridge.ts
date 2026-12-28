@@ -2,6 +2,7 @@
 // Tauri shell (which talks to ttyld); in a plain browser it is the demo
 // daemon, so the design can be previewed and screenshotted without a Mac.
 
+import type { NativeWindow } from './nativeSettings.ts'
 import type { HomeTab } from './home.ts'
 import type { UpdateBanner, UpdateCheck } from './updates.ts'
 import type { BrowserIn, BrowserOut } from './browser.ts'
@@ -107,6 +108,8 @@ export interface Shell {
   openSettings(ask: SettingsAsk): Promise<boolean>
   /** The settings window was asked for another page. */
   onSettings(cb: (ask: SettingsAsk) => void): () => void
+  /** On a Mac, in the settings window: the window's own sidebar and controls (lib/nativeSettings.ts). */
+  nativeSettings?: NativeWindow
   /** From the settings window: the main window runs this, coming forward when `show`. */
   toMain(call: Forward, show: boolean): void
   /** In the main window: a call from the settings window. */

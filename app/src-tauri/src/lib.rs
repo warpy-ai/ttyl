@@ -12,6 +12,8 @@ mod hotkeys;
 mod language;
 mod launch;
 mod menus;
+#[cfg(target_os = "macos")]
+mod native_settings;
 mod pages;
 mod platform;
 mod reset;
@@ -113,6 +115,8 @@ pub fn run() {
             windows::window_shows,
             windows::open_settings,
             windows::settings_asked,
+            #[cfg(target_os = "macos")]
+            native_settings::settings_show,
             menu_bar,
             set_menu_bar,
             windows::to_main,

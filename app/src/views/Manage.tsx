@@ -153,6 +153,17 @@ const TABS: { tab: ManageTab; label: string; icon: ReactNode; words: string[] }[
   },
 ]
 
+/** The sidebar's pages, for a window that draws its own. */
+export const NAV = TABS.map(({ tab, label, words }) => ({
+  tab,
+  label,
+  words,
+  // The Captain's mark is ttyl's own; the rest have a system symbol.
+  ...(tab === 'router' && {
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${CAPTAIN_PATH}"/></svg>`,
+  }),
+}))
+
 /** The pages a search finds, by name first. */
 export function searchTabs(q: string): ManageTab[] {
   const s = q.trim().toLowerCase()
@@ -235,6 +246,7 @@ export function Manage({
   section = null,
   setWorkspace = () => {},
   connected,
+  nav = true,
 }: {
   bridge: Bridge
   tab: ManageTab
@@ -252,6 +264,8 @@ export function Manage({
   setWorkspace?(n: number): void
   /** Whether ttyld answers (`useDaemon`). */
   connected: boolean
+  /** Off where the window has its own sidebar. */
+  nav?: boolean
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -264,7 +278,7 @@ export function Manage({
 
   return (
     <div className="settings" role="dialog" aria-label={t('Settings')}>
-      <SettingsNav tab={tab} setTab={setTab} connected={connected} />
+      {nav && <SettingsNav tab={tab} setTab={setTab} connected={connected} />}
       <main className="set-main" key={tab}>
         {tab === 'general' ? (
           <General bridge={bridge} />

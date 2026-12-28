@@ -235,7 +235,13 @@ pub fn settings(app: &AppHandle, ask: SettingsAsk) {
 
 fn settings_window(app: &AppHandle, ask: &SettingsAsk) -> tauri::Result<WebviewWindow> {
     let (x, y, w, h) = work_area(app);
-    let (ww, wh) = ((w - 80.0).min(1100.0), (h - 60.0).min(780.0));
+    // Native controls need less room than the page's own.
+    let (most_w, most_h) = if cfg!(target_os = "macos") {
+        (900.0, 660.0)
+    } else {
+        (1100.0, 780.0)
+    };
+    let (ww, wh) = ((w - 80.0).min(most_w), (h - 60.0).min(most_h));
     // The page reads its first ask before it can hear `ttyl://settings`.
     let first = serde_json::to_string(ask).unwrap_or_else(|_| "null".into());
     let nonces = Arc::clone(&app.state::<Arc<artifact_scheme::Nonces>>());
@@ -250,14 +256,15 @@ fn settings_window(app: &AppHandle, ask: &SettingsAsk) -> tauri::Result<WebviewW
         .inner_size(ww, wh)
         .position(x + (w - ww) / 2.0, y + (h - wh) / 2.0)
         .visible(false);
-    // The traffic lights sit at the top of the page's sidebar
-    // (styles.css, .settings-lights).
+    // The window draws the sidebar and the form pages itself; what is left
+    // of the page shows on the window's own ground.
     #[cfg(target_os = "macos")]
     let builder = builder
-        .title_bar_style(tauri::TitleBarStyle::Overlay)
-        .hidden_title(true)
-        .traffic_light_position(tauri::LogicalPosition::new(22.0, 28.0));
+        .initialization_script(crate::native_settings::BOOT)
+        .transparent(true);
     let window = builder.build()?;
+    #[cfg(target_os = "macos")]
+    crate::native_settings::attach(app, &window)?;
     #[cfg(not(target_os = "macos"))]
     let _ = window.remove_menu();
     Ok(window)
