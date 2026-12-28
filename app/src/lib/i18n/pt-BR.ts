@@ -3187,6 +3187,16 @@ const ptBR: Record<string, string> = {
   'Thinking…': 'Pensando…',
   'Drawing…': 'Desenhando…',
   'Fixing errors…': 'Corrigindo erros…',
+  // views/FilesSurface.tsx
+  'Show hidden files': 'Mostrar arquivos ocultos',
+  'This mate works in no folder.': 'Este parça não trabalha em nenhuma pasta.',
+  'Pick a file to see it here.': 'Escolha um arquivo para vê-lo aqui.',
+  '{n} more not listed': 'mais {n} não listados',
+  'Empty': 'Vazia',
+  'ttyld refused this path: it is outside the mate’s folders.': 'O ttyld recusou este caminho: ele está fora das pastas do parça.',
+  'This file is over the 2 MB the panel reads, so it isn’t shown.': 'Este arquivo passa dos 2 MB que o painel lê, então não é mostrado.',
+  'Not a text file.': 'Não é um arquivo de texto.',
+  'Show all {n} lines': 'Mostrar todas as {n} linhas',
 }
 
 export default ptBR

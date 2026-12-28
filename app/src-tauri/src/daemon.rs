@@ -178,6 +178,68 @@ pub async fn open_file(
     open_copy(&bytes, &name, &id, reveal)
 }
 
+/// Shows a file of a mate's project in Finder (the Files surface, #1088).
+/// The app names it only as `root/rest`; ttyld resolves it, refuses one
+/// outside the mate's folders, and says where it is (`abs`). Never opens it.
+#[tauri::command]
+pub async fn reveal_tree_file(
+    daemon: tauri::State<'_, Arc<Daemon>>,
+    id: String,
+    path: String,
+) -> Result<(), String> {
+    if id.contains(':') {
+        return Err("The file is on another host.".into());
+    }
+    #[derive(serde::Deserialize)]
+    struct Read {
+        abs: Option<String>,
+    }
+    let read: Read = daemon
+        .client
+        .get(&format!(
+            "/v1/mates/{}/tree/read?path={}",
+            query_escape(&id),
+            query_escape(&path)
+        ))
+        .await
+        .map_err(|e| e.to_string())?;
+    let abs = read.abs.ok_or("ttyld did not say where the file is")?;
+    let path = std::path::Path::new(&abs);
+    if !path.is_absolute() {
+        return Err("ttyld did not return an absolute path".into());
+    }
+    platform::open(Open::Reveal(path))
+}
+
+/// A project Mermaid file uses the same escaped renderer as an artifact.
+#[tauri::command]
+pub fn file_diagram(source: &str) -> String {
+    use ttyl_api::frame::{diagram, CSP};
+    // srcdoc has no response headers. Set the artifact CSP inside the
+    // document. The iframe itself enforces the sandbox attribute.
+    let policy = CSP.trim_end_matches("; sandbox allow-scripts");
+    diagram(source).replacen(
+        "<!doctype html>",
+        &format!(
+            "<!doctype html><meta http-equiv=\"Content-Security-Policy\" content=\"{policy}\">"
+        ),
+        1,
+    )
+}
+
+/// `s` percent-encoded for a URL's path segment or query value.
+fn query_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 /// Writes `bytes` to ~/Downloads as `name` and opens it, or shows it in
 /// Finder. A copy already there with the same bytes is reused.
 fn open_copy(bytes: &[u8], name: &str, fallback: &str, reveal: bool) -> Result<(), String> {
@@ -909,6 +971,22 @@ fn paint_title(app: &AppHandle) {
 mod tests {
     use super::*;
     use std::ffi::OsString;
+
+    #[test]
+    fn a_tree_path_is_escaped_whole() {
+        assert_eq!(query_escape("web/src/a b.ts"), "web%2Fsrc%2Fa%20b.ts");
+        assert_eq!(query_escape("../x?y=1&z"), "..%2Fx%3Fy%3D1%26z");
+        assert_eq!(query_escape("ação"), "a%C3%A7%C3%A3o");
+    }
+
+    #[test]
+    fn file_diagram_uses_the_artifact_sandbox_and_escapes_its_source() {
+        let html = file_diagram("graph TD\nA --> B</pre><script>alert(1)</script>");
+        assert!(html.starts_with(r#"<!doctype html><meta http-equiv="Content-Security-Policy""#));
+        assert!(html.contains("connect-src 'none'"));
+        assert!(html.contains("B&lt;/pre&gt;&lt;script&gt;alert(1)&lt;/script&gt;"));
+        assert!(!html.contains("<script>alert(1)</script>"));
+    }
 
     #[cfg(unix)]
     #[test]

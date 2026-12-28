@@ -557,6 +557,7 @@ export function SubagentPanel({
             </svg>
           }
         >
+          {surf && active && surfaces[surf.kind]?.menu?.(active, () => setMore(false))}
           {overflow(() => setMore(false))}
           <hr />
           <button role="menuitem" onClick={() => (setMore(false), onClose())}>

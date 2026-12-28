@@ -38,6 +38,8 @@ export interface SurfaceBackend {
    * pauses on `visible: false` instead of tearing down (#1086).
    */
   render?: (tabId: string, visible: boolean) => ReactNode
+  /** Items for the panel’s “…” menu when this surface is in front. */
+  menu?: (tabId: string, close: () => void) => ReactNode
   /** Runs instead of opening a tab of its own. */
   open?: () => void
 }

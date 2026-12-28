@@ -71,7 +71,7 @@ describe('the side panel', () => {
     expect(document.querySelector('.sub-split')).toBeNull()
   })
 
-  test("the + menu greys out surfaces ttyl can't back (Browser and Terminal it can), opens Details, Artifacts and Crew when asked, and every tab can close", async () => {
+  test("the + menu greys out surfaces ttyl can't back (Browser, Terminal and Files it can), opens Details, Artifacts and Crew when asked, and every tab can close", async () => {
     await focus(false)
     await press('Mod+]')
     await click(document.querySelector('.sub-plus > button')!)
@@ -79,7 +79,8 @@ describe('the side panel', () => {
     expect(item('Browser').disabled).toBe(false)
     // Terminal is backed since #1086: it opens a tab with a shell of its own.
     expect(item('Terminal').disabled).toBe(false)
-    expect(item('Files').disabled).toBe(true)
+    expect(item('Files').disabled).toBe(false)
+    expect(item('Diff').disabled).toBe(true)
     expect(item('Linked items').disabled).toBe(false)
     expect(['Details', 'Artifacts', 'Crew'].every((n) => item(n) != null)).toBe(true)
     // Details is the base view, not a tab (#850): the Simulator tab loses focus, no tab is added.
@@ -157,6 +158,45 @@ describe('the side panel', () => {
     await settle(200)
     expect(document.querySelector('.tsurf')).toBeNull()
     await press('Mod+[')
+  }, 20_000)
+
+  test('Files opens from the + menu, and from F with the menu open (#1088)', async () => {
+    await focus(false)
+    await press('Mod+]')
+    await click(document.querySelector('.sub-plus > button')!)
+    const files = [...document.querySelectorAll('.sub-plus .menu button')].find((b) => b.textContent?.startsWith('Files')) as HTMLButtonElement
+    expect(files.disabled).toBe(false)
+    await click(files)
+    expect(tabs().filter((x) => x.startsWith('Files'))).toEqual(['Files *'])
+    await settle(200)
+    expect(document.querySelector('.fsurf .fsurf-root-label')).not.toBeNull()
+    await click(document.querySelector('.sub-more > button')!)
+    const hidden = document.querySelector('.sub-more [role="menuitemcheckbox"]')!
+    expect(hidden.textContent).toBe('Show hidden files')
+    expect(hidden.getAttribute('aria-checked')).toBe('false')
+    await click(hidden)
+    const file = (name: string) => [...document.querySelectorAll('.fsurf-row')].find((r) => r.textContent === name)!
+    expect(file('.env.example')).toBeDefined()
+    await click(file('src'))
+    await click(file('export.ts'))
+    const tree = document.querySelector('.fsurf-tree') as HTMLElement
+    tree.scrollTop = 42
+    await click(document.querySelector('.sub-plus > button')!)
+    await click([...document.querySelectorAll('.sub-plus .menu button')].find((b) => b.textContent?.startsWith('Terminal'))!)
+    expect(tabs()).toContain('Terminal *')
+    await click(document.querySelector('.sub-tab-x[aria-label="Close Terminal"]')!)
+    expect(tabs()).toContain('Files *')
+    expect(document.querySelector('.fsurf-tree')).toBe(tree)
+    expect(tree.scrollTop).toBe(42)
+    expect(file('export.ts')).toBeDefined()
+    expect(document.querySelector('.fsurf-path')?.textContent).toBe('src/export.ts')
+    await click(document.querySelector('.sub-plus > button')!)
+    await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true, cancelable: true })))
+    await settle()
+    expect(tabs().filter((x) => x.startsWith('Files'))).toEqual(['Files', 'Files 2 *'])
+    for (const name of ['Files 2', 'Files']) await click(document.querySelector(`.sub-tab-x[aria-label="Close ${name}"]`)!)
+    expect(tabs().filter((x) => x.startsWith('Files'))).toEqual([])
+    await click(document.querySelector('.sub-close[aria-label="Close panel"]')!)
   }, 20_000)
 })
 

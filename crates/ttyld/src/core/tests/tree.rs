@@ -258,6 +258,9 @@ async fn tree_caps_directories_and_text_and_marks_binary() {
     large.push('é');
     fs::write(project.join("large.txt"), &large).unwrap();
     fs::write(project.join("binary.dat"), [0xff, 0x80]).unwrap();
+    fs::write(project.join("logo.png"), [0x89, b'P', b'N', b'G']).unwrap();
+    fs::write(project.join("large.png"), vec![0x89; MAX_FILE_BYTES + 1]).unwrap();
+    fs::write(project.join("logo.svg"), "<svg/>").unwrap();
     tree_workspace(&f, 1, &project, false);
 
     let tree = "/v1/workspaces/1/tree";
@@ -281,4 +284,20 @@ async fn tree_caps_directories_and_text_and_marks_binary() {
     assert!(read.binary);
     assert!(!read.cut);
     assert!(read.text.is_none());
+    assert!(read.data.is_none());
+    assert_eq!(
+        read.abs.as_deref(),
+        project.join("binary.dat").canonicalize().unwrap().to_str()
+    );
+
+    let image: FileRead = api_json(&f.core, &format!("{tree}/read?path=project/logo.png")).await;
+    assert_eq!(image.data.as_deref(), Some("iVBORw=="));
+    assert!(image.binary);
+    assert!(!image.cut);
+    let large: FileRead = api_json(&f.core, &format!("{tree}/read?path=project/large.png")).await;
+    assert!(large.cut);
+    assert!(large.data.is_none());
+    let svg: FileRead = api_json(&f.core, &format!("{tree}/read?path=project/logo.svg")).await;
+    assert_eq!(svg.text.as_deref(), Some("<svg/>"));
+    assert!(svg.data.is_none());
 }

@@ -5,6 +5,7 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
+use base64::Engine as _;
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt, OpenOptionsSyncExt};
 use cap_std::ambient_authority;
 use cap_std::fs::{Dir, Metadata, OpenOptions};
@@ -148,6 +149,19 @@ impl TreeRoots {
             .map_err(fs_error)?;
         let cut = size > MAX_FILE_BYTES as u64 || bytes.len() > MAX_FILE_BYTES;
         bytes.truncate(MAX_FILE_BYTES);
+        let mime = rest
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(super::known_content_type)
+            .map(str::to_owned);
+        // SVG is previewed as UTF-8 in an image element. Only send raw bytes
+        // for known raster formats, using the same confined, capped read.
+        let data = (!cut
+            && mime
+                .as_deref()
+                .is_some_and(|kind| kind.starts_with("image/") && kind != "image/svg+xml"))
+        .then(|| base64::engine::general_purpose::STANDARD.encode(&bytes));
+        let abs = root.canonical.join(&relative).to_str().map(str::to_owned);
         let text = match std::str::from_utf8(&bytes) {
             Ok(text) => Some(text.to_owned()),
             // Only a partial character at the preview boundary is allowed.
@@ -157,11 +171,6 @@ impl TreeRoots {
             }
             Err(_) => None,
         };
-        let mime = rest
-            .file_name()
-            .and_then(|name| name.to_str())
-            .and_then(super::known_content_type)
-            .map(str::to_owned);
         Ok(FileRead {
             path,
             size,
@@ -169,6 +178,8 @@ impl TreeRoots {
             text,
             cut,
             mime,
+            data,
+            abs,
         })
     }
 }
