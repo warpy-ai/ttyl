@@ -9526,6 +9526,7 @@ mod sign_in;
 mod steer;
 mod steer_rules;
 mod team;
+mod tree;
 mod turn_changes;
 mod turn_marks;
 mod undo;

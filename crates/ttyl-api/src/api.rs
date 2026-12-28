@@ -3886,6 +3886,48 @@ pub struct FileChange {
     pub cut: bool,
 }
 
+/// A project's roots or one folder's children.
+/// `GET /v1/mates/{id}/tree` and `GET /v1/workspaces/{n}/tree` take
+/// an optional `path=<root>[/<rest>]`. A missing or empty path lists roots.
+/// Paths outside the named root and paths into `.git` return 403.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TreeView {
+    /// Root names when no path was given. Empty when listing children.
+    pub roots: Vec<String>,
+    /// The requested path, or an empty string when listing roots.
+    pub path: String,
+    pub entries: Vec<TreeEntry>,
+    /// Children omitted past the 2,000-entry cap.
+    pub more: u32,
+}
+
+/// A child in a project folder. Links that leave the root have no target
+/// metadata (`dir: false`, `size: 0`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TreeEntry {
+    pub name: String,
+    pub dir: bool,
+    pub size: u64,
+    pub link: bool,
+}
+
+/// A file preview from `GET /v1/mates/{id}/tree/read` or
+/// `GET /v1/workspaces/{n}/tree/read`, with `path=<root>/<rest>`.
+/// Paths outside the named root and paths into `.git` return 403.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileRead {
+    pub path: String,
+    pub size: u64,
+    /// UTF-8 text up to the 2 MB cap, ending on a character boundary.
+    pub text: Option<String>,
+    /// The preview bytes are not UTF-8.
+    pub binary: bool,
+    /// The file extends past the cap.
+    pub cut: bool,
+    /// Media type inferred from the file extension, when known.
+    pub mime: Option<String>,
+}
+
 /// What a turn changed in the mate's worktrees: a git snapshot at its start
 /// against one at its end (or now, while it runs). Capped in files and bytes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
