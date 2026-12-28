@@ -1512,6 +1512,7 @@ const ptBR: Record<string, string> = {
   // The one window and session tabs.
   'Opened by the mate': 'Aberta pelo parça',
   'New terminal': 'Novo terminal',
+  'Starting a shell…': 'Abrindo um shell…',
   'More': 'Mais',
   '{alt}-click: show its folder in Finder.': '{alt}-clique: mostra a pasta no Finder.',
   'Back to its place': 'De volta ao lugar',
@@ -2200,7 +2201,7 @@ const ptBR: Record<string, string> = {
   'nvim': 'nvim',
   'Chat': 'Chat',
   'Main view: {view}. Change view': 'Vista principal: {view}. Trocar a vista',
-  'Main view: chat, terminal or nvim ({ctrl}Tab walks them)': 'Vista principal: chat, terminal ou nvim ({ctrl}Tab passa por eles)',
+  'Where your keys are: the chat, or a terminal in the side panel': 'Onde ficam suas teclas: o chat, ou um terminal no painel lateral',
   'Nothing needs you': 'Nada precisa de você',
   'Edit role…': 'Editar papel…',
   'Side panel': 'Painel lateral',

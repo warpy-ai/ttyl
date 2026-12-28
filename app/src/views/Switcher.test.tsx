@@ -170,7 +170,7 @@ describe('the session switcher', () => {
   })
 
   // research (#1) has two saved sessions besides its current one, and a
-  // Terminal tab its box opens on.
+  // shell its box can open as a Terminal tab in the side panel.
   test("⌘K's “Switch research's session…” starts on the session it left, as ⌘⇧S does", async () => {
     await palette()
     const p = $<HTMLInputElement>('.palette-field')!
@@ -190,7 +190,9 @@ describe('the session switcher', () => {
   test('a pickup made on the Terminal tab shows the chat, with the pickup in it', async () => {
     const tab = () => $('.box.focused .session-switch > .icon-btn')?.getAttribute('aria-label')?.match(/: (.+)\. /)?.[1]
     if ($('.switcher')) await press(field(), 'Esc')
-    if (tab() === 'Chat') await press(document.body, 'Ctrl+Tab')
+    // The terminal is a side panel tab now (#1086): Mod+T opens one, with the keys.
+    if (tab() === 'Chat') await press(document.body, 'Mod+T')
+    await settle(300)
     expect(tab()).toBe('Terminal')
     await opened()
     await type('dark mode')

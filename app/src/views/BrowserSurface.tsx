@@ -44,6 +44,8 @@ interface Props {
   /** The workspace, for the mates' shared `browser_open` tabs shown beside its own. */
   n: number
   mates: MateView[]
+  /** Its tab is the one in front: hidden, the page goes and the strip stops polling (#1086). */
+  visible?: boolean
 }
 
 /** How often the panel checks for mates' `browser_open` tabs. */
@@ -64,7 +66,7 @@ function covered(el: HTMLElement, r: DOMRect): boolean {
   })
 }
 
-export function BrowserSurface({ bridge, mate, tab, n, mates }: Props) {
+export function BrowserSurface({ bridge, mate, tab, n, mates, visible = true }: Props) {
   const pages = bridge.pages
   const [set, setSet] = useState<PageSet>(() => {
     const s = loadPages(mate, tab)
@@ -81,6 +83,7 @@ export function BrowserSurface({ bridge, mate, tab, n, mates }: Props) {
   // Mates' browser_open tabs, polled rather than watched: a watch would
   // start the shared browser's screencast for a strip that never shows it.
   useEffect(() => {
+    if (!visible) return
     let dead = false
     const poll = () =>
       void bridge
@@ -93,7 +96,7 @@ export function BrowserSurface({ bridge, mate, tab, n, mates }: Props) {
       dead = true
       clearInterval(id)
     }
-  }, [bridge, n])
+  }, [bridge, n, visible])
 
   const update = (f: (s: PageSet) => PageSet) =>
     setSet((s) => {
@@ -120,7 +123,7 @@ export function BrowserSurface({ bridge, mate, tab, n, mates }: Props) {
   const activeUrl = useRef(page?.url ?? BLANK)
   activeUrl.current = page?.url ?? BLANK
   useEffect(() => {
-    if (!pages || !active || !web) return
+    if (!pages || !active || !web || !visible) return
     let last: Rect | null = null
     let shown = false
     let frame = 0
@@ -128,8 +131,8 @@ export function BrowserSurface({ bridge, mate, tab, n, mates }: Props) {
       frame = requestAnimationFrame(tick)
       const el = spot.current
       const r = el?.getBoundingClientRect()
-      const visible = !!el && !!r && el.isConnected && r.width > 1 && r.height > 1 && !document.hidden && !covered(el, r)
-      if (!visible) {
+      const onScreen = !!el && !!r && el.isConnected && r.width > 1 && r.height > 1 && !document.hidden && !covered(el, r)
+      if (!onScreen) {
         if (shown) (void pages.hide(active).catch(() => {}), (shown = false))
         return
       }
@@ -148,7 +151,7 @@ export function BrowserSurface({ bridge, mate, tab, n, mates }: Props) {
       cancelAnimationFrame(frame)
       void pages.hide(active).catch(() => {})
     }
-  }, [pages, active, web])
+  }, [pages, active, web, visible])
 
   // Another tab in front: its address, or an empty bar ready for one.
   useEffect(() => {

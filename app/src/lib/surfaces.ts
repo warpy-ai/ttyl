@@ -6,10 +6,10 @@
 // (`SurfaceBackends`); one with no backend is greyed out in the menu.
 //
 // To add a surface (the Browser surface, #764, is the first):
-//   1. give the panel a backend: `{ render: (tabId) => <MyView /> }` opens a
-//      tab `surface:<kind>` (a second one is `surface:<kind>:2`, and so on)
-//      and draws your view in its body; `{ open: () => … }` runs your own
-//      action instead, such as opening an existing tab.
+//   1. give the panel a backend: `{ render: (tabId, visible) => <MyView /> }`
+//      opens a tab `surface:<kind>` (a second one is `surface:<kind>:2`, and
+//      so on) and draws your view in its body; `{ open: () => … }` runs your
+//      own action instead, such as opening an existing tab.
 //   2. `surfaceTabId(kind, n)` and `parseSurfaceTab(id)` are the tab ids, if
 //      you need to open or find one yourself.
 // Open tabs are remembered per mate (`loadPanel` / `savePanel`).
@@ -30,8 +30,14 @@ export const SURFACES: readonly { kind: SurfaceKind; key: string }[] = [
 ]
 
 export interface SurfaceBackend {
-  /** Draws the body of the tab `tabId` (`surface:<kind>[:n]`): a tab opens for it. */
-  render?: (tabId: string) => ReactNode
+  /**
+   * Draws the body of the tab `tabId` (`surface:<kind>[:n]`): a tab opens
+   * for it. Every open surface tab is drawn and kept mounted; `visible`
+   * says whether it is the one in front, and the panel hides the rest. A
+   * surface that costs something off screen (a native page, a screencast)
+   * pauses on `visible: false` instead of tearing down (#1086).
+   */
+  render?: (tabId: string, visible: boolean) => ReactNode
   /** Runs instead of opening a tab of its own. */
   open?: () => void
 }
