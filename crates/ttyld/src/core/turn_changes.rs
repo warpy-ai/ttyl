@@ -159,7 +159,7 @@ fn snapshot(roots: &[PathBuf]) -> Vec<(PathBuf, String)> {
 }
 
 /// A folder's name inside the mate's folder, or `.` for the folder itself.
-fn root_name(workspace: &Path, root: &Path) -> String {
+pub(super) fn root_name(workspace: &Path, root: &Path) -> String {
     root.strip_prefix(workspace)
         .ok()
         .and_then(|p| p.to_str())
