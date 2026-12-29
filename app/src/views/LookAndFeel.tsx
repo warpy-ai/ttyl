@@ -449,7 +449,9 @@ export function LookAndFeel({ bridge }: { bridge: Bridge }) {
           </Row>
         </Card>
       </Section>
+      {/* The Mac's window shows each theme in its tile. */}
       <Section
+        native={false}
         title={
           <>
             {t('Preview')} · <span className="look-on look-name">{themeOf(pickOf(a, scheme), a.themes).name}</span>

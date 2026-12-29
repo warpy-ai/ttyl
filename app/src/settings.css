@@ -597,3 +597,26 @@
 .crew-edit-lock:disabled {
   opacity: 0.55;
 }
+
+/* ---- in the Mac's own window (src-tauri/swift/Settings.swift) ------------ */
+
+/* The window has the sidebar, the title and the page's buttons. */
+:root.native-settings, :root.native-settings body { background: transparent; }
+:root.native-settings .settings { padding: 0; background: transparent; }
+:root.native-settings .set-head { display: none; }
+:root.native-settings .set-page { padding: 20px; }
+/* The pages that stay web pages take the look of the window's own forms. */
+:root.native-settings .settings {
+  --card: color-mix(in srgb, var(--text) 5%, transparent);
+  --set-chip: color-mix(in srgb, var(--text) 9%, transparent);
+  --set-chip-hover: color-mix(in srgb, var(--text) 14%, transparent);
+  --set-chip-on: color-mix(in srgb, var(--text) 18%, transparent);
+}
+:root.native-settings .settings :is(.set-ws-item.on, .chat-with-opt, .profiles li, .team-flow li, .team-start, .team-routine) { background: var(--set-chip); }
+/* On a preview, so it can't be see-through. */
+:root.native-settings .set-art-notes { background: var(--window-bg); }
+:root.native-settings .settings :is(.set-sec > h2, .set-ws-imported h3, .field.team > span:first-child, .app-who legend, .custom-signin legend) {
+  font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--text);
+}
+:root.native-settings .settings :is(.set-card, .set-art-card, .team-body) { border-radius: 10px; }
+:root.native-settings .settings :is(.btn:not(.link), .set-find, .set-art-ws .set-menu) { border-radius: 7px; }

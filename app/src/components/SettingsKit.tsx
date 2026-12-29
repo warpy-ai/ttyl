@@ -16,9 +16,10 @@ export function Page({ title, actions, children }: { title: ReactNode; actions?:
   )
 }
 
-export function Section({ title, children }: { title: ReactNode; children: ReactNode }) {
+/** `native` off: the Mac's own window leaves it out (lib/nativeSettings.ts). */
+export function Section({ title, children, native = true }: { title: ReactNode; children: ReactNode; native?: boolean }) {
   return (
-    <section className="set-sec">
+    <section className="set-sec" data-native={native ? undefined : 'skip'}>
       <h2>{title}</h2>
       {children}
     </section>

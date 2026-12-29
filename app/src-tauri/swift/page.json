@@ -1,0 +1,187 @@
+{
+  "tab": "general",
+  "tabs": [
+    {
+      "tab": "general",
+      "label": "General",
+      "words": [
+        "Language"
+      ]
+    },
+    {
+      "tab": "router",
+      "label": "Captain",
+      "words": [],
+      "svg": "<svg/>"
+    }
+  ],
+  "words": {
+    "search": "Search settings",
+    "nothing": "Nothing matches",
+    "back": "Back",
+    "forward": "Forward",
+    "daemon": "Running"
+  },
+  "connected": true,
+  "scheme": "auto",
+  "page": {
+    "title": "Sample",
+    "actions": [
+      {
+        "kind": "button",
+        "ref": "e1",
+        "label": "New",
+        "help": "",
+        "role": "plain",
+        "disabled": false
+      }
+    ],
+    "blocks": [
+      {
+        "kind": "text",
+        "ref": "e2",
+        "tone": "plain",
+        "text": "What it is."
+      },
+      {
+        "kind": "text",
+        "ref": "e3",
+        "tone": "error",
+        "text": "It broke."
+      },
+      {
+        "kind": "section",
+        "ref": "e19",
+        "title": "Size",
+        "head": [
+          {
+            "kind": "choice",
+            "ref": "e6",
+            "label": "Size",
+            "look": "segments",
+            "value": "e4",
+            "options": [
+              {
+                "value": "e4",
+                "label": "Small"
+              },
+              {
+                "value": "e5",
+                "label": "Large"
+              }
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "ref": "e8",
+            "title": "Sound",
+            "hint": "A soft pop.",
+            "opens": null,
+            "open": null,
+            "items": [
+              {
+                "kind": "switch",
+                "ref": "e7",
+                "label": "Sound",
+                "on": false,
+                "disabled": false
+              }
+            ]
+          },
+          {
+            "ref": "e12",
+            "title": "Model",
+            "hint": "",
+            "opens": null,
+            "open": null,
+            "items": [
+              {
+                "kind": "menu",
+                "ref": "e9",
+                "label": "Model",
+                "value": "s",
+                "options": [
+                  {
+                    "value": "s",
+                    "label": "Small"
+                  },
+                  {
+                    "value": "l",
+                    "label": "Large"
+                  }
+                ],
+                "disabled": false
+              },
+              {
+                "kind": "button",
+                "ref": "e10",
+                "label": "Remove",
+                "help": "",
+                "role": "danger",
+                "disabled": false
+              },
+              {
+                "kind": "text",
+                "ref": "e11",
+                "text": "1.2",
+                "mono": true
+              }
+            ]
+          },
+          {
+            "ref": "e15",
+            "title": "",
+            "hint": "",
+            "opens": null,
+            "open": null,
+            "items": [
+              {
+                "kind": "field",
+                "ref": "e13",
+                "label": "Name",
+                "value": "ttyl",
+                "placeholder": "a name",
+                "type": "text",
+                "disabled": false
+              },
+              {
+                "kind": "button",
+                "ref": "e14",
+                "label": "Save",
+                "help": "",
+                "role": "primary",
+                "disabled": false
+              }
+            ]
+          },
+          {
+            "ref": "e18",
+            "title": "",
+            "hint": "",
+            "opens": null,
+            "open": null,
+            "items": [
+              {
+                "kind": "colors",
+                "ref": "e16",
+                "colors": [
+                  "#3d6ef5"
+                ]
+              },
+              {
+                "kind": "image",
+                "ref": "e17",
+                "label": "Code",
+                "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"></svg>"
+              }
+            ]
+          }
+        ],
+        "notes": [
+          "A note."
+        ]
+      }
+    ]
+  }
+}

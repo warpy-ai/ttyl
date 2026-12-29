@@ -12,6 +12,7 @@ import type { Target } from './routing.ts'
 import type { UpdateBanner } from './updates.ts'
 import type { VoiceEvent } from './voice.ts'
 import { runMenuKey } from './menuKey.ts'
+import type { NativeAct, NativeWindow } from './nativeSettings.ts'
 
 /**
  * Hears `event` emitted to every window, or with `mine` only what is sent
@@ -37,6 +38,14 @@ function sub<T>(event: string, cb: (payload: T) => void, mine = false, ready?: (
 /** Browser attachment ids; from the clock, so a reloaded page doesn't reuse one still closing. */
 let nextAttach = Date.now()
 
+/** Set by the shell where the settings window draws its own controls (windows.rs). */
+const drawsSettings = () => (globalThis as { __TTYL_NATIVE_SETTINGS__?: boolean }).__TTYL_NATIVE_SETTINGS__ === true
+
+const nativeSettings: NativeWindow = {
+  show: (view) => void invoke('settings_show', { view: JSON.stringify(view) }).catch(() => {}),
+  onAct: (cb) => sub<NativeAct>('ttyl://settings-act', cb, true),
+}
+
 export function createTauriBridge(): Shell {
   // Menu bar items replay their shortcut here (lib/menuKey.ts).
   sub<string>('ttyl://menu-key', (accel) => void runMenuKey(accel), true)
@@ -55,6 +64,7 @@ export function createTauriBridge(): Shell {
       sub<SettingsAsk>('ttyl://settings', cb, true, () =>
         invoke<SettingsAsk | null>('settings_asked').then((ask) => ask && cb(ask), () => {}),
       ),
+    ...(drawsSettings() ? { nativeSettings } : {}),
     toMain: (call, show) => void invoke('to_main', { call, show }).catch(() => {}),
     onForward: (cb) => sub<Forward>('ttyl://forward', cb, true),
     windowShows: (mates, huddle) => void invoke('window_shows', { mates, huddle }).catch(() => {}),
