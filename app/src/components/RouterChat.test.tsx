@@ -867,7 +867,7 @@ test("the header's More menu switches Chat with, in both modes, as Mod+Shift+0 d
   await act(async () => (root.unmount(), el.remove()))
 })
 
-test('Code directs one turn to its workspace and late results stay in that workspace', async () => {
+test('a turn the Captain codes itself shows in its workspace, and its late result stays there', async () => {
   const handlers = new Set<Listener>()
   const posts: string[] = []
   const chats = new Map<number, RouterChatLine[]>()
@@ -882,17 +882,15 @@ test('Code directs one turn to its workspace and late results stay in that works
       return () => { handlers.delete(fn) }
     },
     api: async (method: string, path: string) => {
-      if (path === '/v1/workspaces/1/router/coding') {
-        posts.push(path)
-        chats.set(1, [card])
-        return payload(1)
-      }
       if (path === '/v1/workspaces/1/router/coding/turn-a/changes') {
         return { turn: 'turn-a', files: [], additions: 0, deletions: 0 }
       }
       const match = path.match(/^\/v1\/workspaces\/(\d+)\/router\/chat$/)
       if (!match) return []
-      if (method === 'POST') posts.push(path)
+      if (method === 'POST') {
+        posts.push(path)
+        if (path === '/v1/workspaces/1/router/chat') chats.set(1, [card])
+      }
       return payload(Number(match[1]))
     },
   } as unknown as Shell
@@ -900,11 +898,11 @@ test('Code directs one turn to its workspace and late results stay in that works
   const button = (text: string) => [...el.querySelectorAll('button')].find((item) => item.textContent === text)!
   try {
     await show(1)
-    await act(async () => button('Code directly').click())
-    expect(button('Code directly').getAttribute('aria-pressed')).toBe('true')
+    // The choice is the Captain's: the owner only says what they want.
+    expect(el.querySelector('.router-head')!.textContent).not.toContain('Code')
     type(el, 'Edit the tracked file')
     await act(async () => void enter(el))
-    expect(posts).toEqual(['/v1/workspaces/1/router/coding'])
+    expect(posts).toEqual(['/v1/workspaces/1/router/chat'])
     expect(el.textContent).toContain('The Captain is coding…')
 
     await show(2)
@@ -917,7 +915,7 @@ test('Code directs one turn to its workspace and late results stay in that works
     expect(el.textContent).not.toContain('The Captain is coding…')
     type(el, 'Where does this stand?')
     await act(async () => void enter(el))
-    expect(posts).toEqual(['/v1/workspaces/1/router/coding', '/v1/workspaces/2/router/chat'])
+    expect(posts).toEqual(['/v1/workspaces/1/router/chat', '/v1/workspaces/2/router/chat'])
 
     await show(1)
     expect(el.textContent).toContain('A completed its edit')

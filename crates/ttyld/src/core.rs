@@ -2334,8 +2334,8 @@ impl Core {
     }
 
     /// Stores an owner message for one mate in session `into`, publishes it
-    /// and sends it to the session if its channel is connected. Every way
-    /// of giving a mate work ends here. A message for a session that isn't
+    /// and sends it to the session if its channel is connected.
+    /// A message for a session that isn't
     /// the mate's current one waits there; the caller runs
     /// [`Core::switch_due`] once the lock is free.
     #[allow(clippy::too_many_arguments)]
@@ -2353,7 +2353,7 @@ impl Core {
         hold_until: Option<i64>,
         now: i64,
     ) -> Result<MessageView> {
-        if captain_coding::is_coder(&inner.db, id) && !matches!(&about, Some(About::Captain(..))) {
+        if captain_coding::is_coder(&inner.db, id) {
             return Err(CoreError::Conflict(
                 "send coding work from the Captain panel".into(),
             ));
@@ -2400,29 +2400,8 @@ impl Core {
                 params![msg.id, t],
             )?;
         }
-        if !attachments.is_empty() {
-            inner.db.execute(
-                "UPDATE messages SET attachments = ?2 WHERE id = ?1",
-                params![
-                    msg.id,
-                    serde_json::to_string(attachments).unwrap_or_default()
-                ],
-            )?;
-            msg.attachments = attachments.to_vec();
-        }
+        store_attachments(&inner.db, &mut msg, attachments)?;
         match about {
-            Some(About::Captain(n, prompt, baseline, asked)) => {
-                captain_coding::record(
-                    &inner.db,
-                    n,
-                    id,
-                    &msg.id,
-                    &prompt,
-                    now,
-                    asked.echo(attachments),
-                )?;
-                self.seed_captain_snapshot(id, &msg.id, baseline);
-            }
             Some(About::Routine(r)) => {
                 inner.db.execute(
                     "UPDATE messages SET routine_id = ?2 WHERE id = ?1",
@@ -2465,6 +2444,25 @@ impl Core {
             }
             None => {}
         }
+        // Artifacts and messages for other sessions leave the current title alone.
+        let name_session =
+            kind == EventKind::Chat && msg.artifact.is_none() && into == IntoSession::Current;
+        self.publish_delivery(inner, &msg, kind, name_session, hold_until, now)?;
+        Ok(msg)
+    }
+
+    /// Publishes an already stored message and tries to flush it to the worker.
+    fn publish_delivery(
+        &self,
+        inner: &mut Inner,
+        msg: &MessageView,
+        kind: EventKind,
+        name_session: bool,
+        hold_until: Option<i64>,
+        now: i64,
+    ) -> rusqlite::Result<()> {
+        let id = &msg.mate_id;
+        let text = &msg.text;
         if kind == EventKind::Chat && !text.trim_start().starts_with('/') {
             crew_waits::answered(&inner.db, id, msg.session.as_deref(), text);
         }
@@ -2475,10 +2473,7 @@ impl Core {
         self.emit(StreamEvent::Message {
             message: msg.clone(),
         });
-        // A message about an artifact, or for another session, doesn't name
-        // the current one.
-        if matches!(kind, EventKind::Chat) && msg.artifact.is_none() && into == IntoSession::Current
-        {
+        if name_session {
             self.name_session(inner, id, text)?;
         }
         self.unsettle(inner, id)?;
@@ -2492,7 +2487,7 @@ impl Core {
         }
         self.flush(inner, id)?;
         self.refresh(inner, id, false);
-        Ok(msg)
+        Ok(())
     }
 
     fn resolve_targets(&self, req: &SendMessage) -> Result<Vec<String>> {
@@ -4873,9 +4868,6 @@ fn pick_number(inner: &Inner, now: i64) -> Result<u32> {
 
 /// What an owner message is about, besides its text.
 enum About {
-    /// A Captain coding turn: the workspace, the work in words, the
-    /// worktrees as they were before it, and who decided on the turn.
-    Captain(u32, String, Vec<(PathBuf, String)>, captain_coding::Asked),
     /// The routine that sent it.
     Routine(String),
     /// The artifact, at the version it is about.
@@ -4922,8 +4914,24 @@ fn insert_message(
     reply_to: Option<&str>,
 ) -> rusqlite::Result<MessageView> {
     inner.seq += 1;
-    let session: Option<String> = inner
-        .db
+    store_message(
+        &inner.db, inner.seq, mate_id, role, kind, text, group, recipients, reply_to,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn store_message(
+    db: &Connection,
+    seq: i64,
+    mate_id: &str,
+    role: Role,
+    kind: EventKind,
+    text: &str,
+    group: Option<&str>,
+    recipients: Option<&str>,
+    reply_to: Option<&str>,
+) -> rusqlite::Result<MessageView> {
+    let session: Option<String> = db
         .query_row(
             "SELECT session_id FROM mates WHERE id = ?1",
             [mate_id],
@@ -4954,7 +4962,7 @@ fn insert_message(
         memory_pass: None,
         route: None,
         withdrawn: false,
-        seq: Some(inner.seq),
+        seq: Some(seq),
         rating: None,
     };
     let role_s = match role {
@@ -4968,13 +4976,13 @@ fn insert_message(
         EventKind::System => "system",
         EventKind::Handoff => "handoff",
     };
-    inner.db.execute(
+    db.execute(
         "INSERT INTO messages (id, seq, mate_id, role, kind, text, grp, recipients, reply_to,
                                created_at, session_id)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             msg.id,
-            inner.seq,
+            seq,
             mate_id,
             role_s,
             kind_s,
@@ -4986,11 +4994,29 @@ fn insert_message(
             msg.session
         ],
     )?;
-    sessions::touch(&inner.db, mate_id, msg.created_at)?;
+    sessions::touch(db, mate_id, msg.created_at)?;
     if role == Role::Mate {
-        crew_events::record_for(&inner.db, mate_id, "reply", None, &msg.text);
+        crew_events::record_for(db, mate_id, "reply", None, &msg.text);
     }
     Ok(msg)
+}
+
+fn store_attachments(
+    db: &Connection,
+    msg: &mut MessageView,
+    attachments: &[Attachment],
+) -> rusqlite::Result<()> {
+    if !attachments.is_empty() {
+        db.execute(
+            "UPDATE messages SET attachments = ?2 WHERE id = ?1",
+            params![
+                msg.id,
+                serde_json::to_string(attachments).unwrap_or_default()
+            ],
+        )?;
+        msg.attachments = attachments.to_vec();
+    }
+    Ok(())
 }
 
 impl Core {

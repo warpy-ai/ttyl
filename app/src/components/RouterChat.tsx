@@ -888,9 +888,6 @@ export function RouterPanel({
   onChatWith?(): void
 }) {
   const { lines, error, busy, pending, worked, say } = useRouterChat(bridge, workspace)
-  const [codingWorkspace, setCodingWorkspace] = useState<number | null>(null)
-  const coding = codingWorkspace === workspace
-  const codingActive = !!lines?.some((line) => line.coding_turn && line.state === 'running')
   const workspaceArtifacts = useCaptainArtifacts(bridge, workspace)
   const replyArtifacts = useMemo(() => captainReplyArtifacts(workspaceArtifacts?.values() ?? []), [workspaceArtifacts])
   const crewBounds = useCrewBounds(bridge, workspace)
@@ -1137,16 +1134,6 @@ export function RouterPanel({
         ) : (
           <span className="router-watch dim">{runs > 0 ? tn(runs, 'Watching {n} run', 'Watching {n} runs') : ''}</span>
         )}
-        <button
-          className="btn router-code"
-          aria-pressed={coding}
-          disabled={codingActive && !coding}
-          title={t('Make this a coding turn, whichever the Captain would have chosen')}
-          onClick={() => {
-            setCodingWorkspace(coding ? null : workspace)
-            field()?.focus()
-          }}
-        >{t('Code directly')}</button>
         <kbd className="router-key">{keyLabel('Mod+0')}</kbd>
         {/* R1 and R2 draw a bare header: its buttons show on hover, on focus, or while a menu is open. */}
         <span className="router-tools">
@@ -1235,15 +1222,7 @@ export function RouterPanel({
       {error && lines !== null && <p className="router-error">{error}</p>}
       <InlineComposer
         bridge={bridge}
-        captain={{
-          workspace, busy, mates: contextMates, history: said,
-          say: async (text, attachments, artifacts) => {
-            const sent = await say(text, attachments, artifacts, coding)
-            if (sent && coding) setCodingWorkspace((current) => current === workspace ? null : current)
-            return sent
-          },
-        }}
-        placeholder={coding ? t('Describe what the Captain should code') : undefined}
+        captain={{ workspace, busy, mates: contextMates, history: said, say }}
         focused={keys}
       />
       {/* The bottom-right corner, as a box's: the Captain's model. */}

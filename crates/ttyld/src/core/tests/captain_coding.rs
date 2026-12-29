@@ -1,5 +1,5 @@
 use super::*;
-use ttyl_api::api::{PatchRouter, RouterArtifactIn, RouterChatMessage, RouterChatSay, RouterPick};
+use ttyl_api::api::{RouterArtifactIn, RouterChatMessage};
 
 pub(super) fn git(dir: &Path, args: &[&str]) {
     let output = factory::git_in(
@@ -33,7 +33,9 @@ pub(super) fn init_repo(root: &Path, name: &str) -> PathBuf {
     repo
 }
 
+#[cfg(unix)]
 pub(super) fn pick(core: &Core, agent: &str, model: &str) {
+    use ttyl_api::api::{PatchRouter, RouterPick};
     core.set_router(PatchRouter {
         pick: Some(Some(RouterPick {
             agent: agent.into(),
@@ -44,13 +46,12 @@ pub(super) fn pick(core: &Core, agent: &str, model: &str) {
     .unwrap();
 }
 
-fn say(text: &str) -> RouterChatSay {
-    RouterChatSay {
-        text: text.into(),
-        attachments: vec![],
-        artifacts: vec![],
-        client_turn: None,
-    }
+/// A coding turn on `model`, as the Captain starts one from its answer.
+pub(super) async fn code(core: &Arc<Core>, n: u32, model: &str, text: &str) -> Result<()> {
+    let (core, model, text) = (core.clone(), model.to_owned(), text.to_owned());
+    tokio::task::spawn_blocking(move || core.run_captain_turn(n, &text, &[], &model))
+        .await
+        .unwrap()
 }
 
 pub(super) fn last_turn(core: &Core, workspace: u32) -> RouterChatMessage {
@@ -132,12 +133,11 @@ async fn captain_coding_isolates_shared_repo_turns_and_reloads_after_restart() {
             ..Default::default()
         })
         .unwrap();
-    pick(&core, "claude", "sonnet");
     let (_, mut stream) = core.subscribe();
 
     let (a_started, b_started) = tokio::join!(
-        core.captain_code(a, say("Write A")),
-        core.captain_code(b, say("Write B")),
+        code(&core, a, "sonnet", "Write A"),
+        code(&core, b, "sonnet", "Write B"),
     );
     a_started.unwrap();
     b_started.unwrap();
@@ -197,12 +197,12 @@ async fn captain_coding_isolates_shared_repo_turns_and_reloads_after_restart() {
     assert!(core.cancel_captain_turn(b, &turn_a).is_err());
     assert!(core.captain_changes(b, &turn_a).is_err());
     let private = core
-        .captain_code(
+        .router_say_turn(
             b,
-            RouterChatSay {
-                artifacts: vec![RouterArtifactIn::Latest(artifact)],
-                ..say("Read A's artifact")
-            },
+            "Read A's artifact",
+            &[],
+            &[RouterArtifactIn::Latest(artifact)],
+            None,
         )
         .await;
     assert!(matches!(private, Err(CoreError::BadRequest(e)) if e.contains("no matching version")));
@@ -248,7 +248,7 @@ async fn captain_coding_isolates_shared_repo_turns_and_reloads_after_restart() {
     activity(&core, &mate_b, conn_b, &turn_b, true);
     assert_eq!(last_turn(&core, b).state.as_deref(), Some("canceled"));
     core.channel_closed(&mate_b, conn_b);
-    core.captain_code(b, say("Cancel before delivery"))
+    code(&core, b, "sonnet", "Cancel before delivery")
         .await
         .unwrap();
     let queued = last_turn(&core, b).coding_turn.unwrap();
@@ -256,7 +256,7 @@ async fn captain_coding_isolates_shared_repo_turns_and_reloads_after_restart() {
     let untouched = core.captain_changes(b, &queued).unwrap();
     assert!(!untouched.running && untouched.files.is_empty());
 
-    core.captain_code(a, say("Follow up in A")).await.unwrap();
+    code(&core, a, "sonnet", "Follow up in A").await.unwrap();
     assert_eq!(
         last_turn(&core, a).mate_id.as_deref(),
         Some(mate_a.as_str())
@@ -290,8 +290,7 @@ async fn captain_coding_isolates_shared_repo_turns_and_reloads_after_restart() {
     );
     let (conn, mut rx) = connect(&restarted, &mate_a);
     assert!(events(&mut rx).is_empty());
-    restarted
-        .captain_code(a, say("Continue after restart"))
+    code(&restarted, a, "sonnet", "Continue after restart")
         .await
         .unwrap();
     assert_eq!(
@@ -305,7 +304,7 @@ async fn captain_coding_isolates_shared_repo_turns_and_reloads_after_restart() {
 }
 
 #[tokio::test]
-async fn captain_coding_rejects_crew_off_and_unsupported_backends_before_launch() {
+async fn captain_coding_needs_the_crew_on() {
     let f = fixture();
     f.core
         .put_workspace(
@@ -317,23 +316,65 @@ async fn captain_coding_rejects_crew_off_and_unsupported_backends_before_launch(
         )
         .unwrap();
     assert!(
-        matches!(f.core.captain_code(1, say("test")).await, Err(CoreError::Conflict(e)) if e.contains("Crew"))
+        matches!(code(&f.core, 1, "sonnet", "test").await, Err(CoreError::Conflict(e)) if e.contains("Crew"))
     );
+    assert!(f.core.list().is_empty());
+    assert!(f.core.router_chat(1).unwrap().messages.is_empty());
+}
+
+/// The owner moves the Captain from Claude to Codex between two turns: the
+/// same mate goes on in the same worktrees, and hears what was done there.
+#[tokio::test]
+async fn captain_coding_goes_on_in_its_worktree_on_another_agent() {
+    let f = fixture();
+    let repo = init_repo(f._dir.path(), "repo");
     f.core
         .put_workspace(
             1,
             PutWorkspace {
+                dirs: Some(vec![repo.display().to_string()]),
                 crew: Some(true),
                 ..Default::default()
             },
         )
         .unwrap();
-    pick(&f.core, "codex", "gpt-6.2-sol");
-    assert!(
-        matches!(f.core.captain_code(1, say("test")).await, Err(CoreError::Conflict(e)) if e.contains("Claude"))
+    code(&f.core, 1, "sonnet", "Edit the file").await.unwrap();
+    let first = last_turn(&f.core, 1);
+    let (mate, turn) = (first.mate_id.unwrap(), first.coding_turn.unwrap());
+    let session = f.core.get(&mate).unwrap().session;
+    let (conn, mut rx) = connect(&f.core, &mate);
+    let _ = events(&mut rx);
+    activity(&f.core, &mate, conn, &turn, false);
+    let cwd = f.core.mate_cwd(&mate).unwrap();
+    std::fs::write(cwd.join("same.txt"), "edited\n").unwrap();
+    activity(&f.core, &mate, conn, &turn, true);
+    reply(&f.core, &mate, conn, &turn, "Edited the file");
+    f.core.channel_closed(&mate, conn);
+
+    code(&f.core, 1, "codex/gpt-6.2-sol", "Edit it again")
+        .await
+        .unwrap();
+    let second = last_turn(&f.core, 1);
+    assert_eq!(second.mate_id.as_deref(), Some(mate.as_str()));
+    let now = f.core.get(&mate).unwrap();
+    assert_eq!(now.model.as_deref(), Some("codex/gpt-6.2-sol"));
+    assert_eq!(now.session, session);
+    assert_eq!(f.core.mate_cwd(&mate).unwrap(), cwd);
+    assert_eq!(
+        std::fs::read_to_string(cwd.join("same.txt")).unwrap(),
+        "edited\n"
     );
-    assert!(f.core.list().is_empty());
-    assert!(f.core.router_chat(1).unwrap().messages.is_empty());
+    let turn = second.coding_turn.unwrap();
+    let (conn, mut rx) = connect(&f.core, &mate);
+    let got = events(&mut rx);
+    let at = |what: &str| got.iter().position(|(text, _)| text.contains(what));
+    let brief = at("from Claude Code to Codex").expect("the brief");
+    let work = at("Edit it again").expect("the work");
+    assert!(brief < work, "{got:?}");
+    assert_eq!(got[work].1.msg_id, turn);
+    activity(&f.core, &mate, conn, &turn, true);
+    reply(&f.core, &mate, conn, &turn, "Edited it again");
+    assert_eq!(last_turn(&f.core, 1).text, "Edited it again");
 }
 
 #[tokio::test]
@@ -352,8 +393,7 @@ async fn captain_coding_replaces_the_worker_after_repository_changes_once_idle()
         ..Default::default()
     };
     f.core.put_workspace(1, dirs(&[&first])).unwrap();
-    pick(&f.core, "claude", "sonnet");
-    f.core.captain_code(1, say("Start in first")).await.unwrap();
+    code(&f.core, 1, "sonnet", "Start in first").await.unwrap();
     let original = last_turn(&f.core, 1);
     let old = original.mate_id.unwrap();
     let turn = original.coding_turn.unwrap();
@@ -361,13 +401,12 @@ async fn captain_coding_replaces_the_worker_after_repository_changes_once_idle()
     let update = f.core.put_workspace(1, dirs(&[&first, &second])).unwrap();
     assert!(!update.restarted.contains(&old));
     assert!(matches!(
-        f.core.captain_code(1, say("Try while the old turn is active")).await,
+        code(&f.core, 1, "sonnet", "Try while the old turn is active").await,
         Err(CoreError::Conflict(reason)) if reason.contains("current coding turn")
     ));
     assert_eq!(last_turn(&f.core, 1).state.as_deref(), Some("running"));
     f.core.cancel_captain_turn(1, &turn).unwrap();
-    f.core
-        .captain_code(1, say("Use both repositories"))
+    code(&f.core, 1, "sonnet", "Use both repositories")
         .await
         .unwrap();
 
@@ -397,8 +436,7 @@ async fn captain_coding_archive_allows_a_new_worker_and_preserves_old_changes() 
             },
         )
         .unwrap();
-    pick(&f.core, "claude", "sonnet");
-    f.core.captain_code(1, say("Edit the file")).await.unwrap();
+    code(&f.core, 1, "sonnet", "Edit the file").await.unwrap();
     let original = last_turn(&f.core, 1);
     let old = original.mate_id.unwrap();
     let turn = original.coding_turn.unwrap();
@@ -418,8 +456,7 @@ async fn captain_coding_archive_allows_a_new_worker_and_preserves_old_changes() 
     f.core.channel_closed(&old, conn);
     f.core.archive(&old).unwrap();
 
-    f.core
-        .captain_code(1, say("Start after archive"))
+    code(&f.core, 1, "sonnet", "Start after archive")
         .await
         .unwrap();
     let new = last_turn(&f.core, 1).mate_id.unwrap();

@@ -1,27 +1,19 @@
-//! An explicit coding turn uses a dedicated mate and its native session. The
-//! workspace, worktrees, transcript card and worker message are bound before
-//! the turn reaches the worker, so UI navigation has no effect on delivery.
+//! The Captain's own coding turns. It decides on one in a chat answer
+//! (`core/router_chat.rs`), whatever agent it runs on, and the turn uses a
+//! dedicated mate and its native session. The workspace, worktrees,
+//! transcript card and worker message are bound before the turn reaches the
+//! worker, so UI navigation has no effect on delivery.
 
 use super::*;
-use ttyl_api::api::{RouterArtifactIn, RouterChat, RouterChatSay, TurnChanges};
+use ttyl_api::api::{RouterChat, TurnChanges};
 
-/// Who decided this coding turn. The owner pressing Code directly sends
-/// their own words, so the card opens with them; a turn the Captain decided
-/// on in a chat answer follows the owner's message and the Captain's reply,
-/// which already say what is being done.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Asked {
-    Owner,
-    Captain,
-}
-
-impl Asked {
-    /// The attachments the card's owner line carries, or `None` where there
-    /// is no owner line to post.
-    pub(super) fn echo(self, attachments: &[Attachment]) -> Option<&[Attachment]> {
-        (self == Asked::Owner).then_some(attachments)
-    }
-}
+/// What the worker reads before the work the Captain wrote.
+const BRIEF: &str = "You are the Captain handling one unassigned task directly for the owner. Work in your own worktrees for this workspace. Keep existing specialist assignments in place. Summarize the result and any checks in your final response.\n\n";
+/// How many of its latest coding turns the Captain reads, and how much of
+/// each one's work and result.
+const TURNS: usize = 5;
+const WORK_CHARS: usize = 300;
+const RESULT_CHARS: usize = 600;
 
 struct Coder {
     workspace: u32,
@@ -133,22 +125,63 @@ pub(super) fn turn_of_card(db: &Connection, card: &str) -> Option<String> {
     .ok()
 }
 
-pub(super) fn record(
+/// The Captain's latest coding turns in `workspace` and what came of each,
+/// for its prompt. They are neither crew tasks nor chat lines, so without
+/// this it takes its own finished work for work nobody did.
+pub(super) fn turns(db: &Connection, workspace: u32, now: i64) -> rusqlite::Result<String> {
+    let flat = |text: &str, chars| {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        truncate(&words.join(" "), chars)
+    };
+    let turns: Vec<String> = db
+        .prepare(
+            "SELECT COALESCE(c.state, ''), c.created_at, m.text, c.text
+             FROM captain_turns t
+             JOIN router_chat c ON c.id = t.card
+             JOIN messages m ON m.id = t.turn
+             WHERE t.workspace = ?1
+             ORDER BY c.created_at DESC, c.rowid DESC LIMIT ?2",
+        )?
+        .query_map(params![workspace, TURNS as i64], |r| {
+            let sent: String = r.get(2)?;
+            let work = sent.strip_prefix(BRIEF).unwrap_or(&sent);
+            let result: String = r.get(3)?;
+            let result = match result.trim() {
+                "" => String::new(),
+                said => format!("\n  Result: {}", flat(said, RESULT_CHARS)),
+            };
+            Ok(format!(
+                "- {}, started {} ago: {}{result}\n",
+                r.get::<_, String>(0)?,
+                captain_sense::ago(now - r.get::<_, i64>(1)?),
+                flat(work, WORK_CHARS),
+            ))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    if turns.is_empty() {
+        return Ok(String::new());
+    }
+    Ok(format!(
+        "Work you did yourself in your coding session, newest first. It counts as done when its \
+         state is done, and is never queued again. Unless a result says otherwise, the changes \
+         are in your own worktree, not yet in the owner's checkout:\n{}\n",
+        turns.concat()
+    ))
+}
+
+fn record(
     db: &Connection,
     workspace: u32,
     mate: &str,
     turn: &str,
-    text: &str,
     now: i64,
-    echo: Option<&[Attachment]>,
 ) -> rusqlite::Result<()> {
-    let tx = db.unchecked_transaction()?;
-    let card = router_chat::post_coding(&tx, workspace, mate, text, now, echo)?;
-    tx.execute(
+    let card = router_chat::post_coding(db, workspace, mate, now)?;
+    db.execute(
         "INSERT INTO captain_turns (turn, workspace, mate_id, card) VALUES (?1, ?2, ?3, ?4)",
         params![turn, workspace, mate, card],
     )?;
-    tx.commit()
+    Ok(())
 }
 
 pub(super) fn reply_is_current(db: &Connection, mate: &str, turn: &str) -> rusqlite::Result<bool> {
@@ -233,9 +266,6 @@ pub(super) fn why_not(
     let Some(pick) = pick else {
         return Some("no Captain model is available".into());
     };
-    if pick.agent != "claude" {
-        return Some("the Captain codes only on a Claude model".into());
-    }
     if let Err(e) = check_workspace(inner, workspace) {
         return Some(e.to_string());
     }
@@ -291,69 +321,16 @@ fn check_workspace(inner: &Inner, workspace: u32) -> Result<()> {
 }
 
 impl Core {
-    pub async fn captain_code(
-        self: &Arc<Self>,
-        workspace: u32,
-        req: RouterChatSay,
-    ) -> Result<RouterChat> {
-        check_workspace(&self.lock(), workspace)?;
-        let pick = self
-            .router_agent(None)
-            .await
-            .filter(|pick| pick.agent == "claude")
-            .ok_or_else(|| {
-                CoreError::Conflict("select a Claude model in the Captain to code directly".into())
-            })?;
-        let model = router::model_of(&pick);
-        let core = self.clone();
-        tokio::task::spawn_blocking(move || core.start_captain_turn(workspace, req, &model))
-            .await
-            .map_err(|e| CoreError::Internal(e.into()))?
-    }
-
-    fn start_captain_turn(
-        &self,
-        workspace: u32,
-        req: RouterChatSay,
-        model: &str,
-    ) -> Result<RouterChat> {
-        let text = req.text.trim();
-        if text.is_empty() || text.starts_with('/') {
-            return Err(CoreError::BadRequest(
-                "describe the coding work in a message".into(),
-            ));
-        }
-        let text = truncate(text, 4_000);
-        let attached = check_attachments(&req.attachments)?;
-        if attached.len() + req.artifacts.len() > MAX_ATTACHMENTS {
-            return Err(CoreError::BadRequest(format!(
-                "at most {MAX_ATTACHMENTS} attachments per message"
-            )));
-        }
-        self.run_captain_turn(
-            workspace,
-            &text,
-            attached,
-            &req.artifacts,
-            model,
-            Asked::Owner,
-        )
-    }
-
-    /// Runs one coding turn with the work already in words and its
-    /// attachments already checked, whoever decided on it.
+    /// Starts one coding turn on work the Captain wrote, with attachments
+    /// already checked. An error means the coding turn was never accepted.
     pub(super) fn run_captain_turn(
         &self,
         workspace: u32,
         text: &str,
-        mut attached: Vec<Attachment>,
-        artifacts: &[RouterArtifactIn],
+        attached: &[Attachment],
         model: &str,
-        asked: Asked,
-    ) -> Result<RouterChat> {
-        // Checked here and not only at the owner's entry point: work the
-        // Captain wrote itself reaches the worker the same way, and a line
-        // opening with `/` would arrive there as a slash command.
+    ) -> Result<()> {
+        // A line opening with `/` would reach the worker as a slash command.
         let text = text.trim();
         if text.is_empty() || text.starts_with('/') {
             return Err(CoreError::BadRequest(
@@ -373,16 +350,6 @@ impl Core {
             let inner = self.lock();
             check_workspace(&inner, workspace)?;
             check_model_in_bounds(&inner.db, workspace, model)?;
-            for artifact in artifacts {
-                let (id, version) = match artifact {
-                    RouterArtifactIn::Pinned { id, version } => (id, Some(*version)),
-                    RouterArtifactIn::Latest(id) => (id, None),
-                };
-                let file = artifacts::as_attachment(&inner.db, workspace, id, version)?;
-                if !attached.iter().any(|a| a.path == file.path) {
-                    attached.push(file);
-                }
-            }
             workspaces::load(&inner.db, workspace)
         };
         let repos = settings.all_repos();
@@ -434,9 +401,7 @@ impl Core {
                 .id
             }
         };
-        let received = format!(
-            "You are the Captain handling one unassigned task directly for the owner. Work in your own worktrees for this workspace. Keep existing specialist assignments in place. Summarize the result and any checks in your final response.\n\n{text}"
-        );
+        let received = format!("{BRIEF}{text}");
         let mut inner = self.lock();
         check_workspace(&inner, workspace)?;
         let l = open_live(&inner, &mate)?;
@@ -462,7 +427,7 @@ impl Core {
             ));
         }
         if l.rec.model.as_deref() != Some(model) {
-            self.write_settings(
+            let moved = self.write_settings(
                 &mut inner,
                 &mate,
                 &steer::Settings {
@@ -472,7 +437,16 @@ impl Core {
                 Steer::default(),
             )?;
             drop(inner);
-            self.restart_with(&mate, |_, _| Ok(Context::Native))?;
+            match moved {
+                // Another agent can't resume this conversation: it gets what
+                // was said and done, in the same worktrees.
+                Some(m) if m.from.id != m.to.id => {
+                    self.switch_agent(&mate, m.from.label, m.to.label)?;
+                }
+                _ => {
+                    self.restart_with(&mate, |_, _| Ok(Context::Native))?;
+                }
+            }
             inner = self.lock();
         }
         check_workspace(&inner, workspace)?;
@@ -507,22 +481,34 @@ impl Core {
         {
             return Err(CoreError::Conflict(reason.to_owned()));
         }
-        self.deliver(
-            &mut inner,
+        // A message is eligible for a later flush as soon as it commits.
+        // Store it with its attachments and coding card before publishing it.
+        let now = now_ms();
+        inner.seq += 1;
+        let tx = inner.db.unchecked_transaction()?;
+        let mut msg = store_message(
+            &tx,
+            inner.seq,
             &mate,
+            Role::User,
             EventKind::Chat,
             &received,
-            &attached,
             None,
             None,
-            Some(About::Captain(workspace, text, baseline, asked)),
-            IntoSession::Current,
             None,
-            now_ms(),
         )?;
+        store_attachments(&tx, &mut msg, attached)?;
+        record(&tx, workspace, &mate, &msg.id, now)?;
+        tx.commit()?;
+
+        self.seed_captain_snapshot(&mate, &msg.id, baseline);
+        inner.live.get_mut(&mate).unwrap().timing.asked();
+        if let Err(e) = self.publish_delivery(&mut inner, &msg, EventKind::Chat, true, None, now) {
+            tracing::warn!(workspace, turn = %msg.id, "accepted Captain coding turn but couldn't finish delivery: {e}");
+        }
         drop(inner);
         self.flush_router_chat();
-        self.router_chat(workspace)
+        Ok(())
     }
 
     pub fn cancel_captain_turn(&self, workspace: u32, turn: &str) -> Result<RouterChat> {

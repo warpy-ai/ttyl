@@ -95,18 +95,19 @@ another is free, whatever the map says: when the mates of its stage are busy, na
 mate's number or name>\"}. A mate takes one task at a time. Do it without asking the owner, and \
 tell them after.\n";
 
-/// The rule the Captain gets only where a coding turn is possible: a Claude
-/// router model, Crew on, a repository in the workspace and a model inside
-/// the bounds (`core/captain_coding.rs`). Where it isn't, the Captain is
-/// never told it can code, so it hands the work to a stage instead.
+/// The rule the Captain gets only where a coding turn is possible: Crew on,
+/// a repository in the workspace, a model inside the bounds and no coding
+/// turn running already (`core/captain_coding.rs`). Where it isn't, the
+/// Captain is never told it can code, so it hands the work to a stage
+/// instead.
 const CODING: &str = "- You also have your own coding session in this workspace's repositories, \
 and you decide each turn whether to use it. To do the work yourself, add \"code\": {\"work\": \
 \"<the change to make, written for someone with the repositories and nothing else>\"}: one \
 change per answer, and never the same work you put in `tasks`. Take it yourself when it is one \
 self-contained change you can finish in a sitting, or when the answer needs the code read; hand \
 it to a stage when it needs that stage's judgment, spans areas, or should be reviewed before it \
-lands. Say in the reply which you chose, in one line, and don't ask the owner to choose for \
-you.\n";
+lands. When the owner says who should do it, you or the crew, do that. Say in the reply which \
+you chose, in one line, and don't ask the owner to choose for you.\n";
 
 /// The rest of the rules, after the choice.
 const REST: &str = "\
@@ -137,8 +138,8 @@ asks for it, or when the record shows a pattern the map gets wrong: a stage nobo
 that piles up while mates are free, work that keeps going around the map. One slow day is no \
 pattern. Lines the owner pinned are theirs, and don't repeat a change they undid or turned \
 down. ttyl tells you whether the change is made or waits on a card.\n\
-- When the owner asks where something stands, answer from the tasks and the chat below and name \
-the task and its state. If they don't tell you, say you don't know.\n\
+- When the owner asks where something stands, answer from the tasks, the work you did yourself \
+and the chat below, and name the work and its state. If they don't tell you, say you don't know.\n\
 - A question about how things are, were decided or work, that the mates may know: answer from \
 \"What the mates know\" below when it settles it, and say whose it is (\"#2 pm's notes say…\"). \
 When it doesn't, put the mate most likely to know and a self-contained question in `consult` \
@@ -828,33 +829,14 @@ pub(super) fn post_progress(
     Ok(true)
 }
 
-/// The card a coding turn runs under. `echo` posts the owner's words above
-/// it with the files they sent, which an owner-asked turn needs and a turn
-/// the Captain decided on its own does not: there the owner's message and
-/// the Captain's reply are already the two lines above the card.
+/// The card a coding turn runs under. The owner's message and the Captain's
+/// reply are already the lines above it.
 pub(super) fn post_coding(
     db: &Connection,
     n: u32,
     mate: &str,
-    text: &str,
     at: i64,
-    echo: Option<&[Attachment]>,
 ) -> rusqlite::Result<String> {
-    if let Some(attachments) = echo {
-        store_as(
-            db,
-            n,
-            "owner",
-            text,
-            &[],
-            at,
-            Extra {
-                kind: Some(RouterMessageKind::Coding),
-                attachments,
-                ..Default::default()
-            },
-        )?;
-    }
     store_as(
         db,
         n,
@@ -869,6 +851,28 @@ pub(super) fn post_coding(
             ..Default::default()
         },
     )
+}
+
+/// A `task` line for each task the Captain queued.
+fn post_tasks(db: &Connection, n: u32, queued: &[RouterChatTask], at: i64) -> rusqlite::Result<()> {
+    for t in queued {
+        store_as(
+            db,
+            n,
+            "router",
+            &t.task,
+            std::slice::from_ref(t),
+            at,
+            Extra {
+                kind: Some(RouterMessageKind::Task),
+                run: Some(&t.run),
+                task_id: Some(&t.id),
+                state: Some("ready"),
+                ..Default::default()
+            },
+        )?;
+    }
+    Ok(())
 }
 
 /// A crew event about a run the router started refreshes its `task`
@@ -1228,6 +1232,7 @@ fn head(db: &Connection, data_dir: &Path, n: u32) -> rusqlite::Result<String> {
         out.push('\n');
     }
     out.push('\n');
+    out.push_str(&super::captain_coding::turns(db, n, now_ms())?);
     out.push_str(&live_progress(db, n, now_ms()));
     Ok(out)
 }
@@ -2676,23 +2681,7 @@ impl Core {
             if let Some(b) = &proposed {
                 self.propose_bounds(&inner.db, n, b);
             }
-            for t in &queued {
-                store_as(
-                    &inner.db,
-                    n,
-                    "router",
-                    &t.task,
-                    std::slice::from_ref(t),
-                    at,
-                    Extra {
-                        kind: Some(RouterMessageKind::Task),
-                        run: Some(&t.run),
-                        task_id: Some(&t.id),
-                        state: Some("ready"),
-                        ..Default::default()
-                    },
-                )?;
-            }
+            post_tasks(&inner.db, n, &queued, at)?;
             Self::audit(
                 &inner,
                 "router_chat",
@@ -2731,46 +2720,48 @@ impl Core {
     }
 
     /// Opens the coding turn the Captain decided on in its answer, under the
-    /// reply the owner is already reading. The card is the Captain's own
-    /// line, so a turn that can't start says so in the chat rather than
-    /// leaving a card that never moves.
-    async fn code_from_chat(
+    /// reply the owner is already reading. A turn that can't start leaves the
+    /// work to the crew, and the chat says so: the owner asked for the work
+    /// and never has to ask for it twice.
+    pub(super) async fn code_from_chat(
         self: Arc<Self>,
         n: u32,
         work: String,
         attachments: Vec<Attachment>,
         model: String,
     ) {
-        use super::captain_coding::Asked;
         let core = Arc::clone(&self);
-        let started = tokio::task::spawn_blocking(move || {
-            core.run_captain_turn(n, &work, attachments, &[], &model, Asked::Captain)
+        let (change, files) = (work.clone(), attachments.clone());
+        let e = match tokio::task::spawn_blocking(move || {
+            core.run_captain_turn(n, &change, &files, &model)
         })
         .await
-        .map_err(|e| CoreError::Internal(e.into()))
-        .and_then(|r| r);
-        let Err(e) = started else {
-            return;
+        {
+            Ok(Ok(())) => return,
+            Ok(Err(e)) => e,
+            Err(e) => {
+                // A failed join cannot tell us whether the worker's message committed.
+                tracing::warn!("the Captain coding task in {n} failed to join: {e}");
+                return;
+            }
         };
         tracing::warn!("the Captain couldn't start its own coding turn in {n}: {e}");
-        let said = format!(
-            "I meant to do that myself, but couldn't start: {e}. Nothing is running; \
-             say it again or tell me to queue it."
-        );
         let inner = self.lock();
-        if let Err(e) = store_as(
-            &inner.db,
-            n,
-            "router",
-            &said,
-            &[],
-            now_ms(),
-            Extra::default(),
-        ) {
+        let queued =
+            self.queue_router_tasks(&inner, n, &[Wanted::from(work.as_str())], &attachments);
+        let said = match queued.is_empty() {
+            false => format!("I couldn't start on that myself: {e}. I queued it for the crew."),
+            true => format!("I couldn't start on that myself: {e}. Nothing is running."),
+        };
+        let at = now_ms();
+        let posted = store_as(&inner.db, n, "router", &said, &queued, at, Extra::default())
+            .and_then(|_| post_tasks(&inner.db, n, &queued, at));
+        if let Err(e) = posted {
             tracing::warn!("couldn't post the Captain's coding failure in {n}: {e}");
         }
         drop(inner);
         self.flush_router_chat();
+        self.drain_queues();
     }
 
     /// What the mates know about `say`, for the router's prompt: the

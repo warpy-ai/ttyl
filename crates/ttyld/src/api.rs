@@ -141,7 +141,6 @@ pub fn router(core: Arc<Core>) -> Router {
             "/v1/workspaces/{n}/router/chat",
             get(router_chat).post(router_say),
         )
-        .route("/v1/workspaces/{n}/router/coding", post(captain_code))
         .route(
             "/v1/workspaces/{n}/router/coding/{turn}/cancel",
             post(cancel_captain_code),
@@ -1057,14 +1056,6 @@ async fn router_say(
         .await
         .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
     Ok(Json(chat))
-}
-
-async fn captain_code(
-    State(core): State<Arc<Core>>,
-    Path(n): Path<u32>,
-    Json(req): Json<ttyl_api::api::RouterChatSay>,
-) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.captain_code(n, req).await?))
 }
 
 async fn cancel_captain_code(

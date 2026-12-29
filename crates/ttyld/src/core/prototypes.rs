@@ -534,7 +534,8 @@ impl Core {
         let mut raw = String::new();
         loop {
             tokio::select! {
-                answer = &mut call => return answer,
+                // Every piece it wrote shows before its answer is taken.
+                biased;
                 Some(line) = rx.recv() => {
                     let Ok(w) = serde_json::from_str::<Written>(&line) else { continue };
                     if w.reset {
@@ -546,6 +547,7 @@ impl Core {
                     raw.push_str(&w.append);
                     self.show_page(job, base, &raw);
                 }
+                answer = &mut call => return answer,
             }
         }
     }

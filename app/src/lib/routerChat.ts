@@ -143,8 +143,7 @@ export type RouterWait = { run: string; run_tag?: string; task_id: string; stage
 export type RouterChat = { workspace: number; messages: RouterChatLine[]; reply_id?: string }
 
 const path = (workspace: number) => `/v1/workspaces/${workspace}/router/chat`
-const codingPath = (workspace: number) => `/v1/workspaces/${workspace}/router/coding`
-export const codingTurnPath = (workspace: number, turn: string) => `${codingPath(workspace)}/${encodeURIComponent(turn)}`
+export const codingTurnPath = (workspace: number, turn: string) => `/v1/workspaces/${workspace}/router/coding/${encodeURIComponent(turn)}`
 
 /** The line the owner just sent, shown until the router's answer replaces the chat. */
 export const pendingLine = (text: string, at = Date.now(), attachments: RouterChatAttachment[] = []): RouterChatLine => ({ id: `pending:${at}`, role: 'owner', text, tasks: [], created_at: at, ...(attachments.length ? { attachments } : {}) })
@@ -314,7 +313,7 @@ function createChatFeed(bridge: Shell, workspace: number) {
     }
   }
 
-  const say = async (text: string, attachments: { path: string }[] = [], artifacts: CaptainArtifact[] = [], coding = false): Promise<boolean> => {
+  const say = async (text: string, attachments: { path: string }[] = [], artifacts: CaptainArtifact[] = []): Promise<boolean> => {
     const said = text.trim()
     if (state.pending || (!said && !attachments.length && !artifacts.length)) return false
     const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), (word) => word.toString(16).padStart(8, '0')).join('')
@@ -328,9 +327,9 @@ function createChatFeed(bridge: Shell, workspace: number) {
     duringPost = streamed
     update({ pending, error: null })
     try {
-      const chat = await bridge.api<RouterChat>('POST', coding ? codingPath(workspace) : path(workspace), {
+      const chat = await bridge.api<RouterChat>('POST', path(workspace), {
         text: said,
-        ...(coding ? {} : { client_turn: id }),
+        client_turn: id,
         ...(attachments.length ? { attachments: attachments.map((a) => ({ path: a.path })) } : {}),
         ...(artifacts.length ? { artifacts: artifacts.map(({ id, version }) => ({ id, version })) } : {}),
       })
@@ -350,7 +349,7 @@ function createChatFeed(bridge: Shell, workspace: number) {
       }, messages)
       // Older daemons have no reply id. Only use an unambiguous direct reply
       // after the matching owner line in that POST's snapshot.
-      const owner = !coding && chat.reply_id === undefined ? matchingOwner(messages, line, pending.before) : undefined
+      const owner = chat.reply_id === undefined ? matchingOwner(messages, line, pending.before) : undefined
       const candidates = owner ? messages.slice(messages.indexOf(owner) + 1).filter(captainWords) : []
       const reply = chat.reply_id ?? (candidates.length === 1 ? candidates[0]!.id : undefined)
       const worked = new Map(state.worked)

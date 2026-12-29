@@ -63,9 +63,6 @@ const ptBR: Record<string, string> = {
   // views/Artifacts.tsx
   'Doc': 'Documento',
   'Code': 'Código',
-  'Code directly': 'Programar',
-  'Make this a coding turn, whichever the Captain would have chosen': 'Force um turno de código, qualquer que fosse a escolha do Capitão',
-  'Describe what the Captain should code': 'Descreva o que o Capitão deve programar',
   'The Captain is coding…': 'O Capitão está programando…',
   'Open coding session': 'Abrir sessão de programação',
   'Ask the Captain for work or an update. It codes what it can in this workspace itself and hands the rest to the crew.': 'Peça uma tarefa ou uma atualização ao Capitão. Ele mesmo programa o que dá neste espaço e repassa o resto para a equipe.',

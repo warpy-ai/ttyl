@@ -1905,8 +1905,8 @@ async fn router_holds_the_owner_message_and_replays_it_once_after_access_changes
 // ---- the Captain's own choice: code it, or hand it on -------------------
 
 /// `routed_fixture` with workspace 1 on the crew, a repository to code in,
-/// and a Claude model picked, which is every condition the Captain needs
-/// before it is told it has a coding session at all.
+/// and a model picked, which is every condition the Captain needs before it
+/// is told it has a coding session at all.
 #[cfg(unix)]
 pub(super) fn coding_fixture(dir: &Path) -> Fixture {
     let repo = super::captain_coding::init_repo(dir, "repo");
@@ -1982,6 +1982,167 @@ async fn the_captain_opens_its_own_coding_turn_from_a_chat_answer() {
         super::captain_coding::last_turn(&f.core, 1).text,
         "Flag added, tests pass."
     );
+
+    // Asked about it later, the Captain reads its own work and its result.
+    answering(&f, r#"{"reply": "Yes: the flag is in."}"#);
+    f.core
+        .router_say(1, "did we finish everything?")
+        .await
+        .unwrap();
+    let (_, prompt, _) = asked(&f);
+    assert!(
+        prompt.contains(
+            "ago: Add a --json flag to `ttyl crew debug`\n  Result: Flag added, tests pass."
+        ),
+        "{prompt}"
+    );
+    assert!(prompt.contains("- done, started"), "{prompt}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_captain_on_any_agent_codes_itself() {
+    for (agent, model) in [("codex", "codex/gpt-6.2-sol"), ("gemini", "gemini/auto")] {
+        let dir = tempfile::tempdir().unwrap();
+        let f = coding_fixture(dir.path());
+        super::captain_coding::pick(&f.core, agent, model);
+        answering(
+            &f,
+            r#"{"reply": "Mine.", "code": {"work": "Add a --json flag to `ttyl crew debug`"}}"#,
+        );
+        f.core.router_say(1, "add a --json flag").await.unwrap();
+        let (rules, _, _) = asked(&f);
+        assert!(
+            rules.contains("your own coding session"),
+            "{agent}: {rules}"
+        );
+        assert!(queued(&f).is_empty());
+        let card = coding_card(&f.core, 1).await;
+        let mate = f.core.get(&card.mate_id.unwrap()).unwrap();
+        assert_eq!(mate.model.as_deref(), Some(model));
+    }
+}
+
+/// Its own turn can't start after the reply went out: the crew gets the work
+/// and the owner is told, not asked.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_coding_turn_that_cannot_start_goes_to_the_crew() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = coding_fixture(dir.path());
+    // Still a folder of the workspace, no longer a repository.
+    std::fs::remove_dir_all(dir.path().join("repo/.git")).unwrap();
+    let work = "Add a --json flag to `ttyl crew debug`";
+    f.core
+        .clone()
+        .code_from_chat(1, work.into(), Vec::new(), "sonnet".into())
+        .await;
+    let chat = f.core.router_chat(1).unwrap().messages;
+    assert!(chat.iter().all(|m| m.coding_turn.is_none()));
+    let said = chat
+        .iter()
+        .find(|m| m.role == "router" && m.text.starts_with("I couldn't start on that myself"))
+        .expect("the reason");
+    assert!(
+        said.text.ends_with("I queued it for the crew."),
+        "{}",
+        said.text
+    );
+    assert_eq!(said.tasks.len(), 1);
+    assert_eq!(queued(&f), [work]);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_accepted_coding_turn_stays_with_the_captain_after_delivery_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = coding_fixture(dir.path());
+    let work = "Add a --json flag to the debug command";
+
+    // Naming the session happens after the coding card and message have committed,
+    // but before the delivery flush.
+    f.core
+        .lock()
+        .db
+        .execute_batch(
+            "CREATE TEMP TRIGGER fail_coding_delivery BEFORE UPDATE OF title ON sessions
+             WHEN EXISTS (SELECT 1 FROM captain_turns WHERE mate_id = NEW.mate_id)
+             BEGIN SELECT RAISE(ABORT, 'injected delivery failure'); END;",
+        )
+        .unwrap();
+    f.core
+        .clone()
+        .code_from_chat(1, work.into(), Vec::new(), "sonnet".into())
+        .await;
+
+    let card = super::captain_coding::last_turn(&f.core, 1);
+    let mate = card.mate_id.unwrap();
+    let turn = card.coding_turn.unwrap();
+    {
+        let inner = f.core.lock();
+        let error = f.core.name_session(&inner, &mate, work).unwrap_err();
+        assert!(error.to_string().contains("injected delivery failure"));
+        inner
+            .db
+            .execute_batch("DROP TRIGGER fail_coding_delivery")
+            .unwrap();
+    }
+    assert!(queued(&f).is_empty());
+    assert!(f
+        .core
+        .router_chat(1)
+        .unwrap()
+        .messages
+        .iter()
+        .all(|msg| msg.tasks.is_empty()));
+
+    let (conn, mut rx) = connect(&f.core, &mate);
+    let delivered: Vec<_> = events(&mut rx)
+        .into_iter()
+        .filter(|(text, _)| text.contains(work))
+        .collect();
+    assert_eq!(delivered.len(), 1);
+    assert_eq!(delivered[0].1.msg_id, turn);
+    f.core.channel_closed(&mate, conn);
+
+    let (_, mut rx) = connect(&f.core, &mate);
+    assert!(events(&mut rx).iter().all(|(text, _)| !text.contains(work)));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_coding_turn_that_cannot_commit_leaves_only_the_crew_task() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = coding_fixture(dir.path());
+    let work = "Add a --json flag to the debug command";
+
+    f.core
+        .lock()
+        .db
+        .execute_batch(
+            "CREATE TEMP TRIGGER fail_coding_card BEFORE INSERT ON captain_turns
+             BEGIN SELECT RAISE(ABORT, 'injected card failure'); END;",
+        )
+        .unwrap();
+    f.core
+        .clone()
+        .code_from_chat(1, work.into(), Vec::new(), "sonnet".into())
+        .await;
+    assert_eq!(queued(&f), [work]);
+    let chat = f.core.router_chat(1).unwrap().messages;
+    assert!(chat.iter().all(|msg| msg.coding_turn.is_none()));
+    assert!(chat
+        .iter()
+        .any(|msg| msg.text.contains("injected card failure")));
+
+    let mate: String = f
+        .core
+        .lock()
+        .db
+        .query_row("SELECT mate_id FROM captain_coders", [], |row| row.get(0))
+        .unwrap();
+    let (_, mut rx) = connect(&f.core, &mate);
+    assert!(events(&mut rx).iter().all(|(text, _)| !text.contains(work)));
 }
 
 /// The Captain's coding card in `workspace`, once its worker has it.
