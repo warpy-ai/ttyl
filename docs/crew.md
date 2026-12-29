@@ -336,8 +336,8 @@ and no folder; code it writes in a coding turn of its own (`code`, below). It
 works in rounds on the owner's pick
 of agent and model in Settings, else the fastest installed: it reads the crew,
 answers with one JSON object of words and actions, ttyld runs the actions, and
-it is asked again with what came of them, up to four calls. All but `code`
-are the same on Claude, Codex and ACP agents.
+it is asked again with what came of them, up to four calls. The same actions
+are available on Claude, Codex and ACP agents.
 
 What it reads (`core/captain_sense.rs`): the crew map and its pinned lines,
 the latest 20 tasks, its own latest coding turns with their results, and the
@@ -364,8 +364,9 @@ What it can do:
 - `code`: make one self-contained change itself, in its own worktrees
   (`core/captain_coding.rs`), on whatever agent it runs. It is offered only
   with a repository in the workspace, a model within the bounds and no coding
-  turn of its own running. Work it can't code after all is queued for the
-  crew. The owner never picks: they ask, and can say who should do it.
+  turn of its own running. If the coding turn fails before its message is
+  saved, the work is queued for the crew. Once saved, the message stays with
+  the Captain through delivery retries. The owner can say who should do it.
 - `consult`: ask mates. It weighs what they answer, says whose answer it went
   with and names what stays open.
 - `bounds`, `route` and `refs`, as before.

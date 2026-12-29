@@ -2732,13 +2732,18 @@ impl Core {
     ) {
         let core = Arc::clone(&self);
         let (change, files) = (work.clone(), attachments.clone());
-        let started =
-            tokio::task::spawn_blocking(move || core.run_captain_turn(n, &change, &files, &model))
-                .await
-                .map_err(|e| CoreError::Internal(e.into()))
-                .and_then(|r| r);
-        let Err(e) = started else {
-            return;
+        let e = match tokio::task::spawn_blocking(move || {
+            core.run_captain_turn(n, &change, &files, &model)
+        })
+        .await
+        {
+            Ok(Ok(())) => return,
+            Ok(Err(e)) => e,
+            Err(e) => {
+                // A failed join cannot tell us whether the worker's message committed.
+                tracing::warn!("the Captain coding task in {n} failed to join: {e}");
+                return;
+            }
         };
         tracing::warn!("the Captain couldn't start its own coding turn in {n}: {e}");
         let inner = self.lock();

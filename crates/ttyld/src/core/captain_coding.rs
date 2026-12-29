@@ -169,20 +169,19 @@ pub(super) fn turns(db: &Connection, workspace: u32, now: i64) -> rusqlite::Resu
     ))
 }
 
-pub(super) fn record(
+fn record(
     db: &Connection,
     workspace: u32,
     mate: &str,
     turn: &str,
     now: i64,
 ) -> rusqlite::Result<()> {
-    let tx = db.unchecked_transaction()?;
-    let card = router_chat::post_coding(&tx, workspace, mate, now)?;
-    tx.execute(
+    let card = router_chat::post_coding(db, workspace, mate, now)?;
+    db.execute(
         "INSERT INTO captain_turns (turn, workspace, mate_id, card) VALUES (?1, ?2, ?3, ?4)",
         params![turn, workspace, mate, card],
     )?;
-    tx.commit()
+    Ok(())
 }
 
 pub(super) fn reply_is_current(db: &Connection, mate: &str, turn: &str) -> rusqlite::Result<bool> {
@@ -323,7 +322,7 @@ fn check_workspace(inner: &Inner, workspace: u32) -> Result<()> {
 
 impl Core {
     /// Starts one coding turn on work the Captain wrote, with attachments
-    /// already checked. An error means nothing reached the worker.
+    /// already checked. An error means the coding turn was never accepted.
     pub(super) fn run_captain_turn(
         &self,
         workspace: u32,
@@ -482,19 +481,31 @@ impl Core {
         {
             return Err(CoreError::Conflict(reason.to_owned()));
         }
-        self.deliver(
-            &mut inner,
+        // A message is eligible for a later flush as soon as it commits.
+        // Store it with its attachments and coding card before publishing it.
+        let now = now_ms();
+        inner.seq += 1;
+        let tx = inner.db.unchecked_transaction()?;
+        let mut msg = store_message(
+            &tx,
+            inner.seq,
             &mate,
+            Role::User,
             EventKind::Chat,
             &received,
-            attached,
             None,
             None,
-            Some(About::Captain(workspace, baseline)),
-            IntoSession::Current,
             None,
-            now_ms(),
         )?;
+        store_attachments(&tx, &mut msg, attached)?;
+        record(&tx, workspace, &mate, &msg.id, now)?;
+        tx.commit()?;
+
+        self.seed_captain_snapshot(&mate, &msg.id, baseline);
+        inner.live.get_mut(&mate).unwrap().timing.asked();
+        if let Err(e) = self.publish_delivery(&mut inner, &msg, EventKind::Chat, true, None, now) {
+            tracing::warn!(workspace, turn = %msg.id, "accepted Captain coding turn but couldn't finish delivery: {e}");
+        }
         drop(inner);
         self.flush_router_chat();
         Ok(())

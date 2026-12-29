@@ -2052,6 +2052,99 @@ async fn a_coding_turn_that_cannot_start_goes_to_the_crew() {
     assert_eq!(queued(&f), [work]);
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn an_accepted_coding_turn_stays_with_the_captain_after_delivery_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = coding_fixture(dir.path());
+    let work = "Add a --json flag to the debug command";
+
+    // Naming the session happens after the coding card and message have committed,
+    // but before the delivery flush.
+    f.core
+        .lock()
+        .db
+        .execute_batch(
+            "CREATE TEMP TRIGGER fail_coding_delivery BEFORE UPDATE OF title ON sessions
+             WHEN EXISTS (SELECT 1 FROM captain_turns WHERE mate_id = NEW.mate_id)
+             BEGIN SELECT RAISE(ABORT, 'injected delivery failure'); END;",
+        )
+        .unwrap();
+    f.core
+        .clone()
+        .code_from_chat(1, work.into(), Vec::new(), "sonnet".into())
+        .await;
+
+    let card = super::captain_coding::last_turn(&f.core, 1);
+    let mate = card.mate_id.unwrap();
+    let turn = card.coding_turn.unwrap();
+    {
+        let inner = f.core.lock();
+        let error = f.core.name_session(&inner, &mate, work).unwrap_err();
+        assert!(error.to_string().contains("injected delivery failure"));
+        inner
+            .db
+            .execute_batch("DROP TRIGGER fail_coding_delivery")
+            .unwrap();
+    }
+    assert!(queued(&f).is_empty());
+    assert!(f
+        .core
+        .router_chat(1)
+        .unwrap()
+        .messages
+        .iter()
+        .all(|msg| msg.tasks.is_empty()));
+
+    let (conn, mut rx) = connect(&f.core, &mate);
+    let delivered: Vec<_> = events(&mut rx)
+        .into_iter()
+        .filter(|(text, _)| text.contains(work))
+        .collect();
+    assert_eq!(delivered.len(), 1);
+    assert_eq!(delivered[0].1.msg_id, turn);
+    f.core.channel_closed(&mate, conn);
+
+    let (_, mut rx) = connect(&f.core, &mate);
+    assert!(events(&mut rx).iter().all(|(text, _)| !text.contains(work)));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_coding_turn_that_cannot_commit_leaves_only_the_crew_task() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = coding_fixture(dir.path());
+    let work = "Add a --json flag to the debug command";
+
+    f.core
+        .lock()
+        .db
+        .execute_batch(
+            "CREATE TEMP TRIGGER fail_coding_card BEFORE INSERT ON captain_turns
+             BEGIN SELECT RAISE(ABORT, 'injected card failure'); END;",
+        )
+        .unwrap();
+    f.core
+        .clone()
+        .code_from_chat(1, work.into(), Vec::new(), "sonnet".into())
+        .await;
+    assert_eq!(queued(&f), [work]);
+    let chat = f.core.router_chat(1).unwrap().messages;
+    assert!(chat.iter().all(|msg| msg.coding_turn.is_none()));
+    assert!(chat
+        .iter()
+        .any(|msg| msg.text.contains("injected card failure")));
+
+    let mate: String = f
+        .core
+        .lock()
+        .db
+        .query_row("SELECT mate_id FROM captain_coders", [], |row| row.get(0))
+        .unwrap();
+    let (_, mut rx) = connect(&f.core, &mate);
+    assert!(events(&mut rx).iter().all(|(text, _)| !text.contains(work)));
+}
+
 /// The Captain's coding card in `workspace`, once its worker has it.
 #[cfg(unix)]
 pub(super) async fn coding_card(
