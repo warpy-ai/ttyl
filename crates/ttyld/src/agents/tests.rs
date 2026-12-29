@@ -611,6 +611,44 @@ fn an_agent_that_answers_is_signed_in_again() {
     };
     c.complete(0, 0, Ok(asked), 0);
     assert!(c.account.is_none());
+    // Its workers' agents started signed out: they start afresh.
+    assert_eq!(c.generation, 1);
+}
+
+/// Killed right after its answer, Claude Code could lose the login it was
+/// renewing, and with it every session on the machine.
+#[tokio::test]
+#[cfg(unix)]
+async fn claude_ends_by_itself_after_it_is_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let renewed = dir.path().join("renewed");
+    // It still prints once asked to end: a closed pipe would stop it too.
+    script(
+        &bin,
+        "claude",
+        &format!(
+            r#"case "$*" in
+  "auth status") echo '{{"loggedIn":true,"email":"a"}}' ;;
+  *) read -r line; echo '{{"type":"control_response","response":{{"request_id":"ttyl","response":{{"models":[{{"value":"sonnet","displayName":"Sonnet","description":""}}]}}}}}}'
+    cat > /dev/null; sleep 0.3; echo '{{}}' || exit 1; : > '{}' ;;
+esac"#,
+            renewed.display()
+        ),
+    );
+    let claude = bin.join("claude").to_string_lossy().into_owned();
+    let c = Catalog::new(dir.path(), vec![bin], claude, true, Vec::new());
+    c.refresh();
+    settled(&c).await;
+    assert_eq!(c.list()[0].catalog.status, Status::Fresh);
+    for _ in 0..200 {
+        if renewed.exists() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("it was killed before it was done");
 }
 
 /// A Codex that sends `notice` at `when` ("start" or "listing").
