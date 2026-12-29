@@ -344,6 +344,10 @@ interface Turn {
   selfStarted?: boolean
   /** ttyld asked for it: a `/compact` of its own, with no reply. */
   compaction?: boolean
+  /** Claude said or did something in it, beyond an error. */
+  worked?: boolean
+  /** It failed for want of a sign-in and ran again on a fresh Claude Code. */
+  retried?: boolean
 }
 
 /** What to say when a command finished without output of its own. */
@@ -1257,6 +1261,7 @@ export function createWorker(o: WorkerOptions): Worker {
         watchShells(m)
         watchTokens(m)
         if (m.type === 'assistant' && m.parent_tool_use_id === null) signedOut = m.error === 'authentication_failed'
+        if (m.type === 'assistant' && !m.error && current) current.worked = true
         activity.feed(m)
         // What it ran and changed, for a later switch to another agent.
         record(o.home, sdkToolLines(m))
@@ -1299,6 +1304,16 @@ export function createWorker(o: WorkerOptions): Worker {
           if (m.origin?.kind === 'task-notification' && current && !current.selfStarted) {
             log('a turn of its own for background work ended inside ours')
             continue
+          }
+          // A Claude Code started before the owner signed in, or while another
+          // one renewed the login, can hold the old login: a fresh one reads
+          // it again. Once, and only for a turn that had done nothing yet.
+          if (signedOut && current && !current.worked && !current.retried && !current.steered && !current.selfStarted && !current.compaction) {
+            log(`turn ${current.msgId}: Claude Code says it isn't signed in; asking a fresh one`)
+            current.retried = true
+            signedOut = false
+            runAgain()
+            break
           }
           reportUsage(m.usage, m.total_cost_usd)
           if (signedOut && current) await hub.request({ type: 'signed_out', msg_id: current.msgId }).catch((e) => log(`couldn't report the sign-in: ${e}`))
@@ -1366,6 +1381,11 @@ export function createWorker(o: WorkerOptions): Worker {
     currentSessionId = ''
     lastTotalCost = 0
     resuming = false
+    runAgain()
+  }
+
+  /** Puts the running turn back first in line, for the query that `run` starts once this one ends. */
+  function runAgain() {
     generation++
     if (current) {
       activity.end()
