@@ -251,6 +251,16 @@
         }
       }
     },
+    "Add mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar mate"
+          }
+        }
+      }
+    },
     "Add to {project}'s backlog": {
       "localizations": {
         "pt-BR": {
@@ -911,6 +921,16 @@
         }
       }
     },
+    "Crew history unavailable": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Histórico da equipe indisponível"
+          }
+        }
+      }
+    },
     "Dark": {
       "localizations": {
         "pt-BR": {
@@ -1411,6 +1431,16 @@
         }
       }
     },
+    "Honeycomb": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colmeia"
+          }
+        }
+      }
+    },
     "Host": {
       "localizations": {
         "pt-BR": {
@@ -1467,6 +1497,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seguir trabalhando até cumprir um objetivo"
+          }
+        }
+      }
+    },
+    "Lanes": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raias"
           }
         }
       }
@@ -2607,6 +2647,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Recentes"
+          }
+        }
+      }
+    },
+    "Recent activity": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atividade recente"
           }
         }
       }
@@ -3851,6 +3901,16 @@
         }
       }
     },
+    "Time window": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Período"
+          }
+        }
+      }
+    },
     "To {name}": {
       "localizations": {
         "pt-BR": {
@@ -4107,6 +4167,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Esperando você"
+          }
+        }
+      }
+    },
+    "Waiting for {reason}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando {reason}"
           }
         }
       }
@@ -5487,6 +5557,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "{n} comentários em aberto"
+          }
+        }
+      }
+    },
+    "{n} queued": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} na fila"
           }
         }
       }

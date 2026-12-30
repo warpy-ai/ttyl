@@ -139,6 +139,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var agents = AgentView.fallback
 
     private var client: Client?
+
+    func crewLanes(_ n: Int) async throws -> CrewLanes {
+        guard let client else { throw URLError(.notConnectedToInternet) }
+        return try await client.crewLanes(n)
+    }
     private var streamTask: Task<Void, Never>?
     /// The stream's socket while it's open.
     private var socket: URLSessionWebSocketTask?

@@ -117,6 +117,7 @@ enum Demo {
         ])
         // The site project's lead is the one you picked; ttyl's is its first mate.
         b.workspaces = [1: Workspace(n: 1, name: "ttyl"), 2: Workspace(n: 2, name: "site", lead: "m5")]
+        if CommandLine.arguments.contains("-demoLanes") { b.workspaces[1]?.crew = true }
         b.messages = [
             "m3": [
                 // ttyld wrapped up the session before: its prompt shows as a note, the answer as a reply.
@@ -471,6 +472,29 @@ enum Demo {
             b.mates[mate.id] = mate
         }
         return b
+    }
+}
+
+extension Demo {
+    static func lanes() throws -> CrewLanes {
+        let start = now()
+        let json = """
+        {"workspace":1,"crew":true,"stages":[
+          {"stage":"ios","mates":[{"mate_id":"m2","busy":true}],"queued":1},
+          {"stage":"runtime","mates":[{"mate_id":"m3","busy":true}],"queued":0},
+          {"stage":"ci","mates":[{"mate_id":"m7","busy":false}],"queued":0}],
+         "leases":[{"mate_id":"m2","stage":"ios","run":"r1","run_tag":"#928","task":"Rebuild the home screen"},
+                   {"mate_id":"m3","stage":"runtime","run":"r2","run_tag":"#931","wait":{"on":"owner","note":"Approve test run"}}],
+         "events":[
+           {"seq":1,"at":\(start - 1500000),"kind":"claim","mate_id":"m4","run":"r0","detail":"Draft release notes"},
+           {"seq":2,"at":\(start - 900000),"kind":"claim_done","mate_id":"m4","run":"r0","detail":"Drafted release notes"},
+           {"seq":3,"at":\(start - 840000),"kind":"claim","mate_id":"m7","run":"r3","detail":"Check the build"},
+           {"seq":4,"at":\(start - 660000),"kind":"claim_lost","mate_id":"m7","run":"r3","detail":"Build stopped"},
+           {"seq":5,"at":\(start - 540000),"kind":"claim","mate_id":"m3","run":"r2","detail":"Check authentication"},
+           {"seq":6,"at":\(start - 240000),"kind":"claim","mate_id":"m2","run":"r1","detail":"Picked up the home screen"},
+           {"seq":7,"at":\(start - 120000),"kind":"ask","mate_id":"m3","run":"r2","detail":"Run the ttyld tests?"}]}
+        """
+        return try Wire.decoder().decode(CrewLanes.self, from: Data(json.utf8))
     }
 }
 #endif
