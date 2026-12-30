@@ -744,6 +744,101 @@ async fn crew_debug_shows_queue_stages_claims_and_the_log_tail() {
 }
 
 #[tokio::test]
+async fn crew_lanes_returns_only_the_phone_snapshot_for_the_path_workspace() {
+    use axum::{body::Body, http::Request};
+    use serde_json::{json, Value};
+    use tower::ServiceExt;
+
+    let f = fixture();
+    let snapshot = || async {
+        // The workspace and event limit cannot be overridden by the query.
+        let response = crate::api::router(f.core.clone())
+            .oneshot(
+                Request::get("/v1/workspaces/1/crew/lanes?workspace=2&tail=1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        serde_json::from_slice::<Value>(&body).unwrap()
+    };
+    assert_eq!(
+        snapshot().await,
+        json!({"workspace": 1, "crew": false, "stages": [], "leases": [], "events": []})
+    );
+
+    team_on(&f);
+    let eng = named(&f.core, "eng", None);
+    let reviewer = named(&f.core, "review", None);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (_rc, _rrx) = connect(&f.core, &reviewer.id);
+    handoff(&f.core, &eng.id, ec, "review", "PR 1").unwrap();
+    said(&f, &eng.id, ec, "review", "PR 2");
+    let lease = f.core.crew_debug(1, 1).unwrap().leases.remove(0);
+    let mut expected_lease = json!({
+        "mate_id": reviewer.id,
+        "stage": "review",
+        "run": lease.run,
+        "run_tag": lease.run_tag,
+        "task": "PR 1",
+    });
+    assert_eq!(snapshot().await["leases"], json!([expected_lease]));
+
+    {
+        let inner = f.core.lock();
+        inner
+            .db
+            .execute(
+                "UPDATE crew_claims SET wait_kind = 'ci', wait_note = 'Waiting for checks',
+                    wait_since = 123 WHERE workspace = 1 AND mate_id = ?1",
+                [&reviewer.id],
+            )
+            .unwrap();
+        inner.db.execute(
+            "INSERT INTO workspaces (n, context, updated_at, team, crew) VALUES (2, '', 0, 1, 1)
+             ON CONFLICT(n) DO UPDATE SET team = 1, crew = 1",
+            [],
+        ).unwrap();
+        for i in 0..201 {
+            crate::core::crew_events::record(&inner.db, 1, "status", None, None, &i.to_string());
+        }
+        crate::core::crew_events::record(&inner.db, 2, "status", None, None, "another workspace");
+    }
+
+    let view = snapshot().await;
+    assert_eq!(view.as_object().unwrap().len(), 5);
+    assert_eq!(view["workspace"], 1);
+    assert_eq!(view["crew"], true);
+    let review = view["stages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|stage| stage["stage"] == "review")
+        .unwrap();
+    assert_eq!(
+        review,
+        &json!({
+            "stage": "review",
+            "mates": [{"mate_id": reviewer.id, "busy": true, "run": lease.run}],
+            "queued": 1,
+        })
+    );
+    expected_lease["wait"] = json!({"on": "ci", "note": "Waiting for checks"});
+    assert_eq!(view["leases"], json!([expected_lease]));
+
+    let events = view["events"].as_array().unwrap();
+    assert_eq!(events.len(), 200);
+    for (i, event) in (1..=200).zip(events) {
+        assert_eq!(event["detail"], i.to_string());
+        assert_eq!(event.as_object().unwrap().len(), 6);
+    }
+}
+
+#[tokio::test]
 async fn crew_today_counts_routes_results_and_merges_since_a_moment() {
     let f = fixture();
     team_on(&f);
