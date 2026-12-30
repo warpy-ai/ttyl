@@ -361,6 +361,27 @@ fn a_phone_sets_how_many_tasks_a_mate_takes_and_no_other_setting() {
     }
 }
 
+#[test]
+fn a_phone_can_only_read_the_crew_lanes_snapshot() {
+    let path = "/v1/workspaces/2/crew/lanes";
+    assert!(allowed_for(DeviceKind::Phone, &Method::GET, path));
+    for method in [Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
+        assert!(!allowed_for(DeviceKind::Phone, &method, path));
+    }
+    for path in [
+        "/v1/crew/debug?workspace=2",
+        "/v1/crew/events?workspace=2",
+        "/v1/workspaces/2/crew/map",
+        "/v1/workspaces/2/crew/bounds",
+        "/v1/workspaces/2/crew/lanes/extra",
+    ] {
+        assert!(
+            !allowed_for(DeviceKind::Phone, &Method::GET, path),
+            "{path}"
+        );
+    }
+}
+
 /// Every route the iPhone app calls, read from its Swift, is one a phone
 /// may call. A route added to the app but not to `allowed` fails here, not
 /// on the owner's phone as "That's only available on the Mac."

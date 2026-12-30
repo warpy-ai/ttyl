@@ -89,6 +89,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/workspaces/{n}/memory", get(project_memory))
         .route("/v1/workspaces/{n}/tree", get(tree::workspace_tree))
         .route("/v1/workspaces/{n}/tree/read", get(tree::workspace_read))
+        .route("/v1/workspaces/{n}/crew/lanes", get(crew_lanes))
         .route(
             "/v1/workspaces/{n}/crew/map",
             get(crew_map_file).put(save_crew_map).delete(reset_crew_map),
@@ -1829,6 +1830,52 @@ async fn crew_debug(
         out.today = Some(core.crew_today(n, since)?);
     }
     Ok(Json(out))
+}
+
+/// Project the debug snapshot onto the fields available to paired phones.
+async fn crew_lanes(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    use serde_json::json;
+
+    let snapshot = core.crew_debug(n, 200)?;
+    let stages: Vec<_> = snapshot
+        .stages
+        .into_iter()
+        .map(|stage| {
+            let mates: Vec<_> = stage
+                .mates
+                .into_iter()
+                .map(|mate| json!({"mate_id": mate.mate_id, "busy": mate.busy, "run": mate.run}))
+                .collect();
+            json!({"stage": stage.stage, "mates": mates, "queued": stage.queued})
+        })
+        .collect();
+    let leases: Vec<_> = snapshot
+        .leases
+        .into_iter()
+        .map(|lease| {
+            let mut view = json!({
+                "mate_id": lease.mate_id,
+                "stage": lease.stage,
+                "run": lease.run,
+                "run_tag": lease.run_tag,
+                "task": lease.task,
+            });
+            if let Some(wait) = lease.wait {
+                view["wait"] = json!({"on": wait.on, "note": wait.note});
+            }
+            view
+        })
+        .collect();
+    Ok(Json(json!({
+        "workspace": snapshot.workspace,
+        "crew": snapshot.crew,
+        "stages": stages,
+        "leases": leases,
+        "events": snapshot.events,
+    })))
 }
 
 /// Holds or releases a stage of the crew map (#948).

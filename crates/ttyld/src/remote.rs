@@ -300,6 +300,7 @@ pub fn allowed(method: &Method, path: &str) -> bool {
             // or undoing a steer stays on the Mac.
             | ("GET" | "POST", ["v1", "workspaces", _, "router", "chat"])
             | ("POST", ["v1", "workspaces", _, "router", "asks", _])
+            | ("GET", ["v1", "workspaces", _, "crew", "lanes"])
             // How many tasks each of its mates works on at once: the one
             // workspace setting a phone changes. The rest (`PUT
             // /v1/workspaces/{n}`: folders, variables) stays on the Mac.
