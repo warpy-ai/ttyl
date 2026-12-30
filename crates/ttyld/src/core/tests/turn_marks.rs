@@ -10,6 +10,9 @@ use ttyl_api::api::{
 /// just handed, sent at 1000 and delivered at 2000.
 fn asked(f: &Fixture) -> (String, u64, String) {
     let a = new(&f.core);
+    // Let session startup initialize timing before the fake worker connects.
+    f.core
+        .wait_started(&a.id, std::time::Duration::from_secs(10));
     let (conn, mut rx) = connect(&f.core, &a.id);
     f.core.send(to(&[&a.id], "what's 2 + 2?")).unwrap();
     let (_, meta) = events(&mut rx).pop().expect("delivered");
@@ -214,7 +217,6 @@ async fn a_turn_for_no_known_message_has_no_message_marks() {
 async fn stats_first_output_waits_for_content_not_the_first_frame() {
     let f = fixture();
     let (mate, conn, msg) = asked(&f);
-    f.core.lock().live.get_mut(&mate).unwrap().timing.begin();
 
     // A frame with nothing in it opens the turn but isn't output.
     f.core
