@@ -3,8 +3,8 @@ import TtylKit
 
 /// A mate's conversation among the others in its project. Swipe sideways
 /// for the next one, or pick it in the bar under the composer, where `+`
-/// starts another. Pinch in to zoom out to the honeycomb of every mate; tap
-/// a bubble, or spread two fingers, to zoom back into one.
+/// starts another. Pinch in for project lanes or the honeycomb. Tap a mate
+/// or spread two fingers to zoom back into its chat.
 struct MatePager: View {
     @EnvironmentObject var model: AppModel
     /// The mate on screen.
@@ -27,6 +27,11 @@ struct MatePager: View {
 
     init(start: String) {
         _current = State(initialValue: start)
+        #if DEBUG
+        if Demo.isOn && CommandLine.arguments.contains("-demoLanes") {
+            _overview = State(initialValue: true)
+        }
+        #endif
         _scrolled = State(initialValue: start)
     }
 
@@ -394,12 +399,8 @@ private extension View {
     }
 }
 
-/// Zoomed out: one hive per project, as pages that slide sideways. The
-/// project you came from is first on screen, the mate you came from in its
-/// middle with a white ring and its project's other mates around it, then an
-/// add cell. The computer's name sits on top and the page dots under the
-/// comb; under them, the name and project of the mate in the middle. Tap a
-/// mate to open it in the pager; × goes home.
+/// Zoomed out: swipe between projects, tap a mate or spread to reopen the
+/// focused chat. The original honeycomb stays available from the header.
 struct CombOverview: View {
     @EnvironmentObject var model: AppModel
     /// The mate the pinch zoomed out of.
@@ -410,6 +411,7 @@ struct CombOverview: View {
     var onAdd: (Int) -> Void = { _ in }
     /// The project on screen.
     @State private var page: Int?
+    @State private var lanes = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Every project with mates, the one you came from first.
@@ -450,18 +452,37 @@ struct CombOverview: View {
                     Spacer()
                 }
                 computer
+                HStack {
+                    Spacer()
+                    Button { lanes.toggle() } label: {
+                        Image(systemName: lanes ? "circle.hexagongrid" : "list.bullet")
+                            .frame(width: 44, height: 44)
+                    }
+                    .foregroundStyle(Theme.text)
+                    .accessibilityLabel(lanes ? t("Honeycomb") : t("Lanes"))
+                }
             }
             .padding(.horizontal, 12)
             .padding(.top, 4)
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
                     ForEach(projects, id: \.self) { n in
-                        HoneycombView(mates: mates(of: n), centerId: hive(n), onOpen: onOpen,
-                                      onSpread: { if let m = middle(n) { onOpen(m) } },
-                                      spacing: 100, base: 72, falloff: 260,
-                                      pans: false, onAdd: { onAdd(n) })
-                            .containerRelativeFrame(.horizontal)
-                            .id(n)
+                        Group {
+                            if lanes {
+                                ProjectLanes(n: n, active: shown == n, focus: middle(n)?.id,
+                                             open: onOpen, add: { onAdd(n) })
+                                    .simultaneousGesture(MagnifyGesture().onEnded { v in
+                                        if Pinch.spreads(v.magnification), let m = middle(n) { onOpen(m) }
+                                    })
+                            } else {
+                                HoneycombView(mates: mates(of: n), centerId: hive(n), onOpen: onOpen,
+                                              onSpread: { if let m = middle(n) { onOpen(m) } },
+                                              spacing: 100, base: 72, falloff: 260,
+                                              pans: false, onAdd: { onAdd(n) })
+                            }
+                        }
+                        .containerRelativeFrame(.horizontal)
+                        .id(n)
                     }
                 }
                 .scrollTargetLayout()
@@ -469,12 +490,15 @@ struct CombOverview: View {
             .scrollTargetBehavior(.paging)
             .scrollPosition(id: $page)
             .scrollIndicators(.hidden)
-            .scrollDisabled(projects.count < 2)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .frame(maxHeight: .infinity)
             dots(projects, shown)
+                .padding(.top, lanes ? 8 : 0)
                 .padding(.bottom, 10)
-            caption(middle(shown), project: shown)
-                .padding(.bottom, 28)
+            if !lanes {
+                caption(middle(shown), project: shown)
+                    .padding(.bottom, 28)
+            }
         }
         .background(Theme.deep.ignoresSafeArea())
         .onAppear { page = model.board.mates[from]?.workspace ?? projects.first }
