@@ -425,7 +425,7 @@ enum Start {
 }
 
 /// A worker started outside any mate, in its own process group, its output
-/// read as it comes. Killed with everything it started when dropped: a
+/// read as it comes. Stopped with everything it started when dropped: a
 /// missed deadline drops it.
 struct Running {
     child: tokio::process::Child,
@@ -680,8 +680,9 @@ async fn read_lines(
 /// How long an agent the worker stopped may take to finish shutting down
 /// after the worker is gone. Gemini CLI takes about 0.3 s from SIGTERM to
 /// exit; Antigravity, OpenCode and Cursor under 0.03 s (measured
-/// 2026-12-02).
-const GRACE: Duration = Duration::from_secs(2);
+/// 2026-12-02). Claude Code takes under a second, or up to 25 s while it
+/// renews the owner's login, which a kill in the middle would lose.
+const GRACE: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 30 });
 
 /// The worker's process group: it and every process it started, so nothing
 /// a call started outlives it.
@@ -700,22 +701,29 @@ impl Group {
     fn release_holding<T: Send + 'static>(mut self, keep: T) {
         let Some(pgid) = self.0.take() else { return };
         std::thread::spawn(move || {
-            let until = Instant::now() + GRACE;
-            while signal("-0", pgid) && Instant::now() < until {
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            signal("-KILL", pgid);
+            kill_after_grace(pgid);
             drop(keep);
         });
     }
 }
 
 impl Drop for Group {
+    /// Told to stop now, killed after [`GRACE`].
     fn drop(&mut self) {
         if let Some(pgid) = self.0 {
-            signal("-KILL", pgid);
+            if signal("-TERM", pgid) {
+                std::thread::spawn(move || kill_after_grace(pgid));
+            }
         }
     }
+}
+
+fn kill_after_grace(pgid: u32) {
+    let until = Instant::now() + GRACE;
+    while signal("-0", pgid) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    signal("-KILL", pgid);
 }
 
 /// Sends `sig` to process group `pgid`; false when the group is gone, and
@@ -929,6 +937,29 @@ mod tests {
         }
         assert!(!alive(), "the call's child outlived its deadline");
         assert_eq!(audited(&core, &id)[0]["error"], "no answer in 0.5 s");
+    }
+
+    /// The agent may be renewing its login: a kill in the middle loses it.
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn past_the_deadline_the_agent_may_still_finish_up() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (core, id) = fixture(
+            tmp.path(),
+            "(trap 'sleep 0.3; : > renewed; exit' TERM; : > ready; while :; do sleep 0.05; done) & wait",
+        );
+        let err = core
+            .quick_call(&id, lantern(Duration::from_millis(500)))
+            .await
+            .unwrap_err();
+        assert!(err.is_timeout());
+        let quick = tmp.path().join("data/quick");
+        assert!(quick.join("ready").exists() && !quick.join("renewed").exists());
+        let until = Instant::now() + GRACE;
+        while !quick.join("renewed").exists() && Instant::now() < until {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(quick.join("renewed").exists(), "killed before it was done");
     }
 
     #[tokio::test]

@@ -1109,6 +1109,47 @@ describe('plugins', () => {
     worker.close()
   })
 
+  const noLogin = { type: 'assistant', parent_tool_use_id: null, error: 'authentication_failed', message: { content: [{ type: 'text', text: 'Failed to authenticate' }] } }
+
+  test('a turn that a stale Claude Code fails for want of a sign-in runs again on a fresh one', async () => {
+    let tries = 0
+    const { hub, worker, runs } = setup(
+      async (_, ctx) => {
+        if (++tries > 1) return 'done'
+        ctx.emit(noLogin)
+        return 'Failed to authenticate'
+      },
+      undefined,
+      'subscription',
+    )
+    worker.deliver('first', meta('m_1'))
+    await worker.idle()
+    expect(tries).toBe(2)
+    expect(runs.length).toBe(2)
+    const said = hub.requests.filter((r) => r.type === 'signed_out' || r.type === 'reply')
+    expect(said).toEqual([{ type: 'reply', msg_id: 'm_1', text: 'done' }])
+    worker.close()
+  })
+
+  test('a turn that lost its sign-in halfway does not run twice', async () => {
+    let tries = 0
+    const { hub, worker } = setup(
+      async (_, ctx) => {
+        tries++
+        ctx.emit({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text: 'On it' }] } })
+        ctx.emit(noLogin)
+        return 'Failed to authenticate'
+      },
+      undefined,
+      'subscription',
+    )
+    worker.deliver('first', meta('m_1'))
+    await worker.idle()
+    expect(tries).toBe(1)
+    expect(hub.requests).toContainEqual({ type: 'signed_out', msg_id: 'm_1' })
+    worker.close()
+  })
+
   test('a command can be the first message after a restart', async () => {
     const seen: string[] = []
     const { hub, worker, make } = setup(async (text) => {

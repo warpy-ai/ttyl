@@ -468,6 +468,12 @@ const REFRESH_MS: i64 = 30 * 60 * 1000;
 /// until then, and a sign-in from a terminal tells ttyld nothing.
 const SIGNED_OUT_MS: i64 = 60 * 1000;
 const ASK_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long an agent that was asked may take to end by itself. Claude Code
+/// can be renewing the owner's login, which it gives up to 25 s; killed in
+/// the middle, the login is lost and every Claude on the machine is signed
+/// out. With nothing to renew it ends in under a second (measured
+/// 2026-12-29).
+const LEAVE: Duration = Duration::from_secs(30);
 const MAX_PROBES: usize = 3;
 
 /// A model as an agent named it, in its own terms (`gpt-5.5`, not
@@ -537,6 +543,10 @@ impl Connection {
                 // the session it refused to before.
                 if self.account == Some(Account::Disconnected) {
                     self.account = None;
+                    // A new connection: a worker's agent from before the
+                    // sign-in may still hold the old login.
+                    self.generation += 1;
+                    self.signed_out = false;
                 }
                 self.success = Some((now, asked));
                 self.failures = 0;
@@ -836,7 +846,12 @@ impl Catalog {
     ) {
         let mut current = generation;
         let mut lists = None;
-        let command = |args: &[&str]| probe_command(program, args, &self.cwd, path_var);
+        let command = |args: &[&str]| {
+            let mut c = probe_command(program, args, &self.cwd, path_var);
+            // Even a ttyld that quits leaves Claude Code to end by itself (`LEAVE`).
+            c.kill_on_drop(a.id != "claude");
+            c
+        };
         let result = tokio::time::timeout(ASK_TIMEOUT, async {
             let before = account(a, &command).await;
             current = self
@@ -1135,10 +1150,10 @@ async fn account(a: &Agent, command: &impl Fn(&[&str]) -> tokio::process::Comman
     if a.id != "claude" {
         return Account::Unknown;
     }
-    let Ok(out) = command(&["auth", "status"]).output().await else {
+    let Ok(mut p) = Lines::start(command(&["auth", "status"])) else {
         return Account::Unknown;
     };
-    let Ok(status) = serde_json::from_slice::<Value>(&out.stdout) else {
+    let Ok(status) = serde_json::from_str::<Value>(&p.rest().await) else {
         return Account::Unknown;
     };
     match status["loggedIn"].as_bool() {
@@ -1302,12 +1317,52 @@ async fn ask(
 #[error("RPC failed with code {0}")]
 struct RpcError(i64);
 
-/// A child speaking JSON lines on stdio; killed when dropped.
+/// A child speaking JSON lines on stdio. Dropped, its stdin closes and it
+/// has [`LEAVE`] to end by itself, then is killed.
 struct Lines {
-    _child: tokio::process::Child,
+    /// Taken only by `drop`.
+    io: Option<Io>,
     account_changed: bool,
+}
+
+struct Io {
+    child: tokio::process::Child,
     stdin: tokio::process::ChildStdin,
     out: tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+}
+
+impl Drop for Lines {
+    fn drop(&mut self) {
+        let Some(Io {
+            mut child,
+            stdin,
+            out,
+        }) = self.io.take()
+        else {
+            return;
+        };
+        drop(stdin);
+        // Without a runtime ttyld is quitting.
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        runtime.spawn(async move {
+            // Still read: a closed pipe would end it early.
+            let mut out = out.into_inner();
+            let mut sink = tokio::io::sink();
+            let ended = tokio::time::timeout(LEAVE, async {
+                tokio::select! {
+                    _ = tokio::io::copy(&mut out, &mut sink) => {}
+                    _ = child.wait() => return,
+                }
+                let _ = child.wait().await;
+            })
+            .await;
+            if ended.is_err() {
+                let _ = child.kill().await;
+            }
+        });
+    }
 }
 
 impl Lines {
@@ -1316,23 +1371,36 @@ impl Lines {
         let stdin = child.stdin.take().context("no stdin")?;
         let out = BufReader::new(child.stdout.take().context("no stdout")?).lines();
         Ok(Lines {
-            _child: child,
+            io: Some(Io { child, stdin, out }),
             account_changed: false,
-            stdin,
-            out,
         })
+    }
+
+    fn io(&mut self) -> &mut Io {
+        self.io.as_mut().expect("only drop takes it")
+    }
+
+    /// All it prints until it ends.
+    async fn rest(&mut self) -> String {
+        let mut all = String::new();
+        while let Ok(Some(line)) = self.io().out.next_line().await {
+            all.push_str(&line);
+            all.push('\n');
+        }
+        all
     }
 
     async fn send(&mut self, v: Value) -> anyhow::Result<()> {
         let mut line = serde_json::to_vec(&v)?;
         line.push(b'\n');
-        self.stdin.write_all(&line).await?;
-        Ok(self.stdin.flush().await?)
+        let stdin = &mut self.io().stdin;
+        stdin.write_all(&line).await?;
+        Ok(stdin.flush().await?)
     }
 
     /// The next line that is JSON and passes `want`; others are skipped.
     async fn until(&mut self, want: impl Fn(&Value) -> bool) -> anyhow::Result<Value> {
-        while let Some(line) = self.out.next_line().await? {
+        while let Some(line) = self.io().out.next_line().await? {
             if let Ok(v) = serde_json::from_str::<Value>(&line) {
                 // Codex sends this reason once per start, for the account it
                 // already had: its workspace routing is ready.
