@@ -96,9 +96,15 @@ extension CrewLanes.Row {
             case "status":
                 let status = e.detail.prefix { $0 != ":" }
                 guard ["Working", "Blocked", "Done"].contains(String(status)) else { continue }
-                for id in Array(open.keys) { close(id, at: e.at) }
+                // A mate-wide update cannot identify one of several parallel claims.
+                // Keep those runs intact for their own handoffs and lease waits.
+                if e.run == nil && open.count > 1 { continue }
+                let target = e.run ?? open.keys.first ?? ""
+                let state: Stretch.State = status == "Blocked" ? .waiting : .running
+                if status != "Done", open[target]?.state == state { continue }
+                close(target, at: e.at)
                 if status != "Done" {
-                    open[""] = Stretch(start: e.at, end: now, state: status == "Blocked" ? .waiting : .running)
+                    open[target] = Stretch(start: e.at, end: now, state: state)
                 }
             case "handoff", "claim_done", "claim_lost", "claim_refused":
                 let failed = e.kind == "claim_lost" || e.kind == "claim_refused"

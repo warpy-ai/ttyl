@@ -54,4 +54,25 @@ final class CrewLanesTests: XCTestCase {
         XCTAssertEqual(tracks.map { $0.map(\.end) }, [[7], [8]])
         XCTAssertEqual(tracks.map { $0.map(\.state) }, [[.failed], [.done]])
     }
+
+    func testWorkingUpdatePreservesParallelHandoffAndWait() throws {
+        for run in ["null", #""one""#] {
+            let json = """
+            {"workspace":1,"crew":true,
+             "stages":[{"stage":"review","mates":[{"mate_id":"a","busy":true}],"queued":0}],
+             "leases":[{"mate_id":"a","stage":"review","run":"two","wait":{"on":"ci","note":"Checks"}}],
+             "events":[
+              {"seq":1,"at":1,"kind":"claim","mate_id":"a","run":"one","detail":""},
+              {"seq":2,"at":2,"kind":"claim","mate_id":"a","run":"two","detail":""},
+              {"seq":3,"at":3,"kind":"status","mate_id":"a","run":\(run),"detail":"Working: testing"},
+              {"seq":4,"at":4,"kind":"handoff","mate_id":"a","run":"one","detail":""}]}
+            """
+            let board = try Wire.decoder().decode(CrewLanes.self, from: Data(json.utf8))
+            let row = try XCTUnwrap(CrewLanes.rows(roster, project: 1, snapshot: board).first)
+            let tracks = row.tracks(since: 0, now: 10)
+            XCTAssertEqual(tracks.map { $0.map(\.start) }, [[1], [2]])
+            XCTAssertEqual(tracks.map { $0.map(\.end) }, [[4], [10]])
+            XCTAssertEqual(tracks.map { $0.map(\.state) }, [[.done], [.waiting]])
+        }
+    }
 }

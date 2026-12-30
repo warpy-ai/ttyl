@@ -42,7 +42,7 @@ struct ProjectLanes: View {
                     }.accessibilityLabel("Add mate")
                 }.padding(.vertical, 2)
                 if live != nil {
-                    Picker("Time window", selection: $minutes) {
+                    Picker(t("Time window"), selection: $minutes) {
                         Text("30m").tag(30)
                         Text("2h").tag(120)
                         Text("8h").tag(480)
