@@ -11,6 +11,8 @@ mod folders;
 mod hotkeys;
 mod language;
 mod launch;
+#[cfg(target_os = "macos")]
+mod mac_alerts;
 mod menus;
 #[cfg(target_os = "macos")]
 mod native_settings;

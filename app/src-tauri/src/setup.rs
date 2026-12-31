@@ -306,13 +306,8 @@ pub async fn request_permission(app: AppHandle, id: String) -> Result<String, St
             return Ok(s.to_owned());
         }
         "notifications" => {
-            use tauri_plugin_notification::NotificationExt;
-            app.notification()
-                .builder()
-                .title("ttyl")
-                .body(ttyl_api::i18n::tr("This is how your mates will reach you."))
-                .show()
-                .map_err(|e| e.to_string())?;
+            let body = ttyl_api::i18n::tr("This is how your mates will reach you.");
+            crate::alerts::post(&app, "ttyl", body, None, None)?;
         }
         other => return Err(format!("unknown permission {other}")),
     }
