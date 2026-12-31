@@ -15,7 +15,7 @@
   "license": "Apache-2.0",
   "dependencies": {
     "clsx": "^2.1.1",
-    "lucide-react": "^1.94.0",
+    "lucide-react": "^1.96.0",
     "marked": "^18",
     "motion": "^15.0.3",
     "prism-react-renderer": "^2.4.1",
@@ -29,9 +29,9 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",
-    "vite": "^8.4.5"
+    "vite": "^8.4.6"
   }
 }
