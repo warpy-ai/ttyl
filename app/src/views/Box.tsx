@@ -1064,13 +1064,13 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   }, [terms, subTabs])
   // A Terminal tab and the shell it holds: the "+" menu, Mod+T, the header's
   // Terminal row and `/view term` all land here.
-  const openTerm = (kind: 'shell' | 'run' | 'nvim' = 'shell', command?: string) => {
+  const openTerm = () => {
     const tab = nextSurfaceTab(subTabs, 'terminal')
     claim.current = tab
     setSubTabs((t) => withTab(t, tab))
     setSubActive(tab)
     setTakesKeys(true)
-    void bridge.api('POST', `/v1/mates/${mateId}/terms`, { kind, ...(command ? { command } : {}) }).catch(() => {
+    void bridge.api('POST', `/v1/mates/${mateId}/terms`, { kind: 'shell' }).catch(() => {
       if (claim.current === tab) claim.current = null
       setSubTabs((t) => t.filter((x) => x !== tab))
       setSubActive((at) => (at === tab ? (sim ? SIM_TAB : DETAILS_TAB) : at))
@@ -1173,7 +1173,6 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     return bridge.onAskView(mateId, (view, keep, term) => {
       if (view === 'stream') return setTakesKeys(false)
       if (view === 'new-terminal') openTerm()
-      else if (view === 'nvim') openTerm('nvim')
       else showTerm(term)
       if (keep) setTakesKeys(false)
     })

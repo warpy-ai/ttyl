@@ -34,12 +34,6 @@ function KindIcon({ kind, size = 16 }: { kind: TermView['kind'] | 'stream'; size
         <path d="M7 4.5v15l12-7.5z" />
       </svg>
     )
-  if (kind === 'nvim')
-    return (
-      <svg {...p}>
-        <path d="M4 6h10M4 12h6M4 18h10M18 5v14M16 5h4M16 19h4" />
-      </svg>
-    )
   return (
     <svg {...p}>
       <path d="M5 7l5 5-5 5M12 18h7" />
@@ -70,33 +64,28 @@ export function SessionPane({ bridge, state, mate, focused, ringed, mateKey, exp
   // Where your keys are, as the side panel has it (lib/pane-view.ts).
   const shown = useShownView(mate.id)
 
-  // Chat, Terminal and Neovim are one control: a button that shows where you
-  // are, and a short menu of the session's views and what you can open. Each
+  // Chat and Terminal are one control: a button that shows where you are, and a short menu of the session's views and what you can open. Each
   // row asks the box for a view; its side panel answers (views/Box.tsx).
   const [menu, setMenu] = useState(false)
-  // Run a command… and Neovim… ask in the menu itself before they open.
-  const [asking, setAsking] = useState<null | 'run' | 'nvim'>(null)
+  // Run a command… asks in the menu itself before it opens.
+  const [asking, setAsking] = useState(false)
   const [draft, setDraft] = useState('')
   const setMenuOpen = (o: boolean) => {
     setMenu(o)
-    if (!o) (setAsking(null), setDraft(''))
+    if (!o) (setAsking(false), setDraft(''))
   }
   const ask = (view: PaneView, term?: string) => void bridge.askView(mate.id, view, term ? { term } : undefined).catch(() => {})
-  // A command to run, or a file for nvim: ttyld opens the term and the side
-  // panel picks it up as a Terminal tab of its own (lib/term-tabs.ts).
-  const open = async (kind: 'shell' | 'run' | 'nvim', command?: string) => {
-    if (!command) return ask(kind === 'nvim' ? 'nvim' : 'new-terminal')
-    await bridge.api('POST', `/v1/mates/${mate.id}/terms`, { kind, command }).catch(() => {})
-  }
+  // A command to run: ttyld opens the term and the side panel picks it up as
+  // a Terminal tab of its own (lib/term-tabs.ts).
+  const run = (command: string) => void bridge.api('POST', `/v1/mates/${mate.id}/terms`, { kind: 'run', command }).catch(() => {})
   const choose = (act: () => void) => () => {
     setMenuOpen(false)
     act()
   }
   const viewName = shown === 'terminal' ? t('Terminal') : t('Chat')
-  const views: { kind: 'stream' | 'shell' | 'nvim'; name: string; command: string; on: boolean; go(): void }[] = [
+  const views: { kind: 'stream' | 'shell'; name: string; command: string; on: boolean; go(): void }[] = [
     { kind: 'stream', name: t('Chat'), command: '/view chat', on: shown === 'chat', go: () => ask('stream') },
     { kind: 'shell', name: t('Terminal'), command: '/view term', on: shown === 'terminal', go: () => ask('terminal') },
-    { kind: 'nvim', name: t('nvim'), command: '/view nvim', on: false, go: () => ask('nvim') },
   ]
   const tabs = (
     <HeaderMenu
@@ -112,20 +101,19 @@ export function SessionPane({ bridge, state, mate, focused, ringed, mateKey, exp
           className="session-ask"
           onSubmit={(e) => {
             e.preventDefault()
-            const command = draft.trim() || undefined
-            if (asking === 'run' && !command) return
-            const kind = asking
+            const command = draft.trim()
+            if (!command) return
             setMenuOpen(false)
-            void open(kind, command)
+            run(command)
           }}
         >
-          <KindIcon kind={asking} />
+          <KindIcon kind="run" />
           <input
             autoFocus
             className="mono"
             value={draft}
-            placeholder={asking === 'run' ? t('bun run dev') : t('a file, or empty for the folder')}
-            aria-label={asking === 'run' ? t('Command to run') : t('File to open in Neovim')}
+            placeholder={t('bun run dev')}
+            aria-label={t('Command to run')}
             onChange={(e) => setDraft(e.target.value)}
           />
         </form>
@@ -154,7 +142,7 @@ export function SessionPane({ bridge, state, mate, focused, ringed, mateKey, exp
               <KindIcon kind="shell" /> {t('New terminal')} <kbd className="key">{keyLabel('Mod+T')}</kbd>
             </button>
           )}
-          <button role="menuitem" onClick={() => setAsking('run')}>
+          <button role="menuitem" onClick={() => setAsking(true)}>
             <KindIcon kind="run" /> {t('Run a command…')}
           </button>
         </>

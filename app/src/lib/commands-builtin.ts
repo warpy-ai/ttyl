@@ -268,11 +268,9 @@ const VIEWS = new Map<string, PaneView>([
   ['stream', 'stream'],
   ['term', 'terminal'],
   ['terminal', 'terminal'],
-  ['nvim', 'nvim'],
-  ['neovim', 'nvim'],
 ])
 
-/** `/view stream | term | nvim`: the panel view it names, or null. */
+/** `/view stream | term`: the panel view it names, or null. */
 export function parseView(args: string): PaneView | null {
   return VIEWS.get(args.trim().toLowerCase()) ?? null
 }
@@ -281,22 +279,21 @@ export function parseView(args: string): PaneView | null {
 const view: SlashCommand = {
   name: 'view',
   needsMate: true,
-  description: t("Show the addressed mate's stream, terminal or Neovim in its box"),
-  usage: 'chat | term | nvim',
+  description: t("Show the addressed mate's stream or terminal in its box"),
+  usage: 'chat | term',
   source: 'builtin',
   complete(args) {
     const out: ArgSuggestion[] = [
       { value: 'chat', label: 'chat', hint: t('its replies') },
       { value: 'term', label: 'term', hint: t('its terminal, or a new one') },
-      { value: 'nvim', label: 'nvim', hint: t('Neovim on its folder') },
     ]
     return out.filter((o) => o.value.startsWith(args.trim().toLowerCase()))
   },
   async run(args, ctx) {
     const ids = ctx.targets.filter((id) => ctx.state.mates.some((m) => m.id === id))
-    if (ids.length !== 1) return { error: t('Address one mate first (@name or {mod}number), then /view stream, term or nvim.', { mod: keyLabel('Mod+') }) }
+    if (ids.length !== 1) return { error: t('Address one mate first (@name or {mod}number), then /view stream or term.', { mod: keyLabel('Mod+') }) }
     const pane = parseView(args)
-    if (!pane) return { error: args.trim() ? t('/view {view}? Try stream, term or nvim.', { view: args.trim() }) : t('Which view? /view stream, term or nvim') }
+    if (!pane) return { error: args.trim() ? t('/view {view}? Try stream or term.', { view: args.trim() }) : t('Which view? /view stream or term') }
     await ctx.bridge.askView(ids[0]!, pane, { keep: true })
   },
 }

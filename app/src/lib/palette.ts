@@ -270,7 +270,6 @@ export function paletteActions(
     out.push({ id: 'show-stream', group: 'Windows', label: t('Show stream'), hint: name, run: () => h.view(p, 'stream') })
     out.push({ id: 'show-terminal', group: 'Windows', label: t('Show terminal'), hint: name, run: () => h.view(p, 'terminal') })
     out.push({ id: 'new-terminal', group: 'Windows', label: t('New terminal'), hint: name, keys: hint('box-terminal'), run: () => h.view(p, 'new-terminal') })
-    out.push({ id: 'open-nvim', group: 'Windows', label: t('Open Neovim'), hint: name, run: () => h.view(p, 'nvim') })
   }
   out.push({ id: 'setup', group: 'Settings', label: t('Set up ttyl'), hint: t('the first-run steps again'), run: h.setup })
   out.push({ id: 'router', group: 'Settings', label: t('Captain model…'), hint: t('which agent picks the mate for a message with no target'), run: () => h.settings('router') })

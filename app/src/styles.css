@@ -2700,7 +2700,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .box.pane:not(.focused):not(:hover):not(:focus-within) .box-header :is(.box-views, .box-key) { display: none; }
 .box.pane .box-header .box-key { margin-left: 0; padding: 2px 6px; border-radius: 6px; background: var(--p-raised); font: 400 11px/16px var(--mono); color: var(--text-dim); }
 .box.pane .messages { padding: 4px var(--pane-x) 16px; }
-/* The view menu: Chat, Terminal and nvim, each with the command that picks it. */
+/* The view menu: Chat and Terminal, each with the command that picks it. */
 .session-switch > .menu { width: 250px; padding: 4px; border-radius: 14px; background: var(--p-raised); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); }
 .session-switch > .menu button { height: 34px; gap: 10px; padding: 0 10px; border-radius: 10px; font-size: 14px; color: var(--text-dim); }
 .session-switch > .menu button[aria-checked='true'] { background: var(--p-ring); color: var(--text); }
@@ -3256,8 +3256,8 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
   .box-main > :not(.box-stream), .box-stream > :not(.card) { transition: none; }
 }
 
-/* The header keeps two controls and a close: one switch for Stream,
-   terminals and Neovim, and one menu for the rest. The switch shows the
+/* The header keeps two controls and a close: one switch for Stream
+   and terminals, and one menu for the rest. The switch shows the
    view you are in; the menu and the close show only on the focused box or
    under the pointer, as Rex's pane controls do. */
 .header-menu { position: relative; flex: none; display: inline-flex; }

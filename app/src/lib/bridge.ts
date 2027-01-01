@@ -38,13 +38,13 @@ export type ManageTab =
 /** What you can do with a route after it sent its message. */
 export type RouteMove = 'undo' | 'reassign'
 
-/** What a box's panel can show from Mod+K: its stream, its terminal, or a new terminal or Neovim tab. */
+/** What a box's panel can show from Mod+K: its stream, its terminal, or a new terminal tab. */
 export interface SimDevice {
   udid: string
   name: string
 }
 
-export type PaneView = 'stream' | 'terminal' | 'new-terminal' | 'nvim'
+export type PaneView = 'stream' | 'terminal' | 'new-terminal'
 
 export interface FolderInfo {
   exists: boolean
@@ -319,7 +319,7 @@ export interface Bridge extends Shell {
   onAskRole(mateId: string, cb: () => void): () => void
   /**
    * Shows a mate's box with this view in its panel (Mod+K "Show terminal",
-   * "Open Neovim"…). `keep` leaves the keyboard where it is, as `/view` in
+   * "New terminal"…). `keep` leaves the keyboard where it is, as `/view` in
    * the input bar does: a terminal it shows doesn't take it.
    */
   askView(id: string, view: PaneView, opts?: { keep?: boolean; term?: string }): Promise<void>

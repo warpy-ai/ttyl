@@ -221,7 +221,7 @@ describe('the Inbox column (Mod+B, ⌘K “Inbox column”)', () => {
   })
 })
 
-describe("⌘K's panel views (“Show terminal”, “Open Neovim”…)", () => {
+describe("⌘K's panel views (“Show terminal”, “New terminal”…)", () => {
   test('the box hears the view it was asked for, once it listens, out from under a sheet', async () => {
     const stage = createStage(shell, () => [mate('m1', 2), mate('h1', 2, 'm1')], { kind: 'settings', tab: 'workspaces', workspace: 1 })
     await stage.bridge.askView('m1', 'terminal')
@@ -230,11 +230,11 @@ describe("⌘K's panel views (“Show terminal”, “Open Neovim”…)", () =>
     const off = stage.bridge.onAskView('m1', (v) => got.push(v))
     expect(got).toEqual(['terminal'])
     // A helper's ask goes to its parent's box.
-    await stage.bridge.askView('h1', 'nvim')
-    expect(got).toEqual(['terminal', 'nvim'])
+    await stage.bridge.askView('h1', 'new-terminal')
+    expect(got).toEqual(['terminal', 'new-terminal'])
     off()
     await stage.bridge.askView('m2', 'stream')
-    expect(got).toEqual(['terminal', 'nvim'])
+    expect(got).toEqual(['terminal', 'new-terminal'])
   })
 
   test('/view keeps the keyboard where it is: the box shows the view without taking focus', async () => {
