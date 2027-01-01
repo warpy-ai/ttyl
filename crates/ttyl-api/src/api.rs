@@ -2551,6 +2551,7 @@ pub struct RoleView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TermView {
     pub id: String,
+    /// The mate it belongs to, or `router.<n>` for the Captain of workspace `n`.
     pub mate_id: String,
     /// `shell`, `run`, `nvim` or `login`.
     pub kind: String,
