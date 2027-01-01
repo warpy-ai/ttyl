@@ -2,9 +2,10 @@ import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react
 import type { Bridge } from '../lib/bridge.ts'
 import { mergeArtifact } from '../lib/artifacts.ts'
 import { t } from '../lib/i18n/index.ts'
-import { keyIndex, matches } from '../lib/keys.ts'
+import { keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { hashQuery, insertLink, matchLinkables, mateLinkables } from '../lib/linkables.ts'
-import { artifactRefSegments, trimUrl, type Refs, type Segment } from '../lib/refs.ts'
+import { githubRef } from '../lib/pulls.ts'
+import { artifactRefSegments, githubUrl, trimUrl, type Refs, type Segment } from '../lib/refs.ts'
 import type { CaptainArtifact, RouterChatRef } from '../lib/routerChat.ts'
 import { label } from '../lib/store.ts'
 import type { ArtifactView, MateView } from '../lib/types.ts'
@@ -151,17 +152,25 @@ function pinnedByName(refs: RouterChatRef[] = []): Map<string, { id: string; tit
  * else the newest of that name in the workspace. Anything it doesn't know
  * stays plain text, as it does in a box.
  */
-export function captainRefs({ bridge, mates, artifacts, refs, onOpen }: {
+export function captainRefs({ bridge, mates, artifacts, refs, onOpen, onPull }: {
   bridge: Bridge
   mates: ReadonlyMap<number, MateView>
   artifacts: ReplyArtifacts
   refs?: RouterChatRef[]
   onOpen?: (id: string) => void
+  /** Opens a pull request or an issue in the Captain's side panel, as a mate's box does. */
+  onPull?: (repo: string, n: number) => void
 }): Refs {
   const pinned = pinnedByName(refs)
   return {
-    url: (href) => ({ title: href, href, label: href, open: () => void bridge.openUrl(href).catch(() => {}) }),
+    url: (href) => {
+      const gh = onPull && githubRef(href)
+      const out = () => void bridge.openUrl(href).catch(() => {})
+      if (!gh) return { title: href, href, label: href, open: out }
+      return { title: `${href}\n${t('Opens in the side panel. {mod}-click for GitHub.', { mod: keyLabel('Mod') })}`, href, label: href, open: (how) => (how?.meta ? out() : onPull(gh.repo, gh.n)) }
+    },
     hash: (n, repo) => {
+      if (repo && onPull) return { title: t('Open {ref} in the side panel. {mod}-click for GitHub.', { mod: keyLabel('Mod'), ref: `${repo}#${n}` }), open: (how) => (how?.meta ? void bridge.openUrl(githubUrl(repo, n)).catch(() => {}) : onPull(repo, n)) }
       const mate = repo ? undefined : mates.get(n)
       if (!mate || !onOpen) return null
       return { title: t('Open {name}', { name: label(mate) }), open: () => onOpen(mate.id) }

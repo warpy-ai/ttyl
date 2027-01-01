@@ -7153,6 +7153,49 @@ async fn step_output_over_the_socket() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_workspace_has_terminals_of_its_own() {
+    use ttyl_api::api::{OpenTerm, TermView};
+    let f = fixture();
+    let dir = f._dir.path().join("project");
+    std::fs::create_dir_all(&dir).unwrap();
+    for n in [1, 2] {
+        f.core
+            .put_workspace(
+                n,
+                PutWorkspace {
+                    dirs: Some(vec![dir.display().to_string()]),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+    }
+    let mate = f.core.create(CreateMate::default()).unwrap();
+    let opened = f.core.open_workspace_term(2, &OpenTerm::default()).unwrap();
+    assert_eq!(opened.mate_id, "router.2");
+    assert_eq!(opened.opened_by, "owner");
+
+    // Listed for its own workspace, not for another or for a mate.
+    let listed: Vec<TermView> = api_json(&f.core, "/v1/workspaces/2/terms").await;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, opened.id);
+    let other: Vec<TermView> = api_json(&f.core, "/v1/workspaces/1/terms").await;
+    assert!(other.is_empty());
+    let mates: Vec<TermView> = api_json(&f.core, &format!("/v1/mates/{}/terms", mate.id)).await;
+    assert!(mates.is_empty());
+
+    // A sign-in needs an agent to sign in.
+    let login = OpenTerm {
+        kind: Some("login".into()),
+        ..Default::default()
+    };
+    assert!(f.core.open_workspace_term(2, &login).is_err());
+
+    // They go with the workspace.
+    f.core.remove_workspace(2).unwrap();
+    assert!(f.core.list_workspace_terms(2).unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn session_terminals_over_the_socket() {
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message as WsMessage;

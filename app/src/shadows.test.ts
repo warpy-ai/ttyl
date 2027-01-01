@@ -7,7 +7,7 @@ import { join } from 'node:path'
 
 const CARDS: Record<string, string[]> = {
   'styles.css': [
-    '.pill', '.bar', '.bar.expanded', '.ask-strip', '.box.focused', '.huddle', '.tile.tile-drop > .box.pane',
+    '.pill', '.bar', '.bar.expanded', '.ask-strip', '.box.focused', '.huddle', '.tile.tile-drop > .box.pane', '.tile.tile-drop > .router-panel',
     '.queue-strip', '.route-strip', '.attach-strip', '.bar.drop-over', '.hosts-fleet', '.call-stage',
     '.window.focus-mode .window-bar .bar',
     '.window-bar .bar', ':root.light .window-bar .bar',

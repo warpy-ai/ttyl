@@ -31,13 +31,14 @@ import {
   type TreeView,
 } from '../lib/files.ts'
 import { t } from '../lib/i18n/index.ts'
+import { captainOf } from '../lib/scope.ts'
 import { Reply } from '../components/Reply.tsx'
 import { ImageViewer } from '../components/ImageViewer.tsx'
 import './files.css'
 
 interface Props {
   bridge: Pick<Bridge, 'api' | 'revealTreeFile' | 'fileDiagram'>
-  /** The mate whose folders these are: the tree shows nothing else. */
+  /** Whose folders these are, a mate's id or the Captain's (lib/scope.ts): the tree shows nothing else. */
   mate: string
   scope: string
   hidden: boolean
@@ -169,7 +170,7 @@ function Files({ bridge, mate, hidden }: Props) {
         ) : !Array.isArray(roots) ? (
           <ErrorRow error={roots.error} depth={0} />
         ) : roots.length === 0 ? (
-          <div className="fsurf-note">{t('This mate works in no folder.')}</div>
+          <div className="fsurf-note">{captainOf(mate) === null ? t('This mate works in no folder.') : t('This workspace has no folder.')}</div>
         ) : (
           roots.map((r) => (
             <div key={r} className="fsurf-root" role="group" aria-label={r}>
@@ -200,7 +201,7 @@ function iconFor(name: string) {
 function ErrorRow({ error, depth }: { error: string; depth: number }) {
   return (
     <div className="fsurf-note fsurf-error" role="alert" style={{ paddingLeft: pad(depth) + 12 }}>
-      {error === 'refused' ? t('ttyld refused this path: it is outside the mate’s folders.') : error}
+      {error === 'refused' ? t('ttyld refused this path: it is outside the folders shown here.') : error}
     </div>
   )
 }

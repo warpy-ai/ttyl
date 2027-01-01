@@ -12,7 +12,8 @@
 //      own action instead, such as opening an existing tab.
 //   2. `surfaceTabId(kind, n)` and `parseSurfaceTab(id)` are the tab ids, if
 //      you need to open or find one yourself.
-// Open tabs are remembered per mate (`loadPanel` / `savePanel`).
+// Open tabs are remembered per panel (`loadPanel` / `savePanel`): a mate's id,
+// or the Captain's `router.<n>` (lib/panel.ts).
 
 import type { ReactNode } from 'react'
 import { parsePullTab } from './pulls.ts'
@@ -69,43 +70,44 @@ export function nextSurfaceTab(tabs: string[], kind: SurfaceKind): string {
 /** Where the panel sits: beside the conversation, or under it. */
 export type Dock = 'side' | 'bottom'
 
-const KEY = (mate: string) => `ttyl.panel-tabs.${mate}`
+const KEY = (scope: string) => `ttyl.panel-tabs.${scope}`
 const DOCK_KEY = 'ttyl.panel-dock'
 
 /** Tabs whose content the panel can bring back on its own: the others (artifacts, subagents, helpers) need live state. */
 export const persistable = (id: string) =>
-  id === 'artifacts' || id === 'crew' || id === 'journal' || parseSurfaceTab(id) != null || parsePullTab(id) != null
+  id === 'details' || id === 'artifacts' || id === 'crew' || id === 'journal' || parseSurfaceTab(id) != null || parsePullTab(id) != null
 
 export interface SavedPanel {
   tabs: string[]
-  /** The tab in front when the panel was last open. */
+  /** The tab in front. */
   last: string | null
+  open: boolean
 }
 
 /** Saves before #800 hold the Details, Artifacts and Crew tabs every panel
- * used to open with; read once, those drop, and they come back only when asked. */
-const VERSION = 2
+ * used to open with; read once, those drop, and they come back only when asked.
+ * Version 2 kept Details outside the tabs. */
+const VERSION = 3
 const OLD_DEFAULTS = ['details', 'artifacts', 'crew']
 
-export function loadPanel(mate: string): SavedPanel {
+export function loadPanel(scope: string): SavedPanel {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY(mate)) ?? 'null')
+    const raw = JSON.parse(localStorage.getItem(KEY(scope)) ?? 'null')
     const saved: string[] = Array.isArray(raw?.tabs) ? raw.tabs.filter((t: unknown): t is string => typeof t === 'string') : []
-    const tabs = raw?.v === VERSION ? saved : saved.filter((t) => !OLD_DEFAULTS.includes(t))
-    // Details is the base view, not a tab (#850): saves that listed it drop it.
-    const open = tabs.filter((t) => t !== 'details')
-    const last = typeof raw?.last === 'string' && (open.includes(raw.last) || raw.last === 'details') ? raw.last : null
-    return { tabs: open, last }
+    const dropped = raw?.v === VERSION ? [] : raw?.v === 2 ? ['details'] : OLD_DEFAULTS
+    const tabs = [...new Set(saved.filter((t) => !dropped.includes(t) && persistable(t)))]
+    const last = typeof raw?.last === 'string' && tabs.includes(raw.last) ? raw.last : null
+    return { tabs, last, open: raw?.open === true }
   } catch {
-    return { tabs: [], last: null }
+    return { tabs: [], last: null, open: false }
   }
 }
 
-export function savePanel(mate: string, tabs: string[], active: string | null, last: string | null) {
+export function savePanel(scope: string, s: { tabs: readonly string[]; active: string | null; open: boolean }) {
   try {
-    const keep = tabs.filter(persistable)
-    const front = active ?? last
-    localStorage.setItem(KEY(mate), JSON.stringify({ v: VERSION, tabs: keep, last: front && (keep.includes(front) || front === 'details') ? front : null }))
+    const tabs = s.tabs.filter(persistable)
+    const last = s.active && tabs.includes(s.active) ? s.active : null
+    localStorage.setItem(KEY(scope), JSON.stringify({ v: VERSION, tabs, last, open: s.open && tabs.length > 0 }))
   } catch {}
 }
 

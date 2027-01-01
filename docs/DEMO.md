@@ -25,7 +25,7 @@ Open the router panel, the feed and the Crew view and look for anything real: no
 
 `scripts/demo.sh` opens `?crew&team&story`. The page starts at rest: six idle mates, an empty router, an empty crew board, no merge cards. Reload the page to reset it; saying a new goal also starts over. Source: `app/src/lib/demo-story.ts`.
 
-Before you hit record: open the side panel (the button in the router header) on the Crew tab, and pick **Last 30 min** in Lanes so the bars use the width.
+Before you hit record: open the Captain's side panel (the button in its header, or ⌥⌘B) and press C for Crew, and pick **Last 30 min** in Lanes so the bars use the width.
 
 | Beat | You do | What happens |
 | --- | --- | --- |

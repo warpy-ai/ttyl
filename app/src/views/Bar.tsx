@@ -105,6 +105,8 @@ interface Props {
   /** The box with the focus ring: Mod+K's panel views act on it. */
   ringed?: string | null
   /** The workspace's call, when on: what you send with no name goes to everyone in it, in its tone. */
+  /** Whether the Captain is pinned here; absent where there is none beside the boxes. */
+  captainPinned?: boolean
   call?: CallMode | null
 }
 
@@ -125,7 +127,7 @@ const TEXT_ONE_LINE_H = 32
 /** The box keys the input bar applies to the addressed mate's box. */
 const BOX_KEYS = ['addressed-keyboard', 'addressed-minimize', 'addressed-hide', 'addressed-expand', 'addressed-focus', 'addressed-archive', 'addressed-sessions'] as const
 
-export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorkspace = () => {}, shows = () => false, ringed = null, call = null }: Props) {
+export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorkspace = () => {}, shows = () => false, ringed = null, call = null, captainPinned }: Props) {
   // ---- drafts: one per mate, kept across restarts (docs/DESIGN.md, "Drafts") ----
   const key = draftKey(target)
   const lastKey = useRef(key)
@@ -1197,6 +1199,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         lastRoute: movableRoute && routeLine(movableRoute, nameOfMate),
         proposals: otherProposals.length,
         panel: open.find((m) => m.id === ringed),
+        captainPinned,
         peers: hosts.peers.length,
         crew: crewBox,
       },
@@ -1249,6 +1252,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         crew: (m, view) => void bridge.askCrew(m.id, view),
         crewFull: () => void bridge.showCrew(),
         crewMap: (n) => (bridge.setWorkspace(n), void bridge.showCrew(null, 'map').catch(() => {})),
+        pinRouter: () => bridge.toggleRouterPin(),
         router: () => (wsList.get(workspace)?.crew ? bridge.showRouter() : void bridge.showManage('workspaces', workspace, undefined, 'crew')),
         chatWith: () => void toggleChatWith(bridge, workspace, wsList.get(workspace)),
       },

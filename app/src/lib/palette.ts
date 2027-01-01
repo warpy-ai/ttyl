@@ -89,6 +89,8 @@ export interface PaletteHooks {
   crewMap(n: number): void
   /** The router panel with the caret in its field; where Crew is off, the Crew map to turn it on (#663). */
   router(): void
+  /** Pins the Captain to its own column, or unpins it (#1089). */
+  pinRouter(): void
   /** Chat with, the other way for this workspace (R6); Router only turns Crew on. */
   chatWith(): void
 }
@@ -195,6 +197,8 @@ export function paletteActions(
     peers?: number
     /** The active workspace's box whose Crew tab Mod+K opens; where Crew is off the tab offers the switch. */
     crew?: MateView
+    /** Where the active workspace has a Captain beside its boxes: whether it is pinned. */
+    captainPinned?: boolean
   },
   h: PaletteHooks,
 ): PaletteAction[] {
@@ -253,6 +257,14 @@ export function paletteActions(
     out.push({ id: `ws-memory:${n}`, group: 'Workspaces', label: t('Open {project} memory', { project: projectName(n, o.names) }), hint: t('what every mate there knows, in Finder'), run: () => h.openMemory({ workspace: n }) })
   // The router panel (Mod+0, #663); where Crew is off it opens the Crew map, to turn it on.
   out.push({ id: 'router-panel', group: 'Windows', label: t('Captain'), hint: t('give the Captain a task; it hands it to the crew'), keys: hint('router'), run: h.router })
+  if (o.captainPinned !== undefined)
+    out.push({
+      id: 'router-pin',
+      group: 'Windows',
+      label: o.captainPinned ? t('Unpin the Captain') : t('Pin the Captain'),
+      hint: o.captainPinned ? t('it joins the other panels, and moves and resizes as they do') : t('it keeps its own column, left of the other panels'),
+      run: h.pinRouter,
+    })
   out.push({ id: 'chat-with', group: 'Windows', label: t('Switch Chat with'), hint: t('Mates and Captain, or Captain only'), keys: hint('chat-with'), run: h.chatWith })
   // The Crew tab has no key of its own yet (brief #644, open decision 1).
   const c = o.crew
@@ -270,7 +282,6 @@ export function paletteActions(
     out.push({ id: 'show-stream', group: 'Windows', label: t('Show stream'), hint: name, run: () => h.view(p, 'stream') })
     out.push({ id: 'show-terminal', group: 'Windows', label: t('Show terminal'), hint: name, run: () => h.view(p, 'terminal') })
     out.push({ id: 'new-terminal', group: 'Windows', label: t('New terminal'), hint: name, keys: hint('box-terminal'), run: () => h.view(p, 'new-terminal') })
-    out.push({ id: 'open-nvim', group: 'Windows', label: t('Open Neovim'), hint: name, run: () => h.view(p, 'nvim') })
   }
   out.push({ id: 'setup', group: 'Settings', label: t('Set up ttyl'), hint: t('the first-run steps again'), run: h.setup })
   out.push({ id: 'router', group: 'Settings', label: t('Captain model…'), hint: t('which agent picks the mate for a message with no target'), run: () => h.settings('router') })

@@ -1088,6 +1088,9 @@ fn host_allowlist() {
         (Method::PATCH, "/v1/workspaces/2"),
         (Method::DELETE, "/v1/workspaces/2"),
         (Method::POST, "/v1/workspaces/2/team"),
+        // The Captain's own terminals stay on the Mac.
+        (Method::GET, "/v1/workspaces/2/terms"),
+        (Method::POST, "/v1/workspaces/2/terms"),
         (Method::PUT, "/v1/defaults"),
         (Method::PUT, "/v1/appearance"),
         (Method::POST, "/v1/app/action"),

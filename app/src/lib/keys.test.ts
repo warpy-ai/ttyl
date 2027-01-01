@@ -6,6 +6,7 @@ import type { Bridge, Shell } from './bridge.ts'
 import { setLocaleForTests } from './i18n/index.ts'
 import { isolate } from './testing.ts'
 import * as stageModule from './stage.ts'
+import { dropTabs, panelStore } from './panel.ts'
 import * as keys from './keys.ts'
 import { chord, chordId, hint, keyLabel, KEYS, pressOf, SCOPES, setPlatformForTests, type KeyDef, type KeyId, type KeyPress, type Platform, type Scope } from './keys.ts'
 import { paletteActions, type PaletteHooks } from './palette.ts'
@@ -437,6 +438,14 @@ for (const platform of ['mac', 'linux'] as const)
           const menu = $('.switcher input')
           if (menu) await press(menu, 'Esc')
           return document.body
+        }
+        case 'panel': {
+          // With nothing open the panel lists what it can open, and its first row has the keyboard.
+          await box('c_demo6')
+          await act(async () => panelStore(bridge, 'c_demo6').apply((s) => dropTabs(s, s.tabs)))
+          if (!$('.box.focused .sub-launch')) await press(document.body, 'Alt+Mod+B')
+          await until(() => $('.box.focused .sub-launch button'))
+          return $('.box.focused .sub-launch button')!
         }
         case 'sessions':
           await box('c_demo6')

@@ -38,13 +38,13 @@ export type ManageTab =
 /** What you can do with a route after it sent its message. */
 export type RouteMove = 'undo' | 'reassign'
 
-/** What a box's panel can show from Mod+K: its stream, its terminal, or a new terminal or Neovim tab. */
+/** What a box's panel can show from Mod+K: its stream, its terminal, or a new terminal tab. */
 export interface SimDevice {
   udid: string
   name: string
 }
 
-export type PaneView = 'stream' | 'terminal' | 'new-terminal' | 'nvim'
+export type PaneView = 'stream' | 'terminal' | 'new-terminal'
 
 export interface FolderInfo {
   exists: boolean
@@ -319,7 +319,7 @@ export interface Bridge extends Shell {
   onAskRole(mateId: string, cb: () => void): () => void
   /**
    * Shows a mate's box with this view in its panel (Mod+K "Show terminal",
-   * "Open Neovim"…). `keep` leaves the keyboard where it is, as `/view` in
+   * "New terminal"…). `keep` leaves the keyboard where it is, as `/view` in
    * the input bar does: a terminal it shows doesn't take it.
    */
   askView(id: string, view: PaneView, opts?: { keep?: boolean; term?: string }): Promise<void>
@@ -339,6 +339,14 @@ export interface Bridge extends Shell {
   routerFocused(): void
   /** Mod+0 from the router panel: closes it, and the keyboard goes back to the input bar. */
   hideRouter(): void
+  /**
+   * Pins the Captain of the workspace you are in to its own column on the
+   * left, or unpins it: then it is a panel among the others, that tiles,
+   * moves, resizes and hides as they do (#1089). Either way it shows.
+   */
+  toggleRouterPin(): void
+  /** The workspaces with Crew on, from the workspace list: the ones with a Captain. */
+  setCrewOn(workspaces: number[]): void
   /** The workspaces set to Chat with › Router only with Crew on (R2, #668), from the workspace list. */
   setRouterOnly(workspaces: number[]): void
   /** Router only: back from a peek to the router's chat. */

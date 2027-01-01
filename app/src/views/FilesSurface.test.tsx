@@ -199,6 +199,6 @@ describe('the Files surface', () => {
     const refuse = { ...b.bridge, api: async () => Promise.reject(new Error('403 Forbidden: outside the mate’s folders')) }
     await act(async () => root.render(createElement(FilesSurface, { bridge: refuse, mate: 'c_demo3', scope: '3', hidden: false })))
     const alert = host.querySelector('[role="alert"]')!
-    expect(alert.textContent).toBe('ttyld refused this path: it is outside the mate’s folders.')
+    expect(alert.textContent).toBe('ttyld refused this path: it is outside the folders shown here.')
   })
 })

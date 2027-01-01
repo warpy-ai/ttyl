@@ -23,6 +23,13 @@ import { IssueTab } from './IssueTab.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
 import { keyLabel, modDown } from '../lib/keys.ts'
 
+/** Who a tab's words go to. */
+export interface Recipient {
+  name: string
+  /** Rejects when it could not be sent. */
+  send(text: string): Promise<unknown>
+}
+
 type View = 'summary' | 'files' | 'conversation'
 
 const STATE_WORD = { open: t('Open'), draft: t('Draft'), merged: t('Merged'), closed: t('Closed') } as const
@@ -63,16 +70,14 @@ export function PullTab({
   bridge,
   repo,
   n,
-  mateId,
-  mateName,
+  to,
   refs,
 }: {
   bridge: Bridge
   repo: string
   n: number
-  /** The box's mate: line notes and "fix the checks" go to it. */
-  mateId: string
-  mateName: string
+  /** Whose panel it is, a mate or the Captain: line notes and "fix the checks" go to it. */
+  to: Recipient
   refs?: Refs
 }) {
   const { pr, setPr, error, loading, reload } = usePull(bridge, repo, n)
@@ -101,7 +106,7 @@ export function PullTab({
   const tell = async (text: string, what: string) => {
     setActError(null)
     try {
-      await bridge.api('POST', '/v1/messages', { targets: { ids: [mateId] }, text, via: 'box' })
+      await to.send(text)
       setSent(what)
       setTimeout(() => setSent(null), 2500)
       return true
@@ -113,7 +118,7 @@ export function PullTab({
 
   // GitHub numbers issues and pull requests alike: not a pull request
   // means it is probably an issue.
-  if (!pr && error?.missing) return <IssueTab bridge={bridge} repo={repo} n={n} mateId={mateId} mateName={mateName} refs={refs} />
+  if (!pr && error?.missing) return <IssueTab bridge={bridge} repo={repo} n={n} to={to} refs={refs} />
   if (!pr) {
     return (
       <div className="sub-body pr-empty">
@@ -202,7 +207,7 @@ export function PullTab({
               {failing.length > 0 && (pr.state === 'open' || pr.state === 'draft') && (
                 <button
                   className="pr-btn"
-                  title={t('Send {name} the failing checks and ask it to fix them', { name: mateName })}
+                  title={t('Send {name} the failing checks and ask it to fix them', { name: to.name })}
                   onClick={() =>
                     void tell(
                       t('The checks on {ref} are failing: {checks}. Read their logs, fix the cause on `{branch}`, push, and tell me what it was.', {
@@ -214,7 +219,7 @@ export function PullTab({
                     )
                   }
                 >
-                  {sent === 'checks' ? t('Sent to {name}', { name: mateName }) : t('Ask {name} to fix the checks', { name: mateName })}
+                  {sent === 'checks' ? t('Sent to {name}', { name: to.name }) : t('Ask {name} to fix the checks', { name: to.name })}
                 </button>
               )}
             </div>
@@ -259,14 +264,14 @@ export function PullTab({
               if (await tell(notesMessage(pr.repo, pr.number, notes), 'notes')) setNotes([])
             }}
           >
-            {tn(notes.length, 'Send {n} note to {name}', 'Send {n} notes to {name}', { name: mateName })}
+            {tn(notes.length, 'Send {n} note to {name}', 'Send {n} notes to {name}', { name: to.name })}
           </button>
           <button className="link" onClick={() => setNotes([])}>
             {t('discard')}
           </button>
         </div>
       )}
-      {sent === 'notes' && <div className="sub-foot dim">{t('Notes sent to {name}.', { name: mateName })}</div>}
+      {sent === 'notes' && <div className="sub-foot dim">{t('Notes sent to {name}.', { name: to.name })}</div>}
       {actError && <div className="sub-foot sub-error">{actError}</div>}
       {view === 'conversation' &&
         (pr.can_act ? (

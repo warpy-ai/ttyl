@@ -7,6 +7,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import type { Refs } from '../lib/refs.ts'
 import type { IssueDetail } from '../lib/types.ts'
 import { ago, issuePath, issueTask } from '../lib/pulls.ts'
+import type { Recipient } from './PullTab.tsx'
 import { Reply } from './Reply.tsx'
 import { t } from '../lib/i18n/index.ts'
 
@@ -14,15 +15,13 @@ export function IssueTab({
   bridge,
   repo,
   n,
-  mateId,
-  mateName,
+  to,
   refs,
 }: {
   bridge: Bridge
   repo: string
   n: number
-  mateId: string
-  mateName: string
+  to: Recipient
   refs?: Refs
 }) {
   const [issue, setIssue] = useState<IssueDetail | null>(null)
@@ -109,18 +108,18 @@ export function IssueTab({
           <div className="pr-row">
             <button
               className="pr-btn primary"
-              title={t('Send {name} this issue as its next task', { name: mateName })}
+              title={t('Send {name} this issue as its next task', { name: to.name })}
               onClick={async () => {
                 setError(null)
                 try {
-                  await bridge.api('POST', '/v1/messages', { targets: { ids: [mateId] }, text: issueTask(issue), via: 'box' })
+                  await to.send(issueTask(issue))
                   setGiven(true)
                 } catch (e) {
                   setError(String((e as Error).message ?? e))
                 }
               }}
             >
-              {given ? t('Given to {name}', { name: mateName }) : t('Give to {name}', { name: mateName })}
+              {given ? t('Given to {name}', { name: to.name }) : t('Give to {name}', { name: to.name })}
             </button>
           </div>
         )}

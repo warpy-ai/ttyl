@@ -7,29 +7,30 @@
 // where a helper does, under its own words.
 // Everything shown here comes from the model and is plain text.
 
-import { useEffect, useRef, useState, type ReactNode, type SetStateAction, type UIEvent } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type UIEvent } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { agentOf, modelLabel } from '../lib/agents.ts'
 import { label, useMessages } from '../lib/store.ts'
-import type { ApprovalView, ArtifactComment, ArtifactKind, ArtifactView, MateView, Status, SubagentDetail, SubagentStatus } from '../lib/types.ts'
+import type { ApprovalView, ArtifactKind, ArtifactView, MateView, Status, SubagentDetail, SubagentStatus } from '../lib/types.ts'
 import { AgentIcon } from './AgentIcon.tsx'
 import { Reply } from './Reply.tsx'
 import type { Refs } from '../lib/refs.ts'
-import { isIssue, onIssueMarked, parsePullTab } from '../lib/pulls.ts'
+import { onIssueMarked, parsePullTab } from '../lib/pulls.ts'
 import { PullTab } from './PullTab.tsx'
 import { ChangesTab } from './ChangesTab.tsx'
 import { parseChangesTab } from '../lib/changes.ts'
 import { ArtifactGlyph, ArtifactTab } from './ArtifactTab.tsx'
-import type { ArtifactDraft } from '../lib/artifactDraft.ts'
-import { imageType, parseArtifactTab, type ArtifactTab as ArtTab } from '../lib/artifacts.ts'
-import { JOURNAL_TAB, JournalGlyph } from './Journal.tsx'
+import { imageType, parseArtifactTab } from '../lib/artifacts.ts'
+import { JOURNAL_TAB } from './Journal.tsx'
 import { SIM_TAB } from './Simulator.tsx'
 import { DETAILS_TAB } from '../lib/details.ts'
 import { CREW_TAB } from '../lib/crew.ts'
 import { t, tn } from '../lib/i18n/index.ts'
-import { keyLabel, modDown } from '../lib/keys.ts'
-import { HeaderMenu } from '../views/HeaderMenu.tsx'
-import { SURFACES, parseSurfaceTab, type Dock, type SurfaceBackends, type SurfaceKind } from '../lib/surfaces.ts'
+import type { PanelArtifacts, PanelControl } from '../lib/panelHooks.ts'
+import type { SurfaceBackends } from '../lib/surfaces.ts'
+import type { PanelTab } from './PanelStrip.tsx'
+import { SidePanelShell } from './SidePanelShell.tsx'
+import { ARTIFACTS_TAB, commonTab, panelView } from './panelTabs.tsx'
 
 const STATUS_WORD: Record<SubagentStatus, string> = {
   running: t('running'),
@@ -165,41 +166,6 @@ function useNow(live: boolean): number {
   return now
 }
 
-/** A tab in the side panel: a helper or a quick agent. */
-/** A pull request's glyph: two branches joining. */
-function PrGlyph() {
-  return (
-    <svg className="pr-glyph" width="12" height="12" viewBox="0 0 16 16" aria-hidden>
-      <path
-        fill="currentColor"
-        d="M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z"
-      />
-    </svg>
-  )
-}
-
-/** A terminal's glyph: a prompt and a line, as the header switch draws it. */
-function TermGlyph() {
-  return (
-    <svg className="pr-glyph" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M5 7l5 5-5 5M12 18h7" />
-    </svg>
-  )
-}
-
-/** An issue's glyph: a dot in a ring. */
-function IssueGlyph() {
-  return (
-    <svg className="pr-glyph" width="12" height="12" viewBox="0 0 16 16" aria-hidden>
-      <path fill="currentColor" d="M8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z" />
-      <path fill="currentColor" d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Z" />
-    </svg>
-  )
-}
-
-/** The side panel's Artifacts tab: everything the mate has made, opened from the "+" menu. */
-export const ARTIFACTS_TAB = 'artifacts'
-
 const KIND_WORD: Record<ArtifactKind, string> = {
   doc: t('Doc'),
   code: t('Code'),
@@ -220,7 +186,7 @@ function updated(ms: number, now: number): string {
 }
 
 /** The Artifacts tab: the newest first, as a card you can open, the rest as rows. */
-function ArtifactsList({ bridge, artifacts, mateName, onOpen }: { bridge: Bridge; artifacts: ArtifactView[]; mateName: string; onOpen(a: ArtifactView): void }) {
+export function ArtifactsList({ bridge, artifacts, empty, foot, onOpen }: { bridge: Bridge; artifacts: ArtifactView[]; empty: string; foot: string; onOpen(a: ArtifactView): void }) {
   const now = Date.now()
   const [first, ...rest] = [...artifacts].sort((a, b) => b.updated_at - a.updated_at)
   const image = first?.kind === 'image' ? first : null
@@ -258,7 +224,7 @@ function ArtifactsList({ bridge, artifacts, mateName, onOpen }: { bridge: Bridge
           </div>
         </div>
       ) : (
-        <p className="dim side-art-empty">{t('Nothing yet. What {name} publishes shows here.', { name: mateName })}</p>
+        <p className="dim side-art-empty">{empty}</p>
       )}
       {rest.map((a) => (
         <button key={a.id} className="side-art-item" onClick={() => onOpen(a)}>
@@ -266,117 +232,30 @@ function ArtifactsList({ bridge, artifacts, mateName, onOpen }: { bridge: Bridge
           <span className="dim">{line(a)}</span>
         </button>
       ))}
-      {first && <p className="dim side-art-foot">{t('Everything {name} has made in this project.', { name: mateName })}</p>}
+      {first && <p className="dim side-art-foot">{foot}</p>}
     </div>
   )
 }
 
-/** A surface's name in the "+" menu and on its tab. */
-export function surfaceName(k: SurfaceKind): string {
-  return { browser: t('Browser'), terminal: t('Terminal'), files: t('Files'), diff: t('Diff'), pr: t('Issue or pull request'), linked: t('Linked items') }[k]
-}
-
-function tabOf(
-  id: string,
-  agents: SubagentDetail[],
-  helpers: MateView[],
-  artifacts: Map<string, ArtifactView>,
-): { name: string; title: string; icon: string; kind?: ArtifactKind; count?: number; dot: SubagentStatus | 'ask' | null } | null {
-  if (id === SIM_TAB) return { name: t('Simulator'), title: t('The booted iOS Simulator'), icon: 'list', dot: null }
-  if (id === ARTIFACTS_TAB) return { name: t('Artifacts'), title: t('Everything this mate has made'), icon: 'list', count: artifacts.size, dot: null }
-  if (id === DETAILS_TAB) return { name: t('Details'), title: t('Status, issues and pull requests, artifacts and background tasks'), icon: 'list', dot: null }
-  if (id === CREW_TAB) return { name: t('Crew'), title: t('How the team is working: its events as they happen'), icon: 'list', dot: null }
-  const surf = parseSurfaceTab(id)
-  if (surf) {
-    const name = surfaceName(surf.kind)
-    return { name: surf.n > 1 ? `${name} ${surf.n}` : name, title: name, icon: surf.kind === 'terminal' ? 'terminal' : 'list', dot: null }
-  }
-  if (id === JOURNAL_TAB) return { name: t('Journal'), title: t('One line per session it wrapped up'), icon: 'journal', dot: null }
-  const art = parseArtifactTab(id)
-  if (art) {
-    const a = artifacts.get(art)
-    return { name: a?.title ?? t('Artifact'), title: a?.title ?? t('Artifact'), icon: 'artifact', kind: a?.kind ?? 'doc', dot: null }
-  }
-  if (parseChangesTab(id)) return { name: t('Changes'), title: t('What this turn changed'), icon: 'list', dot: null }
-  const pr = parsePullTab(id)
-  if (pr) return { name: `#${pr.n}`, title: `${pr.repo}#${pr.n}`, icon: isIssue(`${pr.repo}#${pr.n}`) ? 'issue' : 'pr', dot: null }
+/** A mate's own tabs: a helper, or a quick agent. */
+function agentTab(id: string, agents: SubagentDetail[], helpers: MateView[]): PanelTab | null {
   const h = helpers.find((x) => x.id === id)
-  if (h) return { name: label(h), title: h.second_worker ? t('Extra worker {name}', { name: label(h) }) : t('Helper {name}', { name: label(h) }), icon: agentOf(h.model).id, dot: helperDot(h.status) }
-  const sub = agents.find((x) => x.id === id)
-  if (sub) return { name: subagentName(sub), title: sub.description, icon: 'claude', dot: sub.status }
+  if (h)
+    return {
+      id,
+      name: label(h),
+      title: h.second_worker ? t('Extra worker {name}', { name: label(h) }) : t('Helper {name}', { name: label(h) }),
+      label: t('Helper {name}', { name: label(h) }),
+      glyph: <AgentIcon agent={agentOf(h.model).id} size={12} />,
+      dot: <Dot status={helperDot(h.status)} />,
+    }
+  const a = agents.find((x) => x.id === id)
+  if (a) return { id, name: subagentName(a), title: a.description, label: t('Subagent {name}', { name: subagentName(a) }), glyph: <AgentIcon agent="claude" size={12} />, dot: <Dot status={a.status} /> }
   return null
 }
 
-export function SubagentPanel({
-  bridge,
-  mateId,
-  mateName,
-  agents,
-  helpers,
-  approvals,
-  renderApproval,
-  tabs,
-  active,
-  dots,
-  onPick,
-  onCloseTab,
-  onClose,
-  width,
-  refs,
-  artifacts,
-  artTabs,
-  drafts,
-  onArtTab,
-  comments,
-  journal,
-  details,
-  crew,
-  onOpenArtifact,
-  simulator,
-  surfaces,
-  onOpenSurface,
-  onOpenTab,
-  dock,
-  onDock,
-  wide,
-  onWide,
-  overflow,
-}: {
-  /** What backs each surface of the "+" menu; a kind without one is greyed out. */
-  surfaces: SurfaceBackends
-  /** The "+" menu picked a surface. */
-  onOpenSurface(kind: SurfaceKind): void
-  /** The "+" menu opens a built-in tab (Details, Artifacts, Crew, Journal) that isn't open. */
-  onOpenTab(id: string): void
-  dock: Dock
-  onDock(d: Dock): void
-  /** The panel is over the whole box. */
-  wide: boolean
-  onWide(w: boolean): void
-  /** The box's commands that used to sit in its header, as the "…" menu's items. */
-  overflow(close: () => void): ReactNode
-  /** The Simulator tab's content, while a simulator is booted (components/Simulator.tsx). */
-  simulator: ReactNode
-  /** Opens one of the mate's artifacts in its own tab. */
-  onOpenArtifact(a: ArtifactView): void
-  /** The journal tab's content (components/Journal.tsx). */
-  journal: ReactNode
-  /** The Details tab's content (components/Details.tsx). */
-  details?: ReactNode
-  /** The Crew tab's content (components/Crew.tsx), where Crew is on. */
-  crew?: ReactNode
-  /** The mate's artifacts at their newest, and what each artifact tab shows. */
-  artifacts: Map<string, ArtifactView>
-  artTabs: Record<string, ArtTab>
-  /** What the mate is writing now, by the artifact tab's id (lib/artifactDraft.ts). */
-  drafts: Record<string, ArtifactDraft>
-  onArtTab(id: string, tab: SetStateAction<ArtTab>): void
-  /** The comments on the mate's docs, by artifact id. */
-  comments: Map<string, ArtifactComment[]>
-  /** Set by the divider beside it. */
-  width: number
-  /** Links and #N references in the helper's words. */
-  refs?: Refs
+interface PanelProps {
+  panel: PanelControl
   bridge: Bridge
   mateId: string
   mateName: string
@@ -385,232 +264,84 @@ export function SubagentPanel({
   approvals: ApprovalView[]
   /** The box's approval card, for a helper that needs a yes. */
   renderApproval(a: ApprovalView, name: string): ReactNode
-  /** The subagents and helpers open as tabs, in the order they were opened. */
-  tabs: string[]
-  active: string
-  /** Tabs that came up on their own and haven't been looked at: a terminal a mate opened (#1086). */
-  dots?: Set<string>
-  onPick(id: string): void
-  onCloseTab(id: string): void
-  onClose(): void
-}) {
+  /** Links and #N references in the helper's words. */
+  refs?: Refs
+  /** What backs each surface of the "+" menu (components/PanelSurfaces.tsx). */
+  surfaces: SurfaceBackends
+  /** The mate's artifacts at their newest, and what each artifact tab shows. */
+  artifacts: Map<string, ArtifactView>
+  arts: PanelArtifacts
+  /** Each built-in tab's content. */
+  details: ReactNode
+  crew: ReactNode
+  journal: ReactNode
+  /** While a simulator this mate used is booted (components/Simulator.tsx). */
+  simulator: ReactNode
+  /** The box's commands that used to sit in its header, as the "…" menu's items. */
+  overflow(close: () => void): ReactNode
+}
+
+/** A mate's side panel: the shared one (components/SidePanelShell.tsx), with its helpers, subagents and Simulator. */
+export function SubagentPanel({ panel, bridge, mateId, mateName, agents, helpers, approvals, renderApproval, refs, surfaces, artifacts, arts, details, crew, journal, simulator, overflow }: PanelProps) {
   // A #N tab that turns out to be an issue swaps its glyph.
   const [, bump] = useState(0)
   useEffect(() => onIssueMarked(() => bump((x) => x + 1)), [])
-  const [plus, setPlus] = useState(false)
-  const [more, setMore] = useState(false)
-  // The tab in front stays in view when the strip scrolls.
-  const list = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    list.current?.querySelector('.sub-tab.on')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [active, tabs.length])
-  // With the "+" menu open, a surface's letter opens it (the key shown beside it).
-  useEffect(() => {
-    if (!plus) return
-    const down = (e: KeyboardEvent) => {
-      if (modDown(e) || e.altKey) return
-      const hit = SURFACES.find((s) => s.key.toLowerCase() === e.key.toLowerCase())
-      if (!hit || !surfaces[hit.kind]) return
-      e.preventDefault()
-      e.stopPropagation()
-      setPlus(false)
-      onOpenSurface(hit.kind)
-    }
-    window.addEventListener('keydown', down, true)
-    return () => window.removeEventListener('keydown', down, true)
-  }, [plus, surfaces, onOpenSurface])
-  const pull = parsePullTab(active)
-  const changesTurn = parseChangesTab(active)
-  const art = parseArtifactTab(active)
-  const artTab = art ? artTabs[art] : undefined
+  const active = panel.showing
   const helper = helpers.find((x) => x.id === active)
   const a = agents.find((x) => x.id === active)
-  const journalOn = active === JOURNAL_TAB
-  const listOn = active === ARTIFACTS_TAB
-  const detailsOn = active === DETAILS_TAB && details != null
-  const crewOn = active === CREW_TAB && crew != null
-  const simOn = active === SIM_TAB && simulator != null
-  const surf = parseSurfaceTab(active)
-  // Every open surface tab is drawn, and all but the one in front are
-  // hidden (#1086): a terminal's shell or a browser's page would otherwise
-  // be torn down on each tab switch. The other tabs keep today's behaviour.
-  const surfTabs = tabs.flatMap((id) => {
-    const kind = parseSurfaceTab(id)?.kind
-    const render = kind && surfaces[kind]?.render
-    return render ? [{ id, body: render(id, id === active) }] : []
-  })
-  const surfOn = surf != null && surfaces[surf.kind]?.render != null
-  const surfBody = surf && !surfOn ? <div className="sub-body"><div className="sub-live">{t('Not available yet')}</div></div> : undefined
-  if (!a && !helper && !pull && !changesTurn && !artTab && !journalOn && !listOn && !simOn && !detailsOn && !crewOn && !surfOn && surfBody == null) return null
-  const running = pull || changesTurn || artTab || journalOn || listOn || simOn || detailsOn || crewOn || surf != null ? false : helper ? helper.status === 'running' || helper.status === 'stalled' : a!.status === 'running'
-  const stop = () =>
-    void bridge.api('POST', helper ? `/v1/mates/${helper.id}/stop` : `/v1/mates/${mateId}/subagents/${a!.id}/stop`).catch(() => {})
-  // One view open (#800, the Quiet frame's side panel): its name and a close
-  // at the far right, no pills. Two or more: the strip of tabs.
-  // Details is the base view, never a tab (#850): it shows when no tab is in front.
-  const shown = tabs.flatMap((id) => {
-    const tab = id === DETAILS_TAB ? null : tabOf(id, agents, helpers, artifacts)
-    return tab ? [{ id, tab }] : []
-  })
-  const builtins = [DETAILS_TAB, ARTIFACTS_TAB, ...(crew != null ? [CREW_TAB] : []), JOURNAL_TAB].filter((id) => (id === DETAILS_TAB ? active !== DETAILS_TAB : !tabs.includes(id)))
-
+  const running = helper ? helper.status === 'running' || helper.status === 'stalled' : a?.status === 'running'
+  const stop = () => void bridge.api('POST', helper ? `/v1/mates/${helper.id}/stop` : `/v1/mates/${mateId}/subagents/${a!.id}/stop`).catch(() => {})
+  const titles = {
+    [DETAILS_TAB]: t('Status, issues and pull requests, artifacts and background tasks'),
+    [ARTIFACTS_TAB]: t('Everything this mate has made'),
+    [CREW_TAB]: t('How the team is working: its events as they happen'),
+    [JOURNAL_TAB]: t('One line per session it wrapped up'),
+    [SIM_TAB]: t('The booted iOS Simulator'),
+  }
+  const tabs = panel.state.tabs.flatMap((id) => commonTab(id, artifacts, titles) ?? agentTab(id, agents, helpers) ?? [])
+  const openArtifact = (x: ArtifactView) => arts.open({ id: x.id, version: x.latest })
+  const body = (id: string): ReactNode => {
+    if (id === SIM_TAB) return simulator
+    if (id === DETAILS_TAB) return details
+    if (id === CREW_TAB) return crew
+    if (id === JOURNAL_TAB) return journal
+    if (id === ARTIFACTS_TAB)
+      return (
+        <ArtifactsList
+          bridge={bridge}
+          artifacts={[...artifacts.values()]}
+          empty={t('Nothing yet. What {name} publishes shows here.', { name: mateName })}
+          foot={t('Everything {name} has made in this project.', { name: mateName })}
+          onOpen={openArtifact}
+        />
+      )
+    const art = parseArtifactTab(id)
+    if (art) return <ArtifactTab key={id} bridge={bridge} id={art} view={artifacts.get(art)} tab={arts.tabOf(art)} onTab={(next) => arts.setTab(art, next)} comments={arts.comments.get(art)} draft={arts.drafts[art]} />
+    const turn = parseChangesTab(id)
+    if (turn) return <ChangesTab key={id} bridge={bridge} mateId={mateId} turn={turn} />
+    const pull = parsePullTab(id)
+    if (pull) return <PullTab key={id} bridge={bridge} repo={pull.repo} n={pull.n} to={{ name: mateName, send: (text) => bridge.api('POST', '/v1/messages', { targets: { ids: [mateId] }, text, via: 'box' }) }} refs={refs} />
+    if (helper) return <HelperBody key={id} bridge={bridge} helper={helper} mateName={mateName} approval={approvals.find((x) => x.mate_id === id)} renderApproval={renderApproval} refs={refs} />
+    return a ? <SubagentBody key={id} bridge={bridge} mateId={mateId} mateName={mateName} a={a} refs={refs} /> : null
+  }
   return (
-    <aside
-      className={`sub-panel${wide ? ' wide' : ''}`}
-      data-dock={dock}
-      style={{ width }}
-      aria-label={surf ? surfaceName(surf.kind) : simOn ? t('Simulator') : crewOn ? t('Crew') : detailsOn ? t('Details') : listOn ? t('Artifacts') : journalOn ? t('Journal') : artTab ? t('Artifact {name}', { name: artifacts.get(art!)?.title ?? '' }) : changesTurn ? t('Changes') : pull ? t('Pull request {ref}', { ref: `${pull.repo}#${pull.n}` }) : helper ? t('Helper {name}', { name: label(helper) }) : t('Subagent {name}', { name: subagentName(a!) })}
-    >
-      <div className="sub-tabs">
-        <div className="sub-tab-list" ref={list}>
-        {detailsOn && <span className="sub-base">{t('Details')}</span>}
-        {shown.map(({ id, tab }) => (
-          <span key={id} className={`sub-tab${id === active ? ' on' : ''}`}>
-            <button className="sub-tab-pick" onClick={() => onPick(id)} title={tab.title}>
-              {tab.icon === 'list' ? null : tab.kind ? <ArtifactGlyph kind={tab.kind} size={12} /> : tab.icon === 'journal' ? <JournalGlyph /> : tab.icon === 'terminal' ? <TermGlyph /> : tab.icon === 'pr' ? <PrGlyph /> : tab.icon === 'issue' ? <IssueGlyph /> : <AgentIcon agent={tab.icon} size={12} />}
-              <span className="sub-name">{tab.name}</span>
-              {tab.count != null && <span className="sub-count">{tab.count}</span>}
-              {tab.dot && <Dot status={tab.dot} />}
-              {dots?.has(id) && <span className="tab-dot" aria-label={t('new')} />}
-            </button>
-            <button className="sub-tab-x" aria-label={t('Close {name}', { name: tab.name })} onClick={() => (id === SIM_TAB ? onClose() : onCloseTab(id))}>
-              ×
-            </button>
-          </span>
-        ))}
-        </div>
-        <HeaderMenu
-          open={plus}
-          setOpen={setPlus}
-          className="sub-plus sub-tool"
-          label={t('Open a surface')}
-          title={t('Open a surface')}
-          button={
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          }
-        >
-          <div className="menu-head">{t('Open a surface')}</div>
-          {SURFACES.map(({ kind, key }) => {
-            const on = surfaces[kind] != null
-            return (
-              <button
-                key={kind}
-                role="menuitem"
-                disabled={!on}
-                title={on ? undefined : t('Not available yet')}
-                onClick={() => (setPlus(false), onOpenSurface(kind))}
-              >
-                {surfaceName(kind)} <kbd className="key">{key}</kbd>
-              </button>
-            )
-          })}
-          {builtins.length > 0 && <hr />}
-          {builtins.map((id) => (
-            <button key={id} role="menuitem" onClick={() => (setPlus(false), onOpenTab(id))}>
-              {tabOf(id, agents, helpers, artifacts)!.name}
-            </button>
-          ))}
-        </HeaderMenu>
-        <span style={{ flex: 1 }} />
-        {running && (
+    <SidePanelShell
+      panel={panel}
+      tabs={tabs}
+      surfaces={surfaces}
+      views={[panelView(DETAILS_TAB), panelView(ARTIFACTS_TAB), panelView(CREW_TAB), panelView(JOURNAL_TAB), panelView(SIM_TAB, simulator ? undefined : t('None this mate used is running'))]}
+      body={body}
+      overflow={overflow}
+      tools={
+        running && (
           <button className="icon-btn" title={helper?.second_worker ? t('Stop what this worker is doing') : helper ? t('Stop what this helper is doing') : t('Stop this subagent')} aria-label={t('Stop')} onClick={stop}>
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
               <rect x="2.5" y="2.5" width="7" height="7" rx="1.5" fill="currentColor" />
             </svg>
           </button>
-        )}
-        <button
-          className={`icon-btn sub-tool${dock === 'bottom' ? ' on' : ''}`}
-          title={dock === 'bottom' ? t('Dock to the side') : t('Dock to the bottom')}
-          aria-label={dock === 'bottom' ? t('Dock to the side') : t('Dock to the bottom')}
-          onClick={() => onDock(dock === 'bottom' ? 'side' : 'bottom')}
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <rect x="3" y="4" width="18" height="16" rx="3" />
-            <path d={dock === 'bottom' ? 'M15 4v16' : 'M3 14h18'} />
-          </svg>
-        </button>
-        <button
-          className={`icon-btn sub-tool${wide ? ' on' : ''}`}
-          title={wide ? t('Shrink the panel') : t('Expand the panel')}
-          aria-label={wide ? t('Shrink the panel') : t('Expand the panel')}
-          aria-pressed={wide}
-          onClick={() => onWide(!wide)}
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d={wide ? 'M20 10h-6V4M4 14h6v6M14 10l7-7M3 21l7-7' : 'M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7'} />
-          </svg>
-        </button>
-        <HeaderMenu
-          open={more}
-          setOpen={setMore}
-          className="sub-more sub-tool"
-          label={t('More')}
-          title={t('More')}
-          button={
-            <svg width="15" height="15" viewBox="0 0 12 12" fill="currentColor" aria-hidden>
-              <circle cx="2.5" cy="6" r="1.1" />
-              <circle cx="6" cy="6" r="1.1" />
-              <circle cx="9.5" cy="6" r="1.1" />
-            </svg>
-          }
-        >
-          {surf && active && surfaces[surf.kind]?.menu?.(active, () => setMore(false))}
-          {overflow(() => setMore(false))}
-          <hr />
-          <button role="menuitem" onClick={() => (setMore(false), onClose())}>
-            {t('Close panel')} <kbd className="key">{keyLabel('Mod+[')}</kbd>
-          </button>
-        </HeaderMenu>
-        {detailsOn && (
-          <button className="icon-btn sub-close" aria-label={t('Close panel')} title={t('Close panel')} onClick={onClose}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </button>
-        )}
-      </div>
-      {surfTabs.map(({ id, body }) => (
-        <div key={id} className={`sub-surface${id === active ? ' on' : ''}`} style={{ display: id === active ? undefined : 'none' }}>
-          {body}
-        </div>
-      ))}
-      {surf ? (
-        // Its body is up above, kept mounted; `surfBody` is the note for a
-        // surface kind nothing backs yet.
-        surfBody
-      ) : simOn ? (
-        simulator
-      ) : detailsOn ? (
-        details
-      ) : crewOn ? (
-        crew
-      ) : listOn ? (
-        <ArtifactsList bridge={bridge} artifacts={[...artifacts.values()]} mateName={mateName} onOpen={onOpenArtifact} />
-      ) : journalOn ? (
-        journal
-      ) : art && artTab ? (
-        <ArtifactTab key={active} bridge={bridge} id={art} view={artifacts.get(art)} tab={artTab} onTab={(next) => onArtTab(art, next)} comments={comments.get(art)} draft={drafts[art]} />
-      ) : changesTurn ? (
-        <ChangesTab key={active} bridge={bridge} mateId={mateId} turn={changesTurn} />
-      ) : pull ? (
-        <PullTab key={active} bridge={bridge} repo={pull.repo} n={pull.n} mateId={mateId} mateName={mateName} refs={refs} />
-      ) : helper ? (
-        <HelperBody
-          key={helper.id}
-          bridge={bridge}
-          helper={helper}
-          mateName={mateName}
-          approval={approvals.find((x) => x.mate_id === helper.id)}
-          renderApproval={renderApproval}
-          refs={refs}
-        />
-      ) : (
-        <SubagentBody key={a!.id} bridge={bridge} mateId={mateId} mateName={mateName} a={a!} refs={refs} />
-      )}
-    </aside>
+        )
+      }
+    />
   )
 }
 

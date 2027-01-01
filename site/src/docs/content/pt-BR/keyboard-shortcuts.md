@@ -25,7 +25,7 @@ A versão curta: [[⌥Space]] pra trazer a janela e digitar, `@nome` ou [[⌘1]]
 | [[⌘1]]–[[⌘9]] | Troca pro parça 1–9 e abre a sessão dele. |
 | `@all` | Todo parça aberto em todo workspace, numa roda. |
 | `@workspace:N` | Só os parças do workspace N (ou `@workspace:nome`), numa roda. |
-| [[⌘0]] | A caixa de entrada. |
+| [[⌘0]] | O Capitão, fixado ou não, num workspace com o Crew ligado; de novo, de dentro do painel dele, fecha. Nos outros, a caixa de entrada. |
 | [[⌘N]] | Limpa o destino: a próxima mensagem começa um parça novo. |
 | [[@]] | O seletor. [[↑]] [[↓]] movem, [[⇥]] ou [[⏎]] escolhem. |
 | [[⌫]] com o campo vazio | Tira a última ficha de destino. |
@@ -70,13 +70,17 @@ A versão curta: [[⌥Space]] pra trazer a janela e digitar, `@nome` ou [[⌘1]]
 | --- | --- |
 | [[⌘`]] | Foca a próxima sessão aberta. |
 | [[⌘W]] / [[⌘M]] | Esconde a sessão focada. |
-| [[⌘T]] | Uma nova aba de terminal na sessão focada. |
-| [[⌃Tab]] | A próxima aba: Stream, depois os terminais. |
+| [[⌥⌘B]] | Abre ou fecha o [painel lateral](/docs/boxes-and-tiling/#the-side-panel), de um parça ou do Capitão. |
+| [[⌥⌘E]] | O painel lateral por cima da conversa inteira, ou de volta. |
+| [[⌘T]] | Uma nova aba de terminal no painel lateral. Com o painel aberto, a lista do `+`. |
+| [[⌃Tab]] | A próxima aba do painel lateral. |
+| [[⌘W]] no painel lateral | Fecha a aba da frente. |
+| [[⌘⇧T]] | Traz de volta a última aba que você fechou. |
 | [[⌘⇧E]] | Expande por cima da área das sessões, ou volta. |
 | [[⌘⇧F]] | Liga ou desliga o modo foco. |
 | [[⌥⌘A]] | Iguala todas as sessões e devolve uma expandida pro lugar. |
 | [[⌥⌘M]] | Esconde todas as sessões. De novo, sem nenhuma aparecendo, traz as mesmas de volta. |
-| [[⌘]]] / [[⌘[]] | Abre (ou próxima aba do) / fecha o painel lateral de ajudantes. |
+| [[⌘]]] / [[⌘[]] | Abre (ou próxima aba do) / fecha o painel lateral. |
 | [[⌘⇧W]] | Arquiva o parça (confirme no cartão). Numa aba de terminal: fecha a aba. |
 
 ## Voz {#voice}

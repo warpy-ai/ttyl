@@ -3,6 +3,7 @@
 // previewed and tested without ttyld. Each mate sees only its own roots.
 
 import type { FileRead, TreeEntry, TreeView } from './files.ts'
+import { captainOf } from './scope.ts'
 
 type Node = string | { [name: string]: Node }
 
@@ -49,6 +50,8 @@ function project(name: string): Node {
 
 /** Every demo mate works in one folder named for it; c_demo1 in two. */
 function rootsOf(mate: string): Record<string, Node> {
+  // The Captain sees its workspace's folders.
+  if (captainOf(mate) !== null) return { web: project('web'), api: project('api') }
   const name = mate.replace(/^c_/, '')
   if (mate === 'c_demo1') return { web: project('web'), api: project('api') }
   return { [name]: project(name) }

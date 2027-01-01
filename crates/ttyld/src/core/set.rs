@@ -145,6 +145,52 @@ impl super::Core {
             .map_err(term_err)
     }
 
+    /// The owner of a workspace's own terminals in [`crate::terms::Terms`]:
+    /// the Captain's panel opens them, and no mate's id looks like it.
+    pub fn captain_terms(n: u32) -> String {
+        format!("router.{n}")
+    }
+
+    /// Opens a terminal for the Captain's panel, in the workspace's first
+    /// folder (`POST /v1/workspaces/{n}/terms`).
+    pub fn open_workspace_term(
+        &self,
+        n: u32,
+        req: &ttyl_api::api::OpenTerm,
+    ) -> super::Result<ttyl_api::api::TermView> {
+        super::workspaces::check_n(n)?;
+        if req.kind.as_deref() == Some(crate::terms::LOGIN) {
+            return Err(super::CoreError::BadRequest(
+                "a sign-in belongs to a mate".into(),
+            ));
+        }
+        let cwd = super::workspaces::load(&self.lock().db, n)
+            .dirs
+            .into_iter()
+            .next()
+            .unwrap_or_default();
+        let env: Vec<_> = crate::terms::socket()
+            .map(|s| ("TTYL_SOCKET".to_owned(), s.display().to_string()))
+            .into_iter()
+            .collect();
+        self.terms
+            .open(
+                &Self::captain_terms(n),
+                req,
+                &cwd,
+                &env,
+                "owner",
+                crate::util::now_ms(),
+                self.event_sender(),
+            )
+            .map_err(term_err)
+    }
+
+    pub fn list_workspace_terms(&self, n: u32) -> super::Result<Vec<ttyl_api::api::TermView>> {
+        super::workspaces::check_n(n)?;
+        Ok(self.terms.list(&Self::captain_terms(n)))
+    }
+
     /// Runs the sign-in of the mate's agent in a terminal of the mate's, for
     /// the owner to finish in the chat. The command is ttyld's own; the
     /// agent keeps the credential and ttyl never sees it (rule 2).

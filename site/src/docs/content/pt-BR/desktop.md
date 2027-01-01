@@ -27,7 +27,7 @@ Passe o mouse num ícone pra ver `#3 research · rodando · 2 min` e a nota atua
 
 ## Sessões {#sessions}
 
-Cada parça aberto é uma sessão, lado a lado com as outras: um cabeçalho com glifo, número, nome e status, depois uma fileira de abas. **Stream** (a conversa) vem sempre primeiro; os terminais do parça, um comando rodando e o Neovim ficam do lado. Veja [Sessões e organização](/docs/boxes-and-tiling/).
+Cada parça aberto é uma sessão, lado a lado com as outras: um cabeçalho com glifo, número, nome e status, depois a conversa. O [painel lateral](/docs/boxes-and-tiling/#the-side-panel) abre terminais, arquivos, mudanças, pull requests e um navegador do lado dela. Veja [Sessões e organização](/docs/boxes-and-tiling/).
 
 ## A barra de entrada {#the-input-bar}
 

@@ -869,6 +869,7 @@ impl Core {
                 "workspace 1 always stays: it's where new mates start".into(),
             ));
         }
+        self.terms.close_mate(&Self::captain_terms(n), &self.events);
         let ids: Vec<String> = {
             let inner = self.lock();
             let mut ls: Vec<&Live> = inner

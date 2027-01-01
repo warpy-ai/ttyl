@@ -207,6 +207,10 @@ pub fn router(core: Arc<Core>) -> Router {
         )
         .route("/v1/mates/{id}/attach", get(attach))
         .route("/v1/mates/{id}/terms", get(list_terms).post(open_term))
+        .route(
+            "/v1/workspaces/{n}/terms",
+            get(list_workspace_terms).post(open_workspace_term),
+        )
         .route("/v1/terms/{id}", delete(close_term))
         .route("/v1/terms/{id}/input", post(term_input))
         .route("/v1/terms/{id}/resize", post(resize_term))
@@ -2858,6 +2862,24 @@ async fn open_term(
     Json(req): Json<ttyl_api::api::OpenTerm>,
 ) -> ApiResult<impl IntoResponse> {
     let view = tokio::task::spawn_blocking(move || core.open_term(&id, &req, "owner"))
+        .await
+        .map_err(|e| CoreError::Internal(e.into()))??;
+    Ok(Json(view))
+}
+
+async fn list_workspace_terms(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.list_workspace_terms(n)?))
+}
+
+async fn open_workspace_term(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+    Json(req): Json<ttyl_api::api::OpenTerm>,
+) -> ApiResult<impl IntoResponse> {
+    let view = tokio::task::spawn_blocking(move || core.open_workspace_term(n, &req))
         .await
         .map_err(|e| CoreError::Internal(e.into()))??;
     Ok(Json(view))

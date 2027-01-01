@@ -65,7 +65,7 @@ Esse canto está ficando mais cheio, e isso é um bom sinal. Os companheiros est
 
 ## O que o ttyl não é {#what-ttyl-is-not}
 
-- **Não é uma IDE.** Uma sessão tem terminais e Neovim em abas porque às vezes você quer olhar, mas o ttyl não quer substituir o seu editor.
+- **Não é uma IDE.** Uma sessão tem terminais e arquivos num painel lateral porque às vezes você quer olhar, mas o ttyl não quer substituir o seu editor.
 - **Não é um modelo nem uma nuvem.** Nenhum token passa pela gente. Seus agentes falam com os próprios provedores, do mesmo jeito que fazem no seu terminal.
 - **Não é bot de app de chat.** Seus parças moram no seu Mac, não num canal de Telegram ou Slack. O acesso pelo celular passa pelo seu próprio Tailscale, até o seu próprio Mac.
 - **Não é um gerenciador de frota.** O ttyl é feito pra uma galera que você conhece pelo nome, não pra cem agentes sem cabeça.

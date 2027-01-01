@@ -1,13 +1,13 @@
 ---
 title: Sessões e organização
-description: Todo parça aberto é uma sessão na janela, com a conversa, os terminais e o Neovim em abas. As sessões se organizam sozinhas lado a lado, nunca se sobrepõem, e você só dá uns ajustes.
+description: Todo parça aberto é uma sessão na janela, com a conversa e um painel lateral pra terminais, arquivos, pull requests e mais. As sessões se organizam sozinhas lado a lado, nunca se sobrepõem, e você só dá uns ajustes.
 ---
 
 ## A sessão {#the-session}
 
 Cada parça aberto é uma sessão na [janela](/docs/desktop/), um painel sólido lado a lado com os outros.
 
-- **Cabeçalho**: o símbolo e o agente do parça, `#3 research`, o status em palavras, fichas de pull request, depois a fileira de abas, e abrir no editor, parar, minimizar, foco, expandir e esconder. O cabeçalho é a alça pra arrastar.
+- **Cabeçalho**: o símbolo e o agente do parça, `#3 research`, o status em palavras, fichas de pull request, e abrir no editor, painel lateral, parar, minimizar, foco, expandir e esconder. O cabeçalho é a alça pra arrastar.
 - **Status**: enquanto o parça trabalha, o cabeçalho diz o que está acontecendo agora, igual pra parças Claude, Codex e ACP:
   - a ferramenta que ele roda e há quanto tempo, e depois de um minuto se os processos dela estão trabalhando ou parados (`cargo test · 6m · parado`);
   - `Esperando o modelo · 14s` quando o modelo fica alguns segundos em silêncio;
@@ -33,14 +33,34 @@ As palavras de um parça são anotações de dev, então a sessão destaca o que
 
 Todo link mostra pra onde vai ao passar o mouse, e nada abre sem um clique. Os cartões de aprovação ficam em texto puro.
 
-## Abas: Stream, terminais e Neovim {#tabs-stream-terminals-and-neovim}
+## O painel lateral {#the-side-panel}
 
-Embaixo do cabeçalho fica uma fileira de abas. **Stream**, a conversa, vem sempre primeiro. `+` (ou [[⌘T]]) abre um **Terminal** na worktree do parça, e também oferece **Rodar um comando…** (um servidor de dev, uma rodada de testes) e **Neovim…** num arquivo.
+Tudo que fica do lado da conversa abre num painel só, que cresce da borda direita da sessão. Toda sessão tem um, e o [do Capitão](#the-captain) funciona igual. [[⌥⌘B]] abre e fecha, e as abas ficam guardadas.
 
-- [[⌃Tab]] passa pelas abas; [[⌘⇧W]] numa aba de terminal fecha ela.
+Sem nenhuma aba aberta, o painel lista o que ele pode mostrar. Aperte a letra da linha, ou ande com [[↑]] [[↓]] e aperte [[⏎]]:
+
+| Tecla | Abre |
+| --- | --- |
+| [[B]] | Uma aba de navegador |
+| [[T]] | Um terminal onde o parça trabalha: a pasta dele, ou a worktree |
+| [[F]] | Os arquivos do projeto |
+| [[D]] | As mudanças do parça |
+| [[P]] | Uma issue ou um pull request |
+| [[L]] | O que a conversa linka |
+
+As linhas embaixo dessas abrem o que é daquele parça ou do Capitão, cada uma com a própria letra. O `+`, depois da última aba, abre a mesma lista.
+
+- Arraste a linha entre a conversa e o painel pra redimensionar; clique duplo volta ao tamanho padrão. [[⌥⌘E]] põe o painel por cima da conversa inteira, e um botão no canto prende ele embaixo.
+- Numa sessão estreita, o painel desliza por cima da conversa. [[Esc]] fecha.
+- [[⌃Tab]] passa pelas abas, [[⌘W]] fecha a da frente, e [[⌘⇧T]] traz de volta a última que você fechou. Fechar a última aba fecha o painel.
 - Os terminais rodam no `ttyld`, então sobrevivem a fechar a janela e repetem o histórico quando você volta.
-- Um parça também pode abrir abas na própria sessão, tipo um servidor de dev ou um arquivo no Neovim. Essas nunca roubam o teclado: a aba mostra um ponto azul até você olhar.
-- As abas de Neovim sabem de qual parça são, então o `ga` do [ttyl.nvim](/docs/neovim/) pergunta pro parça desta sessão sobre as linhas que você escolheu.
+- Um parça também pode abrir abas no próprio painel, tipo um servidor de dev. Essas nunca roubam o teclado: a aba mostra um ponto até você olhar.
+
+## O Capitão {#the-captain}
+
+Num workspace com o Crew ligado, o Capitão tem um painel só dele: [[⌘0]] abre, e [[⌘0]] de novo, de dentro do painel, fecha. O painel lateral dele abre o que o de um parça abre, menos as mudanças, e também o Crew e o diário.
+
+O Capitão começa **fixado**: ele fica numa coluna própria, à esquerda das sessões. Solte ele com o alfinete no cabeçalho, no menu `…` ou no [[⌘K]], e ele vira uma sessão entre as outras: você arrasta, troca, redimensiona, foca e esconde do mesmo jeito. [[⌘0]] funciona dos dois jeitos, e cada workspace lembra a sua escolha. Fixado ou não, o Capitão continua de olho em todos os parças.
 
 ## Organização {#tiling}
 
@@ -75,8 +95,9 @@ Abrir uma sessão dá a ela um pedaço da janela; as outras deslizam pra abrir e
 | --- | --- |
 | [[⌘`]] | Foca a próxima sessão aberta. |
 | [[⌘W]] / [[⌘M]] | Esconde a sessão focada. O parça segue trabalhando. |
-| [[⌘T]] | Uma nova aba de terminal na sessão focada. |
-| [[⌃Tab]] | A próxima aba. |
+| [[⌥⌘B]] | Abre ou fecha o painel lateral. |
+| [[⌘T]] | Uma nova aba de terminal no painel lateral. Com o painel aberto, a lista do `+`. |
+| [[⌃Tab]] | A próxima aba do painel lateral. |
 | [[⌘⇧W]] ou [[⌥]]-clique no `×` | Arquiva o parça (pergunta uma vez, depois ele salva a memória e sai da lista). Numa aba de terminal, [[⌘⇧W]] fecha a aba. |
 | [[⌘J]] | Leva o teclado pra sessão do parça chamado; setas, Page Up/Down e espaço rolam. De novo pra voltar. |
 | [[⌘L]] | Volta pra barra de entrada. |

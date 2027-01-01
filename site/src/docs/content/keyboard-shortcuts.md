@@ -25,7 +25,7 @@ The short version: [[⌥Space]] to bring the window up and type, `@name` or [[�
 | [[⌘1]]–[[⌘9]] | Switch to mate 1–9 and open its session. |
 | `@all` | Every open mate in every workspace, in a huddle. |
 | `@workspace:N` | Every mate in workspace N only (or `@workspace:name`), in a huddle. |
-| [[⌘0]] | The router panel, in a workspace with Crew on; again from the panel to close it. Elsewhere, the inbox. |
+| [[⌘0]] | The Captain, pinned or not, in a workspace with Crew on; again from its panel to close it. Elsewhere, the inbox. |
 | [[⌘N]] | Clear the target: the next message starts a new mate. |
 | [[@]] | The picker. [[↑]] [[↓]] move, [[⇥]] or [[⏎]] pick. |
 | [[⌫]] on an empty field | Remove the last target chip. |
@@ -70,13 +70,17 @@ The short version: [[⌥Space]] to bring the window up and type, `@name` or [[�
 | --- | --- |
 | [[⌘`]] | Focus the next open session. |
 | [[⌘W]] / [[⌘M]] | Hide the focused session. |
-| [[⌘T]] | A new terminal tab in the focused session. |
-| [[⌃Tab]] | The next tab: Stream, then the terminals. |
+| [[⌥⌘B]] | Open or close the [side panel](/docs/boxes-and-tiling/#the-side-panel), a mate's or the Captain's. |
+| [[⌥⌘E]] | The side panel over the whole conversation, or back. |
+| [[⌘T]] | A new terminal tab in the side panel. With the panel open, its `+` list. |
+| [[⌃Tab]] | The next tab of the side panel. |
+| [[⌘W]] in the side panel | Close the tab in front. |
+| [[⌘⇧T]] | Bring back the tab you closed last. |
 | [[⌘⇧E]] | Expand over the tiling area, or put it back. |
 | [[⌘⇧F]] | Focus mode on, or off. |
 | [[⌥⌘A]] | Even out every session and put an expanded one back. |
 | [[⌥⌘M]] | Hide every session. Again, with none showing, bring the same sessions back. |
-| [[⌘]]] / [[⌘[]] | Open (or next tab of) / close the helpers side panel. |
+| [[⌘]]] / [[⌘[]] | Open (or next tab of) / close the side panel. |
 | [[⌘⇧W]] | Archive the mate (confirm in the card). On a terminal tab: close the tab. |
 
 ## Voice

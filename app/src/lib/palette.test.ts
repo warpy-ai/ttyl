@@ -120,18 +120,18 @@ describe('command palette', () => {
     })
     const code = mate(2, 'code', 'running')
     const rows = (panel?: MateView) => paletteActions({ mates: [code], workspaces: [1], active: 1, commands: [], panel }, hooks)
-    const views = (all: ReturnType<typeof rows>) => all.filter((a) => ['show-stream', 'show-terminal', 'new-terminal', 'open-nvim'].includes(a.id))
+    const views = (all: ReturnType<typeof rows>) => all.filter((a) => ['show-stream', 'show-terminal', 'new-terminal'].includes(a.id))
     expect(views(rows())).toEqual([])
     const all = rows(code)
     expect(views(all).map((a) => [a.label, a.hint, a.keys])).toEqual([
       ['Show stream', '#2 code', undefined],
       ['Show terminal', '#2 code', undefined],
       ['New terminal', '#2 code', '⌘T'],
-      ['Open Neovim', '#2 code', undefined],
     ])
     matchPalette(all, 'terminal')[0]!.run()
+    expect(matchPalette(all, 'neovim')).toEqual([])
     for (const a of views(all)) a.run()
-    expect(calls).toEqual(['view c_2 terminal', 'view c_2 stream', 'view c_2 terminal', 'view c_2 new-terminal', 'view c_2 nvim'])
+    expect(calls).toEqual(['view c_2 terminal', 'view c_2 stream', 'view c_2 terminal', 'view c_2 new-terminal'])
   })
 
   test('every word must match; label starts rank first', () => {

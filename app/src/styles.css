@@ -1726,10 +1726,10 @@ input, textarea, [contenteditable] { caret-color: var(--cursor); }
 
 /* A box another is being dragged over: dropping swaps the two. The ring
    outranks the pane's own, focused or seamless. */
-.tile.tile-drop > .box.pane {
+.tile.tile-drop > .box.pane, .tile.tile-drop > .router-panel {
   box-shadow: inset 0 0 0 2px var(--text-dim);
 }
-.tile-drop > .box::after {
+.tile-drop > :is(.box, .router-panel)::after {
   content: 'Drop to swap';
   z-index: 30;
   position: absolute;
@@ -2700,7 +2700,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .box.pane:not(.focused):not(:hover):not(:focus-within) .box-header :is(.box-views, .box-key) { display: none; }
 .box.pane .box-header .box-key { margin-left: 0; padding: 2px 6px; border-radius: 6px; background: var(--p-raised); font: 400 11px/16px var(--mono); color: var(--text-dim); }
 .box.pane .messages { padding: 4px var(--pane-x) 16px; }
-/* The view menu: Chat, Terminal and nvim, each with the command that picks it. */
+/* The view menu: Chat and Terminal, each with the command that picks it. */
 .session-switch > .menu { width: 250px; padding: 4px; border-radius: 14px; background: var(--p-raised); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); }
 .session-switch > .menu button { height: 34px; gap: 10px; padding: 0 10px; border-radius: 10px; font-size: 14px; color: var(--text-dim); }
 .session-switch > .menu button[aria-checked='true'] { background: var(--p-ring); color: var(--text); }
@@ -2714,48 +2714,81 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .ask-block .btn { flex: none; height: 32px; padding: 0 14px; border-radius: 999px; font: 600 13px var(--font); cursor: pointer; }
 .ask-block .btn.primary { background: var(--ask); color: var(--on-ask); }
 /* The side panel: inside the panel, under its header, on the deep ground. */
-/* The side panel (#762): the full height of the box, on the box's own ground, square, a hairline for a divider.
-   It lies over the header's right end, so its tab row takes the place of the header's command icons. */
-.box.pane .box-row:has(> .sub-panel) { gap: 0; }
-.box.pane.dock-side .box-row:has(> .sub-panel) { padding-right: var(--panel-w); }
-.box.pane.dock-bottom .box-row:has(> .sub-panel) { padding-bottom: var(--panel-h, 45%); }
-.box.pane .box-row:has(> .sub-panel) .messages { padding-left: calc(var(--pane-x) - 6px); }
-.box.pane .sub-split { position: absolute; top: 0; bottom: 0; right: calc(var(--panel-w) - 3px); width: 6px; background: none; }
-.box.pane .sub-split::after { left: 1.5px; }
-.box.pane.dock-bottom .sub-split, .box.pane.panel-wide .sub-split { display: none; }
-.box.pane .sub-panel { position: absolute; z-index: 3; top: 0; right: 0; bottom: 0; gap: 0; padding: 0; border-radius: 0; border-left: 1px solid var(--edge); background: var(--p-card); font-size: 13px; overflow: hidden; }
-.box.pane.dock-bottom .sub-panel { top: auto; left: 0; width: 100% !important; height: var(--panel-h, 45%); border-left: 0; border-top: 1px solid var(--edge); }
-.box.pane.panel-wide .box-main { visibility: hidden; }
+/* The side panel (#762, #1089), a mate's and the Captain's alike (components/SidePanelShell.tsx): the full height of its
+   host, on the host's own ground, square, a hairline for a divider. It lies over the header's right end, so its tab row
+   takes the place of the header's command icons. */
+:is(.box.pane, .router-panel) .box-row:has(> .sub-panel) { gap: 0; }
+:is(.box.pane, .router-panel).dock-side:not(.panel-sheet) .box-row:has(> .sub-panel) { padding-right: var(--panel-w); }
+/* Rows, not a bottom padding: a percentage there is of the width. */
+:is(.box.pane, .router-panel).dock-bottom:not(.panel-sheet) .box-row:has(> .sub-panel) { display: grid; grid-template: minmax(0, 55fr) minmax(0, 45fr) / minmax(0, 1fr); }
+:is(.box.pane, .router-panel) .sub-split { position: absolute; top: 0; bottom: 0; right: calc(var(--panel-w) - 2px); width: 5px; z-index: 4; background: none; }
+:is(.box.pane, .router-panel) .sub-split::after { left: 1px; }
+:is(.box.pane, .router-panel).dock-bottom .sub-split { display: none; }
+:is(.box.pane, .router-panel) .sub-panel { position: absolute; z-index: 3; top: 0; right: 0; bottom: 0; gap: 0; padding: 0; border-radius: 0; border-left: 1px solid var(--edge); background: var(--p-card); font-size: 13px; overflow: hidden; }
+:is(.box.pane, .router-panel).dock-bottom .sub-panel { left: 0; width: auto !important; border-left: 0; border-top: 1px solid var(--edge); }
+:is(.box.pane, .router-panel).dock-bottom:not(.panel-wide) .sub-panel { position: relative; grid-row: 2; min-height: 0; }
+:is(.box.pane, .router-panel).panel-wide :is(.box-main, .router-main) { visibility: hidden; }
 /* The panel over the whole box: the input bar, which lies over it, waits. */
-.window:has(.box.panel-wide) .window-bar { visibility: hidden; }
-.box.pane .sub-panel.wide { left: 0; top: 0; width: 100% !important; height: auto; border: 0; }
+.window:has(:is(.box.pane, .router-panel).panel-wide) .window-bar { visibility: hidden; }
+:is(.box.pane, .router-panel) .sub-panel.wide { left: 0; top: 0; width: 100% !important; height: auto; border: 0; }
+/* No room for both: the panel lies over the conversation, and a press beside it puts it away. */
+:is(.box.pane, .router-panel).panel-sheet .sub-panel { z-index: 8; box-shadow: var(--shadow); }
+:is(.box.pane, .router-panel) .sub-scrim { position: absolute; inset: 0; z-index: 7; background: color-mix(in srgb, var(--p-card) 55%, transparent); animation: sub-fade 120ms linear; }
 .box.pane.dock-side:not(.panel-wide) .box-header { padding-right: calc(var(--panel-w) + 12px); }
 /* Its commands moved to the panel's "…" menu; the view switch and the rest of the header stay. */
 .box.pane.dock-side :is(.box-views > .drag-grip, .box-views > .side-btn, .box-views > .focus-only) { display: none; }
-.box.pane .sub-tabs { height: 40px; padding: 0 8px 0 10px; gap: 2px; border: 0; overflow: visible; }
-.sub-tab-list { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+:is(.box.pane, .router-panel) .sub-tabs { position: relative; height: 40px; padding: 0 8px 0 10px; gap: 2px; border: 0; overflow: visible; }
+.sub-tab-list { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .sub-tab-list::-webkit-scrollbar { display: none; }
 .sub-tab-list > .sub-tab { flex: none; }
-.box.pane .sub-tab { border-radius: 999px; }
-.box.pane .sub-tab.on { background: var(--p-ring); }
-.box.pane .sub-tab-pick { height: 28px; padding: 0 10px; font-size: 13px; font-weight: 500; }
-.box.pane .sub-tab:has(.sub-tab-x) .sub-tab-pick { padding-right: 6px; }
-.box.pane .sub-tabs > .icon-btn, .box.pane .sub-tabs .header-menu > .icon-btn { width: 28px; height: 28px; border-radius: 999px; color: var(--text-dim); }
-.box.pane .sub-tabs .icon-btn.on { background: var(--p-active); color: var(--text); }
+.sub-tab { position: relative; max-width: 144px; touch-action: pan-x; }
+.sub-tab.picked { background: var(--fill-soft); box-shadow: inset 0 0 0 1px var(--edge); }
+.sub-tab.dragging { opacity: 0.55; }
+.sub-tab-list:has(.dragging) { cursor: grabbing; }
+.sub-tab:hover { color: var(--text); }
+:is(.box.pane, .router-panel) .sub-tab { height: 26px; border-radius: 999px; }
+:is(.box.pane, .router-panel) .sub-tab.on { background: var(--p-ring); }
+:is(.box.pane, .router-panel) .sub-tab-pick { height: 26px; max-width: none; padding: 0 10px 0 8px; font-size: 13px; font-weight: 500; }
+.sub-mark { flex: none; width: 14px; display: inline-grid; place-items: center; }
+/* A tab's mark turns into its × under the pointer, or with the keyboard on it. */
+.sub-tab .sub-tab-x { position: absolute; left: 6px; top: 50%; width: 18px; height: 18px; margin-top: -9px; padding: 0; display: grid; place-items: center; border-radius: 50%; line-height: 1; opacity: 0; cursor: default; }
+.sub-tab .sub-tab-x:hover { background: var(--fill); color: var(--text); }
+.sub-tab:is(:hover, :has(:focus-visible)) .sub-tab-x { opacity: 1; }
+.sub-tab:is(:hover, :has(:focus-visible)) .sub-mark { visibility: hidden; }
+@media (hover: none) { .sub-tab.on .sub-tab-x { opacity: 1; } .sub-tab.on .sub-mark { visibility: hidden; } }
+:is(.box.pane, .router-panel) .sub-tabs > .icon-btn, :is(.box.pane, .router-panel) .sub-tabs .header-menu > .icon-btn { flex: none; width: 28px; height: 28px; border-radius: 999px; color: var(--text-dim); }
+:is(.box.pane, .router-panel) .sub-tabs .icon-btn.on { background: var(--p-active); color: var(--text); }
+:is(.box.pane, .router-panel) .sub-tabs > .sub-scroll { width: 20px; }
+.sub-scroll:disabled { opacity: 0.3; }
 .sub-tabs .header-menu { position: relative; flex: none; }
 /* The "+" menu hangs from the strip's left edge, so it never reaches past the panel however far right its button sits. */
-.sub-tabs { position: relative; }
 .sub-tabs .sub-plus { position: static; }
-.sub-tabs .sub-plus .menu { left: 10px; right: auto; top: calc(100% - 4px); }
+.sub-tabs .sub-plus .menu { left: 10px; right: auto; top: calc(100% - 4px); min-width: 230px; }
+.sub-tabs .sub-more .menu { right: 0; left: auto; }
+.sub-tabs .sub-tab-menu { position: absolute; top: calc(100% - 4px); right: auto; min-width: 200px; z-index: 11; }
 /* The "+" and "…" menus hang below the strip: `.sub-tool` clips its overflow, which hid them (#850). */
 .sub-tabs .header-menu.sub-tool { overflow: visible; }
-.sub-base { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; }
+/* What the panel can open, in the "+" menu and, with nothing open, as the panel itself. */
+:is(.menu, .sub-launch) .sub-row { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; }
+.sub-row .sub-mark { width: 16px; color: var(--text-dim); }
+.sub-row-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub-row-off { flex: 0 1 auto; min-width: 0; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub-row:disabled { opacity: 0.45; }
+.sub-launch { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; justify-content: safe center; gap: 2px; width: 100%; max-width: 320px; box-sizing: border-box; margin: 0 auto; padding: 16px; }
+.sub-launch-head { padding: 0 8px 8px; font-size: 13px; font-weight: 600; color: var(--text); }
+.sub-launch .sub-row { flex: none; height: 34px; }
+.sub-launch .sub-row:not(:disabled):hover, .sub-launch .sub-row:focus-visible { background: var(--fill); outline: none; }
+.menu .sub-row:focus-visible { background: var(--fill); outline: none; }
+/* Closing a terminal asks, over the panel. */
+.sub-ask-wrap { position: absolute; inset: 0; z-index: 12; display: grid; place-items: center; padding: 16px; background: color-mix(in srgb, var(--p-card) 70%, transparent); animation: sub-fade 120ms linear; }
+.sub-ask { width: 100%; max-width: 320px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 12px; background: var(--solid); box-shadow: inset 0 0 0 1px var(--edge), var(--shadow); font-size: 13px; line-height: 19px; }
+.sub-ask p { margin: 0; color: var(--text-dim); overflow-wrap: anywhere; }
+.sub-ask label { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-dim); }
+.sub-ask-row { display: flex; justify-content: flex-end; gap: 8px; }
 .pr-pick { display: flex; flex-direction: column; gap: 8px; }
 .pr-pick input { height: 28px; border: 1px solid var(--edge); border-radius: 7px; padding: 0 9px; background: var(--fill-soft); color: var(--text); font: 12.5px var(--mono); outline: none; }
 .pr-pick input:focus { border-color: var(--text-dim); }
-.sub-tabs .sub-more .menu { right: 0; left: auto; }
-/* One view open (#800): its name in a quiet header and a close at the far
-   right, no pills; the panel's tools show under the pointer or with focus. */
+/* Dock and "…" show under the pointer or with focus; "+", expand and close always do. */
 .sub-tabs .sub-tool { transition: opacity 120ms var(--ease); }
 .sub-panel:not(:hover):not(:focus-within) .sub-tool:not(:has(> .menu)) { opacity: 0; }
 .menu button:disabled { opacity: 0.4; cursor: default; }
@@ -3029,6 +3062,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .journal-row:last-child { border-bottom: 0; }
 .journal-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 12px; }
 .journal-head .mono { flex: none; font-size: 11px; }
+.journal-mate { flex: none; color: var(--text-dim); }
 .journal-title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .journal-state { flex: none; font-size: 11px; padding: 0 5px; border-radius: 4px; background: var(--fill); color: var(--text-dim); }
 .journal-state.active { color: var(--text); }
@@ -3256,8 +3290,8 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
   .box-main > :not(.box-stream), .box-stream > :not(.card) { transition: none; }
 }
 
-/* The header keeps two controls and a close: one switch for Stream,
-   terminals and Neovim, and one menu for the rest. The switch shows the
+/* The header keeps two controls and a close: one switch for Stream
+   and terminals, and one menu for the rest. The switch shows the
    view you are in; the menu and the close show only on the focused box or
    under the pointer, as Rex's pane controls do. */
 .header-menu { position: relative; flex: none; display: inline-flex; }
@@ -3801,11 +3835,15 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 
 /* The router panel, pinned leftmost while Crew is on (components/RouterChat.tsx,
    brief #644 R1/R3/R7, #663). Signals only for status, never a mate hue. */
-.router-panel { --router-gutter: 56px; --under: var(--p-card); container: box / inline-size; height: 100%; box-sizing: border-box; display: flex; flex-direction: row; overflow: hidden; border-radius: inherit; background: var(--p-card); font-size: 14px; line-height: 1.55; color: var(--body); outline: none; }
+.router-panel { --router-gutter: 56px; --under: var(--p-card); container: box / inline-size; position: relative; height: 100%; box-sizing: border-box; display: flex; flex-direction: row; overflow: hidden; border-radius: inherit; background: var(--p-card); font-size: 14px; line-height: 1.55; color: var(--body); outline: none; }
 /* It wears the focus ring as a focused box does (.box.pane.focused), when it has the keyboard. */
 .router-panel.focused { box-shadow: inset 0 0 0 1px var(--p-ring); }
 /* Its line and corner are a box's (views/inline.css, views/reading.css): the corner sits over the main column's foot. */
-.router-main { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%; }
+/* What is in it goes by its own width, not the panel's: an open side panel takes a part of that. */
+.router-main { container: box / inline-size; position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%; }
+.router-panel > .box-row { min-width: 0; }
+/* Docked at the side, the panel's own button to close it stands where this one was. */
+.router-panel.dock-side:not(.panel-sheet) .router-tools > .side-btn { display: none; }
 /* The Captain's inner edge (views/Window.tsx): the mate panel's divider
    (.sub-split) in the gap between the panel and the boxes, so a drag either
    way widens or narrows the Captain over the main window. */
@@ -3818,14 +3856,11 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-split:hover::after, .router-split:focus-visible::after, .window.splitting .router-split::after { opacity: 0.6; }
 .window.splitting { cursor: col-resize; user-select: none; -webkit-user-select: none; }
 
-.router-side { flex: none; width: 380px; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--edge); }
-.router-side-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; }
-.router-side-body .set-page { padding: 0; min-height: 0; }
-.router-side-body .set-head { display: none; }
 .router-details { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
 .router-details-sum { margin: 0; font-size: 12px; }
-.router-details-mates { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.router-details-mate { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.router-details-mates { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.router-details-mate { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; margin: 0 -8px; width: calc(100% + 16px); border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; }
+.router-details-mate:hover { background: var(--fill-soft); }
 .router-details-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .router-details-state { flex: none; font-size: 12px; color: var(--text-dim); }
 .router-details-state.running { color: var(--text); }
@@ -3964,8 +3999,6 @@ button.captain-work-who { border: 0; padding: 0; background: none; font: inherit
 .router-panel .turn-rail { left: 10px; }
 .router-panel:is(.only, .expanded) .turn-rail { left: max(10px, calc(50% - 395px)); }
 @container box (max-width: 480px) { .router-panel :is(.router-lines, .router-roster, .inline-composer, .box-meta) { --router-gutter: 22px; } .router-panel .turn-rail { display: none; } }
-/* Expanded with the side panel the lines get 380px less than the box: no room for a gutter under 860px, so the rail steps aside. */
-@container box (max-width: 860px) { .router-panel.expanded.with-side :is(.router-lines, .router-roster, .inline-composer, .box-meta) { --router-gutter: 22px; } .router-panel.expanded.with-side .turn-rail { display: none; } }
 .router-talking { color: var(--working); font-size: 12px; }
 .router-recall { list-style: none; padding: 0 14px; }
 .router-recall .router-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
