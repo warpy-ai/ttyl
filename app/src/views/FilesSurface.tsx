@@ -31,6 +31,7 @@ import {
   type TreeView,
 } from '../lib/files.ts'
 import { t } from '../lib/i18n/index.ts'
+import { fileHtml } from '../lib/markdown.ts'
 import { captainOf } from '../lib/scope.ts'
 import { Reply } from '../components/Reply.tsx'
 import { ImageViewer } from '../components/ImageViewer.tsx'
@@ -45,7 +46,7 @@ interface Props {
 }
 
 type Listing = TreeView | { error: string }
-type Shown = { path: string; read: FileRead } | { path: string; error: string } | { path: string; loading: true }
+export type Shown = { path: string; read: FileRead } | { path: string; error: string } | { path: string; loading: true }
 
 /** Lines drawn before "Show all": a long file stays quick to open. */
 export const FIRST_LINES = 4000
@@ -198,7 +199,7 @@ function iconFor(name: string) {
 }
 
 /** A refusal or a failure, as one plain row. */
-function ErrorRow({ error, depth }: { error: string; depth: number }) {
+export function ErrorRow({ error, depth }: { error: string; depth: number }) {
   return (
     <div className="fsurf-note fsurf-error" role="alert" style={{ paddingLeft: pad(depth) + 12 }}>
       {error === 'refused' ? t('ttyld refused this path: it is outside the folders shown here.') : error}
@@ -206,7 +207,8 @@ function ErrorRow({ error, depth }: { error: string; depth: number }) {
   )
 }
 
-function Viewer({ shown: s, onReveal, diagram }: { shown: Shown; onReveal: () => Promise<void>; diagram: Bridge['fileDiagram'] }) {
+/** One file. `art` draws a small picture at whole multiples of its size, with hard pixels. */
+export function Viewer({ shown: s, onReveal, diagram, art = false }: { shown: Shown; onReveal: () => Promise<void>; diagram: Bridge['fileDiagram']; art?: boolean }) {
   const [pane, setPane] = useState<'preview' | 'source'>('preview')
   const [closeup, setCloseup] = useState(false)
   const [all, setAll] = useState(false)
@@ -263,7 +265,7 @@ function Viewer({ shown: s, onReveal, diagram }: { shown: Shown; onReveal: () =>
           <div className="fsurf-info">
             <div className="fsurf-info-name">{name}</div>
             <div className="fsurf-info-size">{fileSize(f.size)}</div>
-            {f.cut && <div className="fsurf-cut">{t('This file is over the 2 MB the panel reads, so it isn’t shown.')}</div>}
+            {f.cut && <div className="fsurf-cut">{t('This file is too big for the panel, so it isn’t shown.')}</div>}
             {!f.cut && f.binary && <div className="fsurf-cut">{t('Not a text file.')}</div>}
             <button className="link" onClick={reveal}>
               {t('Show in Finder')}
@@ -272,11 +274,11 @@ function Viewer({ shown: s, onReveal, diagram }: { shown: Shown; onReveal: () =>
           </div>
         ) : kind === 'image' ? (
           <button className="fsurf-image" title={t('Open up close')} onClick={() => setCloseup(true)}>
-            <img src={url!} alt={name} />
+            <img src={url!} alt={name} onLoad={art ? (e) => wholePixels(e.currentTarget) : undefined} />
           </button>
         ) : kind === 'markdown' && pane === 'preview' ? (
           <div className="fsurf-md">
-            <Reply text={text} fresh={false} className="sub-reply" />
+            <Reply text={text} html={fileHtml(text)} fresh={false} className="sub-reply" />
           </div>
         ) : kind === 'diagram' && pane === 'preview' ? (
           <Diagram title={name} text={text} render={diagram} />
@@ -290,6 +292,16 @@ function Viewer({ shown: s, onReveal, diagram }: { shown: Shown; onReveal: () =>
       {closeup && url && <ImageViewer images={[{ name, url, title: s.path }]} onClose={() => setCloseup(false)} />}
     </>
   )
+}
+
+/** Pixel art smaller than its room grows by whole steps: a fraction would blur it. */
+function wholePixels(img: HTMLImageElement) {
+  const room = img.parentElement!
+  const pad = 32
+  const scale = Math.floor(Math.min((room.clientWidth - pad) / img.naturalWidth, (room.clientHeight - pad) / img.naturalHeight))
+  if (!Number.isFinite(scale) || scale < 2) return
+  img.style.width = `${img.naturalWidth * scale}px`
+  img.style.imageRendering = 'pixelated'
 }
 
 function Diagram({ title, text, render }: { title: string; text: string; render: Bridge['fileDiagram'] }) {

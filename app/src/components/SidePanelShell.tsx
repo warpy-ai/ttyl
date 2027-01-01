@@ -53,9 +53,13 @@ interface Props {
   overflow?(close: () => void): ReactNode
 }
 
-export function SidePanelShell({ panel, tabs, surfaces, views, body, onPick, tools, overflow }: Props) {
+export function SidePanelShell({ panel, tabs: given, surfaces, views, body, onPick, tools, overflow }: Props) {
   const { state, store, frame } = panel
   const [more, setMore] = useState(false)
+  const tabs = given.map((x) => {
+    const name = surfaces[parseSurfaceTab(x.id)?.kind ?? ('' as SurfaceKind)]?.name?.(x.id)
+    return name ? { ...x, name, title: name } : x
+  })
   const active = state.open ? state.active : null
   const front = tabs.find((x) => x.id === active)
   const surf = active ? parseSurfaceTab(active) : null

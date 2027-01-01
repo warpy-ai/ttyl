@@ -60,3 +60,12 @@
 .fsurf-info-name { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
 .fsurf-info-size { color: var(--text-dim); font-size: 11px; }
 .fsurf-cut { color: var(--text-dim); font-size: 12px; }
+
+/* ---- Studio (views/StudioSurface.tsx, site/src/docs/content/studio.md): the same two columns ---- */
+.studio { font-size: 13px; }
+.studio .fsurf-tree { flex-basis: 30%; max-width: 220px; padding-top: 4px; }
+.studio-game { padding: 6px 10px 2px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.studio-row { height: 28px; padding-left: 10px; }
+.studio-note { flex: none; padding: 8px 12px; border-bottom: 1px solid var(--edge); color: var(--text); line-height: 1.45; overflow-wrap: anywhere; }
+.studio-none { margin: auto; max-width: 300px; padding: 24px; display: flex; flex-direction: column; align-items: center; gap: 12px; color: var(--text-dim); font-size: 13px; line-height: 1.5; text-align: center; }
+.studio-none p { margin: 0; }

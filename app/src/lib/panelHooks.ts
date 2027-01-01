@@ -305,6 +305,8 @@ export interface PanelTerms {
   termOf(tab: string): TermView | null
   /** A new shell, in a tab of its own. */
   openTerm(): void
+  /** A command, in a tab of its own. */
+  runTerm(command: string, title: string): void
   /** Shows a term's tab, or the newest Terminal tab, and opens one if there is none. */
   showTerm(termId?: string): void
   /** Its tab closed: the shell ends. */
@@ -349,16 +351,18 @@ export function usePanelTerms(bridge: Bridge, scope: string, store: PanelStore, 
     // the front, opening the panel; one a mate opened waits behind its dot.
     for (const id of next.opened) store.apply((s) => (next.fresh.includes(id) ? addBehind(s, id) : showTab(s, id)))
   }, [list, terms, state.tabs, store])
-  const openTerm = () => {
+  const start = (term: { kind: string; command?: string; title?: string }) => {
     const tab = newTermTab(store.get())
     claim.current = tab
     store.act((s) => showTab(s, tab))
     setTakesKeys(true)
-    void bridge.api('POST', `${scopePath(scope)}/terms`, { kind: 'shell' }).catch(() => {
+    void bridge.api('POST', `${scopePath(scope)}/terms`, term).catch(() => {
       if (claim.current === tab) claim.current = null
       store.apply((s) => dropTabs(s, [tab]))
     })
   }
+  const openTerm = () => start({ kind: 'shell' })
+  const runTerm = (command: string, title: string) => start({ kind: 'run', command, title })
   const showTerm = (termId?: string) => {
     setTakesKeys(true)
     const { tabs } = store.get()
@@ -383,7 +387,7 @@ export function usePanelTerms(bridge: Bridge, scope: string, store: PanelStore, 
     setTermTabs(({ [tab]: _closed, ...rest }) => rest)
     void bridge.api('DELETE', `/v1/terms/${held}`).catch(() => {})
   }
-  return { listed: list !== null, terms, termOf: (tab) => terms.find((x) => x.id === termTabs[tab]) ?? null, openTerm, showTerm, endTerm, takesKeys, setTakesKeys }
+  return { listed: list !== null, terms, termOf: (tab) => terms.find((x) => x.id === termTabs[tab]) ?? null, openTerm, runTerm, showTerm, endTerm, takesKeys, setTakesKeys }
 }
 
 /** Lets go of what a closed tab held: a terminal's shell, a browser's pages. */

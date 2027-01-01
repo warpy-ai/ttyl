@@ -206,6 +206,9 @@ export function toHtml(src: string, streaming = false, defs = ''): string {
   return marked.parse(text, { async: false }) as string
 }
 
+/** A Markdown file's HTML: lines wrapped in the source flow together, as GitHub shows a file. */
+export const fileHtml = (src: string): string => marked.parse(src, { async: false, breaks: false }) as string
+
 /** A piece of a doc you can comment on: a top-level block, or one item of a top-level list. */
 export interface DocBlock {
   /** The source line it starts on, from 1. */

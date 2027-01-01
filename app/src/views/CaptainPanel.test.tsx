@@ -86,7 +86,7 @@ describe("the Captain's panel", () => {
     await press('Mod+Alt+B', field())
     const rows = [...captain().querySelectorAll<HTMLButtonElement>('.sub-launch .sub-row')].filter((r) => !r.disabled)
     expect(rows.map((r) => r.querySelector('.sub-row-name')!.textContent)).toEqual([
-      'Browser', 'Terminal', 'Files', 'Issue or pull request', 'Linked items', 'Details', 'Artifacts', 'Crew', 'Journal',
+      'Browser', 'Terminal', 'Files', 'Studio', 'Issue or pull request', 'Linked items', 'Details', 'Artifacts', 'Crew', 'Journal',
     ])
     await press('Mod+Alt+B', field())
     expect(captain().querySelector('.sub-panel')).toBeNull()
@@ -221,5 +221,18 @@ describe("the Captain's panel", () => {
     expect(captain()).toBeNull()
     expect(stage.get().open.size).toBe(2)
     await press('Mod+0')
+  })
+
+  // Last: the terminal it starts stays in the demo.
+  test('a game’s command runs in a terminal tab that goes by its name', async () => {
+    await click(captain().querySelector('.side-btn')!)
+    await plus('Studio')
+    expect(tabs()).toEqual(['Studio *'])
+    const run = [...captain().querySelectorAll<HTMLElement>('.studio .fsurf-row')].find((r) => r.textContent === 'Test the fighters')!
+    posts.length = 0
+    await click(run)
+    await settle(200)
+    expect(posts).toEqual([['/v1/workspaces/1/terms', { kind: 'run', command: "cd '/Users/you/code/web' && sh check.sh", title: 'Test the fighters' }]])
+    expect(tabs()).toEqual(['Studio', 'Test the fighters *'])
   })
 })

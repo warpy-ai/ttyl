@@ -43,6 +43,7 @@ import { Workspaces } from './Workspaces.tsx'
 import { Tile } from '../components/Tile.tsx'
 import { RouterPanel } from '../components/RouterChat.tsx'
 import { MAIN_MIN, PANEL_MIN, usePanel } from '../lib/panel.ts'
+import { useStudioOpens } from '../lib/studio.ts'
 import { captainScope } from '../lib/scope.ts'
 import { CrewRail, RAIL_W } from '../components/CrewRail.tsx'
 import { hostTag, offlineLine, useHosts, type Hosts } from '../lib/hosts.ts'
@@ -211,6 +212,7 @@ export function Window({ shell, sheet }: Props) {
   const crewList = [...wsList.values()].filter((w) => w.crew).map((w) => w.n)
   const crewKey = crewList.join()
   useEffect(() => bridge.setCrewOn(crewList), [bridge, crewKey])
+  useStudioOpens(bridge)
   // The View menu acts on the current box itself (lib/menuKey.ts): the box the bar addresses, else the focused one.
   const currentBox = useRef<string | null>(null)
   // The Captain's panel has the keyboard (components/RouterChat.tsx).

@@ -1249,7 +1249,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   }
   // Surfaces with a backend are available in the panel’s "+" menu.
   const latestPr = [mate, ...helpers].flatMap((m) => m.prs ?? []).at(-1)
-  const surfaces = panelSurfaces({ bridge, panel: side, terms, workspace: home, mates: state.mates, repo: repo ?? latestPr?.repo ?? null, files: hiddenFiles, onLinked: () => showSub(DETAILS_TAB) })
+  const surfaces = panelSurfaces({ bridge, panel: side, terms, workspace: home, mates: state.mates, repo: repo ?? latestPr?.repo ?? null, files: hiddenFiles, to: { name: label(mate), send: (text) => bridge.api('POST', '/v1/messages', { targets: { ids: [mate.id] }, text, via: 'box' }) }, onLinked: () => showSub(DETAILS_TAB) })
   const refs: Refs = {
     hash(n, inRepo) {
       if (!inRepo) {

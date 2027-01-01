@@ -4,6 +4,7 @@
 
 import type { FileRead, TreeEntry, TreeView } from './files.ts'
 import { captainOf } from './scope.ts'
+import type { StudioGame, StudioView } from './studio.ts'
 
 type Node = string | { [name: string]: Node }
 
@@ -45,7 +46,29 @@ function project(name: string): Node {
     },
     assets: { 'logo.png': `\0png:${PNG}`, 'font.woff2': '\0bin' },
     'data.csv': '\0big',
+    ...(name === 'web' ? { 'studio.json': JSON.stringify(STUDIO, null, 2) } : {}),
   }
+}
+
+const STUDIO = {
+  name: 'Pixel Duel',
+  items: [
+    { id: 'ember', name: 'Ember', kind: 'art', path: 'assets/logo.png', note: 'Fast. Many small hits.' },
+    { id: 'design', name: 'Design', kind: 'doc', path: 'README.md' },
+    { id: 'flow', name: 'Match flow', kind: 'doc', path: 'src/flow.mmd' },
+  ],
+  commands: [{ name: 'Test the fighters', run: 'sh check.sh' }],
+}
+
+/** The games in a scope's folders, as ttyld reads them from each studio.json. */
+export function demoStudio(mate: string): StudioView {
+  const games = Object.entries(rootsOf(mate)).flatMap(([root, node]) => {
+    const file = typeof node === 'string' ? undefined : node['studio.json']
+    if (typeof file !== 'string') return []
+    const game = JSON.parse(file) as StudioGame
+    return [{ ...game, path: root, abs: `/Users/you/code/${root}`, items: game.items.map((i) => ({ ...i, path: `${root}/${i.path}` })) }]
+  })
+  return { games }
 }
 
 /** Every demo mate works in one folder named for it; c_demo1 in two. */

@@ -6,14 +6,17 @@ import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { t } from '../lib/i18n/index.ts'
 import { renameTab } from '../lib/panel.ts'
+import { studioStore } from '../lib/studio.ts'
 import type { PanelControl, PanelTerms } from '../lib/panelHooks.ts'
 import { pullTabId } from '../lib/pulls.ts'
 import type { SurfaceBackends } from '../lib/surfaces.ts'
 import type { MateView } from '../lib/types.ts'
 import { BrowserSurface } from '../views/BrowserSurface.tsx'
 import { FilesSurface } from '../views/FilesSurface.tsx'
+import { StudioSurface } from '../views/StudioSurface.tsx'
 import { TerminalSurface } from '../views/TerminalSurface.tsx'
 import { PullPicker } from './PullPicker.tsx'
+import type { Recipient } from './PullTab.tsx'
 
 interface Options {
   bridge: Bridge
@@ -25,6 +28,8 @@ interface Options {
   repo: string | null
   /** Which file trees show hidden files (`useHiddenFiles`). */
   files: HiddenFiles
+  /** Who the panel belongs to, for what Studio asks of it. */
+  to: Recipient
   /** Shows the links the conversation made. */
   onLinked(): void
 }
@@ -47,7 +52,7 @@ export function useHiddenFiles(scope: string): HiddenFiles {
   }
 }
 
-export function panelSurfaces({ bridge, panel, terms, workspace, mates, repo, files, onLinked }: Options): SurfaceBackends {
+export function panelSurfaces({ bridge, panel, terms, workspace, mates, repo, files, to, onLinked }: Options): SurfaceBackends {
   const { scope, store } = panel
   return {
     pr: {
@@ -57,9 +62,22 @@ export function panelSurfaces({ bridge, panel, terms, workspace, mates, repo, fi
     linked: { open: onLinked },
     browser: { render: (tabId, visible) => <BrowserSurface key={tabId} bridge={bridge} mate={scope} tab={tabId} n={workspace} mates={mates} visible={visible} /> },
     terminal: {
+      // A program goes by its title; a shell is just Terminal.
+      name: (tabId) => {
+        const term = terms.termOf(tabId)
+        return term && term.kind !== 'shell' ? term.title : undefined
+      },
       render: (tabId, visible) => <TerminalSurface key={tabId} bridge={bridge} term={terms.termOf(tabId)} visible={visible} focus={terms.takesKeys} />,
       // A tab of its own each time, with a shell of its own.
       open: terms.openTerm,
+    },
+    studio: {
+      render: (tabId, visible) => <StudioSurface key={`${tabId}:${files.scope}`} bridge={bridge} scope={scope} visible={visible} to={to} onRun={terms.runTerm} />,
+      menu: (_tabId, close) => (
+        <button role="menuitem" onClick={() => (close(), studioStore(bridge, scope).reload())}>
+          {t('Read the game’s files again')}
+        </button>
+      ),
     },
     files: {
       render: (tabId) => <FilesSurface key={tabId} bridge={bridge} mate={scope} scope={files.scope} hidden={files.on(tabId)} />,
