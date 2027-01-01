@@ -41,13 +41,13 @@ const tap = async (page, sel) => {
   await sleep(250)
 }
 
-/** A surface from the panel's "+" menu, by its name. */
+/** A surface by its name, from the panel's "+" menu, or from the launcher an empty panel shows. */
 const plus = async (page, name) => {
-  await page.waitForSelector('.sub-plus > button', { timeout: 20_000 })
-  await tap(page, '.sub-plus > button')
+  await page.waitForSelector('.sub-plus > button, .sub-launch', { timeout: 20_000 })
+  if (!(await page.$('.sub-launch'))) await tap(page, '.sub-plus > button')
   await page.evaluate((n) => {
-    const b = [...document.querySelectorAll('.sub-plus .menu button')].find((x) => x.textContent?.startsWith(n))
-    if (!b) throw new Error(`no "${n}" in the + menu`)
+    const b = [...document.querySelectorAll('.sub-row')].find((x) => x.querySelector('.sub-row-name')?.textContent === n)
+    if (!b) throw new Error(`no "${n}" to open`)
     b.click()
   }, name)
   await sleep(900)
@@ -79,7 +79,7 @@ const run = async () => {
     })
     await page.evaluate(() => document.querySelector('.box.pane .side-btn').click())
     await sleep(800)
-    out.probes.panel = await probe(page, ['.sub-panel', '.sub-plus > button', '.sub-base'])
+    out.probes.panel = await probe(page, ['.sub-panel', '.sub-tab .sub-name', '.sub-launch .sub-row'])
     await plus(page, 'Terminal')
 
     out.probes.tab = await probe(page, ['.sub-tab .sub-name', LIVE, `${LIVE} .tsurf-foot`, `${LIVE} .term-host .xterm`])
@@ -131,7 +131,8 @@ const run = async () => {
     await page.waitForFunction(() => document.querySelector('#root')?.children.length > 0, { timeout: 60_000 })
     await sleep(1500)
     await openBox(page)
-    await page.evaluate(() => document.querySelector('.box.pane .side-btn').click())
+    // It was open when the page went away, so it comes back open, on its tabs.
+    if (!(await page.$('.sub-panel'))) await page.evaluate(() => document.querySelector('.box.pane .side-btn').click())
     await sleep(1500)
     // The demo starts a new daemon on reload, so the term the tab held is
     // gone and the tab closes with it: open one in this run to shoot.

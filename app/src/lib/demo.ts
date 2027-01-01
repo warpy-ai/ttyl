@@ -3,6 +3,7 @@
 
 import type { RouterChatLine } from './routerChat.ts'
 import { createDemoTerms } from './demo-terms.ts'
+import { captainScope } from './scope.ts'
 import { demoRead, demoTree } from './demo-files.ts'
 import { createDemoBrowser } from './demo-browser.ts'
 import { createDemoImport } from './demo-import.ts'
@@ -2685,6 +2686,14 @@ export function createDemoBridge(): Shell {
     }
     if (res === 'mates' && sub === 'terms') {
       return (method === 'POST' ? demoTerms.open(rid!, body as { kind?: string; command?: string; title?: string }) : demoTerms.list(rid!)) as T
+    }
+    // The Captain's own: its workspace's folders and terminals (lib/scope.ts).
+    if (res === 'workspaces' && sub === 'tree') {
+      const at = new URLSearchParams(path.split('?')[1] ?? '').get('path') ?? ''
+      return (parts[4] === 'read' ? demoRead(captainScope(Number(rid)), at) : demoTree(captainScope(Number(rid)), at)) as T
+    }
+    if (res === 'workspaces' && sub === 'terms') {
+      return (method === 'POST' ? demoTerms.open(captainScope(Number(rid)), body as { kind?: string }) : demoTerms.list(captainScope(Number(rid)))) as T
     }
     if (res === 'terms') {
       if (method === 'DELETE') demoTerms.close(rid!)

@@ -192,6 +192,8 @@ describe('the session switcher', () => {
     if ($('.switcher')) await press(field(), 'Esc')
     // The terminal is a side panel tab now (#1086): Mod+T opens one, with the keys.
     if (tab() === 'Chat') await press(document.body, 'Mod+T')
+    // With the panel already open it asks what to open: T is a terminal.
+    if ($('.sub-plus .menu')) await press(document.body, 'T')
     await settle(300)
     expect(tab()).toBe('Terminal')
     await opened()

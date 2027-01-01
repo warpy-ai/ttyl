@@ -3182,13 +3182,36 @@ const ptBR: Record<string, string> = {
   // views/FilesSurface.tsx
   'Show hidden files': 'Mostrar arquivos ocultos',
   'This mate works in no folder.': 'Este parça não trabalha em nenhuma pasta.',
+  'This workspace has no folder.': 'Este workspace não tem nenhuma pasta.',
   'Pick a file to see it here.': 'Escolha um arquivo para vê-lo aqui.',
   '{n} more not listed': 'mais {n} não listados',
   'Empty': 'Vazia',
-  'ttyld refused this path: it is outside the mate’s folders.': 'O ttyld recusou este caminho: ele está fora das pastas do parça.',
+  'ttyld refused this path: it is outside the folders shown here.': 'O ttyld recusou este caminho: ele está fora das pastas mostradas aqui.',
   'This file is over the 2 MB the panel reads, so it isn’t shown.': 'Este arquivo passa dos 2 MB que o painel lê, então não é mostrado.',
   'Not a text file.': 'Não é um arquivo de texto.',
   'Show all {n} lines': 'Mostrar todas as {n} linhas',
+
+  // components/PanelStrip.tsx
+  'Open tabs': 'Abas abertas',
+  'Earlier tabs': 'Abas anteriores',
+  'Later tabs': 'Próximas abas',
+  'Close selected tabs': 'Fechar abas selecionadas',
+  'Close others': 'Fechar as outras',
+  'Close to the right': 'Fechar as da direita',
+  'Close all': 'Fechar todas',
+
+  // components/SidePanelShell.tsx
+  'Ask before closing a terminal': 'Perguntar antes de fechar um terminal',
+  'Close “{name}”?': 'Fechar “{name}”?',
+  'Close {n} terminal?': 'Fechar {n} terminal?',
+  'Close {n} terminals?': 'Fechar {n} terminais?',
+  'This stops what runs in it and clears its history.': 'Isso para o que estiver rodando nele e apaga o histórico.',
+  'This stops what runs in {names} and clears their history.': 'Isso para o que estiver rodando em {names} e apaga o histórico deles.',
+  'Don’t ask again': 'Não perguntar de novo',
+  'verb|Close': 'Fechar',
+
+  // components/Subagents.tsx
+  'None this mate used is running': 'Nenhum usado por este parça está rodando',
 }
 
 export default ptBR

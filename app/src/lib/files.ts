@@ -3,6 +3,7 @@
 // the files (#1085, `GET /v1/mates/{id}/tree[/read]`) and owns path safety:
 // the app only ever names `root/rest` paths it was given.
 
+import { scopePath } from './scope.ts'
 import type { Bridge } from './bridge.ts'
 
 /** A folder's listing, or the roots when `path` is empty (#1085 `TreeView`). */
@@ -44,11 +45,10 @@ export interface FileRead {
 
 const q = (path: string) => (path ? `?path=${encodeURIComponent(path)}` : '')
 
-export const fetchTree = (bridge: Pick<Bridge, 'api'>, mate: string, path = '') =>
-  bridge.api<TreeView>('GET', `/v1/mates/${encodeURIComponent(mate)}/tree${q(path)}`)
+/** `scope` is a mate's id, or the Captain's (lib/scope.ts): its workspace's folders. */
+export const fetchTree = (bridge: Pick<Bridge, 'api'>, scope: string, path = '') => bridge.api<TreeView>('GET', `${scopePath(scope)}/tree${q(path)}`)
 
-export const readFile = (bridge: Pick<Bridge, 'api'>, mate: string, path: string) =>
-  bridge.api<FileRead>('GET', `/v1/mates/${encodeURIComponent(mate)}/tree/read${q(path)}`)
+export const readFile = (bridge: Pick<Bridge, 'api'>, scope: string, path: string) => bridge.api<FileRead>('GET', `${scopePath(scope)}/tree/read${q(path)}`)
 
 /** `a/b` joined to `c`. */
 export const joinPath = (dir: string, name: string) => `${dir}/${name}`

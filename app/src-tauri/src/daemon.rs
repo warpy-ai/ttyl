@@ -194,13 +194,17 @@ pub async fn reveal_tree_file(
     struct Read {
         abs: Option<String>,
     }
+    // `router.<n>` is the Captain's panel: its workspace's folders.
+    let tree = match id
+        .strip_prefix("router.")
+        .and_then(|n| n.parse::<u32>().ok())
+    {
+        Some(n) => format!("/v1/workspaces/{n}/tree"),
+        None => format!("/v1/mates/{}/tree", query_escape(&id)),
+    };
     let read: Read = daemon
         .client
-        .get(&format!(
-            "/v1/mates/{}/tree/read?path={}",
-            query_escape(&id),
-            query_escape(&path)
-        ))
+        .get(&format!("{tree}/read?path={}", query_escape(&path)))
         .await
         .map_err(|e| e.to_string())?;
     let abs = read.abs.ok_or("ttyld did not say where the file is")?;

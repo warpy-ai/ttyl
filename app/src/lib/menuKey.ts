@@ -39,6 +39,8 @@ export interface MenuTarget {
   box: string | null
   /** The keyboard is inside that box: its own handlers decide, so the key is replayed (terminal Mod+Shift+W closes the terminal, Mod+Shift+S toggles the switcher). */
   inBox?: boolean
+  /** The keyboard is in a side panel, a mate's or the Captain's: Mod+W closes its tab, so the key is replayed for the panel to answer. */
+  inPanel?: boolean
   /** Toggles the Router panel (or Stand-up when Crew is off) directly from View › Router. */
   toggleRouter?: () => unknown
   /** The keyboard is in the router panel: View › Expand acts on it (#915). */
@@ -56,12 +58,13 @@ export interface MenuTarget {
  * keyboard is mostly in the box's input line or the bar. False when the
  * item has no direct action (the window's own handlers take its key).
  */
-export function runMenuAction(accel: string, { bridge, box, inBox, toggleRouter, inRouter, toggleRouterExpand, inHome, inLine }: MenuTarget): boolean {
+export function runMenuAction(accel: string, { bridge, box, inBox, inPanel, toggleRouter, inRouter, toggleRouterExpand, inHome, inLine }: MenuTarget): boolean {
   const press = parseAccelerator(accel)
   if (!press) return false
   const run = (act: () => unknown) => (void act(), true)
   // With the keyboard in the box, a replayed key reaches it: let its handlers (and their shadows) answer.
   const onBox = (act: (id: string) => unknown) => (inBox && box ? false : run(() => box && act(box)))
+  if (inPanel && (matches(press, 'box-hide') || matches(press, 'box-archive'))) return false
   if (matches(press, 'box-expand') && inRouter && toggleRouterExpand) return run(toggleRouterExpand)
   if (matches(press, 'box-expand')) return onBox((id) => bridge.toggleExpand(id))
   if (matches(press, 'box-focus')) return onBox((id) => bridge.toggleFocus(id))
