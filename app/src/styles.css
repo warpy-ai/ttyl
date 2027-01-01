@@ -3061,6 +3061,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .journal-row:last-child { border-bottom: 0; }
 .journal-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 12px; }
 .journal-head .mono { flex: none; font-size: 11px; }
+.journal-mate { flex: none; color: var(--text-dim); }
 .journal-title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .journal-state { flex: none; font-size: 11px; padding: 0 5px; border-radius: 4px; background: var(--fill); color: var(--text-dim); }
 .journal-state.active { color: var(--text); }
@@ -3833,11 +3834,15 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 
 /* The router panel, pinned leftmost while Crew is on (components/RouterChat.tsx,
    brief #644 R1/R3/R7, #663). Signals only for status, never a mate hue. */
-.router-panel { --router-gutter: 56px; --under: var(--p-card); container: box / inline-size; height: 100%; box-sizing: border-box; display: flex; flex-direction: row; overflow: hidden; border-radius: inherit; background: var(--p-card); font-size: 14px; line-height: 1.55; color: var(--body); outline: none; }
+.router-panel { --router-gutter: 56px; --under: var(--p-card); container: box / inline-size; position: relative; height: 100%; box-sizing: border-box; display: flex; flex-direction: row; overflow: hidden; border-radius: inherit; background: var(--p-card); font-size: 14px; line-height: 1.55; color: var(--body); outline: none; }
 /* It wears the focus ring as a focused box does (.box.pane.focused), when it has the keyboard. */
 .router-panel.focused { box-shadow: inset 0 0 0 1px var(--p-ring); }
 /* Its line and corner are a box's (views/inline.css, views/reading.css): the corner sits over the main column's foot. */
-.router-main { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%; }
+/* What is in it goes by its own width, not the panel's: an open side panel takes a part of that. */
+.router-main { container: box / inline-size; position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%; }
+.router-panel > .box-row { min-width: 0; }
+/* Docked at the side, the panel's own button to close it stands where this one was. */
+.router-panel.dock-side:not(.panel-sheet) .router-tools > .side-btn { display: none; }
 /* The Captain's inner edge (views/Window.tsx): the mate panel's divider
    (.sub-split) in the gap between the panel and the boxes, so a drag either
    way widens or narrows the Captain over the main window. */
@@ -3850,14 +3855,11 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-split:hover::after, .router-split:focus-visible::after, .window.splitting .router-split::after { opacity: 0.6; }
 .window.splitting { cursor: col-resize; user-select: none; -webkit-user-select: none; }
 
-.router-side { flex: none; width: 380px; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--edge); }
-.router-side-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; }
-.router-side-body .set-page { padding: 0; min-height: 0; }
-.router-side-body .set-head { display: none; }
 .router-details { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
 .router-details-sum { margin: 0; font-size: 12px; }
-.router-details-mates { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.router-details-mate { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.router-details-mates { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.router-details-mate { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; margin: 0 -8px; width: calc(100% + 16px); border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; }
+.router-details-mate:hover { background: var(--fill-soft); }
 .router-details-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .router-details-state { flex: none; font-size: 12px; color: var(--text-dim); }
 .router-details-state.running { color: var(--text); }
@@ -3996,8 +3998,6 @@ button.captain-work-who { border: 0; padding: 0; background: none; font: inherit
 .router-panel .turn-rail { left: 10px; }
 .router-panel:is(.only, .expanded) .turn-rail { left: max(10px, calc(50% - 395px)); }
 @container box (max-width: 480px) { .router-panel :is(.router-lines, .router-roster, .inline-composer, .box-meta) { --router-gutter: 22px; } .router-panel .turn-rail { display: none; } }
-/* Expanded with the side panel the lines get 380px less than the box: no room for a gutter under 860px, so the rail steps aside. */
-@container box (max-width: 860px) { .router-panel.expanded.with-side :is(.router-lines, .router-roster, .inline-composer, .box-meta) { --router-gutter: 22px; } .router-panel.expanded.with-side .turn-rail { display: none; } }
 .router-talking { color: var(--working); font-size: 12px; }
 .router-recall { list-style: none; padding: 0 14px; }
 .router-recall .router-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }

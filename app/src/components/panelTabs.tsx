@@ -65,6 +65,9 @@ const VIEWS = {
   [SIM_TAB]: { name: () => t('Simulator'), Mark: Smartphone },
 }
 
+/** Whether `id` is one of the built-in tabs. */
+export const isPanelView = (id: string): boolean => id in VIEW_KEYS
+
 export function panelView(id: ViewId, off?: string): PanelView {
   const { name, Mark } = VIEWS[id]
   return { id, name: name(), key: VIEW_KEYS[id], glyph: <Mark size={14} aria-hidden />, off }

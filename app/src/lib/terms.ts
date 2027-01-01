@@ -16,7 +16,7 @@ export function useTerms(bridge: Bridge, scope: string): TermView[] | null {
   useEffect(() => {
     let live = true
     bridge.api<TermView[]>('GET', `${scopePath(scope)}/terms`).then(
-      (ts) => live && setTerms(ts ?? []),
+      (ts) => live && setTerms(Array.isArray(ts) ? ts : []),
       () => live && setTerms([]),
     )
     const off = onMateEvent(bridge, scope, (ev) => {

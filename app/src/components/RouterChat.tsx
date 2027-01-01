@@ -10,11 +10,11 @@ import { AiStatus } from './rare/ai-status.tsx'
 // - answers that say whose they are ("Per review").
 // Mod+0 opens it and puts the caret in its field; again closes it.
 
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { ENDED, askPath, authored, codingTurnPath, consultCancelPath, fanoutPath, giveTo, holdPath, reassignPath, refArtifacts, routerRows, routerHistory, runTagOf, sentArtifacts, turnConsult, useRouterChat, watching, withMerges, type BounceStage, type RouterChatAttachment, type RouterChatLine } from '../lib/routerChat.ts'
 import { shortLabel, talkingNow, useLiveTalks } from '../lib/talks.ts'
-import type { ApprovalView, Attachment, LiveTalk, MateView, MergeView } from '../lib/types.ts'
+import type { ApprovalView, ArtifactView, Attachment, LiveTalk, MateView, MergeView, WorkspaceView } from '../lib/types.ts'
 import { fromPath, preview, sizeLabel } from '../lib/attach.ts'
 import { Thumb } from './Thumb.tsx'
 import { ImageViewer, type ViewerImage } from './ImageViewer.tsx'
@@ -31,11 +31,18 @@ import { CaptainArtifacts, CaptainText, captainRefs, captainReplyArtifacts, useC
 import { InlineComposer, PanelCorner } from '../views/InlineComposer.tsx'
 import { useCrewBounds } from '../lib/crewBounds.ts'
 import { useCrewBoard } from '../lib/crew.ts'
+import { DETAILS_TAB } from '../lib/details.ts'
+import { isPanelView } from './panelTabs.tsx'
+import { canReopen, releaseSurface, usePanelArtifacts, usePanelKeys, usePanelTerms, useSidePanel } from '../lib/panelHooks.ts'
+import { parsePullTab, pullTabId } from '../lib/pulls.ts'
+import { captainScope } from '../lib/scope.ts'
+import { parseSurfaceTab } from '../lib/surfaces.ts'
 import { CaptainWork } from './CaptainWork.tsx'
 import { MODES } from '../lib/commands-builtin.ts'
 import { BoundsBar, BoundsCard, BoundsLine, SteerCard, steerCardMs } from './CrewBounds.tsx'
-import { RouterSide, type SideTab } from './RouterSide.tsx'
-import { InlinePeek, ProposalCard, Roster } from './RouterCards.tsx'
+import { CaptainPanel } from './RouterSide.tsx'
+import { panelSurfaces, useHiddenFiles } from './PanelSurfaces.tsx'
+import { InlinePeek, ProposalCard, Roster, crewOf } from './RouterCards.tsx'
 import { TurnRail, type RailTurn } from '../views/TurnRail.tsx'
 import { HeaderMenu } from '../views/HeaderMenu.tsx'
 import { ApprovalCard } from '../views/Box.tsx'
@@ -644,7 +651,7 @@ function Attached({ bridge, files }: { bridge: Bridge; files: RouterChatAttachme
   )
 }
 
-function Words({ line, bridge, worked, mates, who, replyArtifacts, onOpen }: {
+function Words({ line, bridge, worked, mates, who, replyArtifacts, onOpen, onPull }: {
   worked?: number
   line: RouterChatLine
   bridge: Bridge
@@ -653,6 +660,7 @@ function Words({ line, bridge, worked, mates, who, replyArtifacts, onOpen }: {
   who?: MateView
   replyArtifacts: ReplyArtifacts
   onOpen?: (id: string) => void
+  onPull?: (repo: string, n: number) => void
 }) {
   const owner = line.role === 'owner'
   // A mate's own words on a run it was handed (#1041): not the owner's, not the Captain's.
@@ -677,7 +685,7 @@ function Words({ line, bridge, worked, mates, who, replyArtifacts, onOpen }: {
         </p>
       ) : (
         <div className="router-text router-text-md">
-          <Reply text={line.text} fresh={false} refs={captainRefs({ bridge, mates, artifacts: replyArtifacts, refs: line.refs, onOpen })} className="router-md" />
+          <Reply text={line.text} fresh={false} refs={captainRefs({ bridge, mates, artifacts: replyArtifacts, refs: line.refs, onOpen, onPull })} className="router-md" />
         </div>
       ))}
       {owner && line.state === 'model_held' && (
@@ -834,6 +842,8 @@ const mateName = (mates: Map<string, MateView>, id: string) => {
   return m ? label(m) : 'review'
 }
 
+const NO_ARTIFACTS: Map<string, ArtifactView> = new Map()
+
 export function RouterPanel({
   bridge,
   workspace,
@@ -845,13 +855,9 @@ export function RouterPanel({
   onPeek,
   routerOnly = false,
   state,
-  side = false,
-  sideFits = true,
+  project,
   expanded = false,
   fill = expanded,
-  onSide,
-  sideTab,
-  onSideTab,
   onKeys,
   onChatWith,
 }: {
@@ -869,19 +875,14 @@ export function RouterPanel({
   onPeek?(id: string): void
   /** Chat with is Router only (R2): the header says so, and the rail beside the chat lists the mates. */
   routerOnly?: boolean
-  /** The daemon's state: with it the header opens the side panel (#767). */
+  /** The daemon's state: with it the header opens the side panel (#767), the one a mate's box has (#1089). */
   state?: DaemonState
-  side?: boolean
-  /** False on a window too narrow for the boxes beside the panel: the button is off. */
-  sideFits?: boolean
+  /** The project it runs: its folders and repositories back the side panel's surfaces. */
+  project?: WorkspaceView
   /** Expanded over the other panels (Mod+Shift+E, #915). */
   expanded?: boolean
   /** The panel has the whole window (expanded, or no boxes open): its lines sit in a centred column. */
   fill?: boolean
-  onSide?(open: boolean): void
-  /** The side panel's tab, kept for the workspace by the window. */
-  sideTab?: SideTab
-  onSideTab?(tab: SideTab): void
   /** Whether the panel has the keyboard, so the window rings it and not a box. */
   onKeys?(keys: boolean): void
   /** Switches Chat with the other way for this workspace, as Mod+Shift+0 does (R6). */
@@ -1022,6 +1023,39 @@ export function RouterPanel({
   const contextIds = new Set(contextMates.map((m) => m.id))
   const contextApprovals = (state?.approvals ?? []).filter((a) => contextIds.has(a.mate_id))
 
+  // The side panel (lib/panelHooks.ts): a mate's, with the project's own shells, folders and browser.
+  const scope = captainScope(workspace)
+  const artifacts = workspaceArtifacts ?? NO_ARTIFACTS
+  const side = useSidePanel(bridge, scope, {
+    runs: (id) => terms.termOf(id)?.exited === undefined && terms.termOf(id) !== null,
+    release: (id) => releaseSurface(bridge, scope, terms, id),
+    shown: () => terms.setTakesKeys(true),
+  })
+  const terms = usePanelTerms(bridge, scope, side.store, side.state)
+  const arts = usePanelArtifacts(bridge, state ? contextMates.map((m) => m.id) : [], artifacts, side.store, false)
+  const hiddenFiles = useHiddenFiles(`${scope}:${(project?.dirs ?? []).join(':')}`)
+  const openPull = (repo: string, n: number) => side.show(pullTabId(repo, n))
+  const onPull = state ? openPull : undefined
+  const surfaces = panelSurfaces({
+    bridge,
+    panel: side,
+    terms,
+    workspace,
+    mates: state?.mates ?? [],
+    repo: project?.github?.[0] ?? contextMates.flatMap((m) => m.prs ?? []).at(-1)?.repo ?? null,
+    files: hiddenFiles,
+    onLinked: () => side.show(DETAILS_TAB),
+  })
+  usePanelKeys(side, keys && !!state, {
+    openTerm: terms.openTerm,
+    canReopen: (id) => canReopen(id, artifacts, (x) => isPanelView(x) || parseSurfaceTab(x) != null || parsePullTab(x) != null),
+  })
+  // An artifact in the chat opens in the panel beside it, as one does in a mate's box.
+  const openArt = useRef(arts.open)
+  openArt.current = arts.open
+  const inSide = !!state
+  const chat = useMemo<Bridge>(() => (inSide ? { ...bridge, openArtifact: async (_mate, a) => openArt.current(a) } : bridge), [bridge, inSide])
+
   const [moreOpen, setMoreOpen] = useState(false)
   // Router only gives the chat the whole window already: nothing to expand over.
   const expandLabel = expanded ? t('Back to its place') : t('Expand over the others')
@@ -1031,6 +1065,26 @@ export function RouterPanel({
         <path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />
       </svg>
     </button>
+  )
+  // The header's "…" and the side panel's hold the same commands.
+  const commands = (close: () => void) => (
+    <>
+      {onChatWith && (
+        <button role="menuitem" onClick={() => (close(), onChatWith())}>
+          {routerOnly ? t('Mates and Captain') : t('Captain only')} <kbd className="key">{keyLabel('Mod+Shift+0')}</kbd>
+        </button>
+      )}
+      {!routerOnly && (
+        <button role="menuitem" onClick={() => (close(), bridge.toggleRouterExpand())}>
+          {expandLabel} <kbd className="key">{keyLabel('Mod+Shift+E')}</kbd>
+        </button>
+      )}
+      {!routerOnly && (
+        <button role="menuitem" onClick={() => (close(), bridge.hideRouter())}>
+          {t('Hide the Captain')} <kbd className="key">{keyLabel('Mod+0')}</kbd>
+        </button>
+      )}
+    </>
   )
   const moreMenu = (!routerOnly || onChatWith) && (
     <HeaderMenu
@@ -1046,25 +1100,12 @@ export function RouterPanel({
         </svg>
       }
     >
-      {onChatWith && (
-        <button role="menuitem" onClick={() => (setMoreOpen(false), onChatWith())}>
-          {routerOnly ? t('Mates and Captain') : t('Captain only')} <kbd className="key">{keyLabel('Mod+Shift+0')}</kbd>
-        </button>
-      )}
-      {!routerOnly && (
-        <button role="menuitem" onClick={() => (setMoreOpen(false), bridge.toggleRouterExpand())}>
-          {expandLabel} <kbd className="key">{keyLabel('Mod+Shift+E')}</kbd>
-        </button>
-      )}
-      {!routerOnly && (
-        <button role="menuitem" onClick={() => (setMoreOpen(false), bridge.hideRouter())}>
-          {t('Hide the Captain')} <kbd className="key">{keyLabel('Mod+0')}</kbd>
-        </button>
-      )}
+      {commands(() => setMoreOpen(false))}
     </HeaderMenu>
   )
-  const sideBtn = onSide && state && (
-    <button className={`icon-btn side-btn${side ? ' on' : ''}`} aria-label={t('Side panel')} aria-pressed={side} disabled={!sideFits} title={sideFits ? t('Side panel') : t('Not enough room beside the boxes')} onClick={() => onSide(!side)}>
+  const sideOpen = side.state.open
+  const sideBtn = state && (
+    <button className={`icon-btn side-btn${sideOpen ? ' on' : ''}`} aria-label={t('Side panel')} aria-pressed={sideOpen} title={t('Side panel ({key})', { key: hint('panel-toggle')! })} onClick={side.toggle}>
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <rect x="3" y="4" width="18" height="16" rx="3" />
         <path d="M12 4v16" />
@@ -1074,7 +1115,8 @@ export function RouterPanel({
   return (
     <section
       ref={panel}
-      className={`router-panel${keys ? ' focused' : ''}${side && state ? ' with-side' : ''}${routerOnly ? ' only' : ''}${fill ? ' expanded' : ''}`}
+      className={`router-panel${keys ? ' focused' : ''}${routerOnly ? ' only' : ''}${fill ? ' expanded' : ''}${state ? side.hostClass : ''}`}
+      style={{ '--panel-w': `${side.frame.width}px` } as CSSProperties}
       aria-label={t('Captain')}
       // A click anywhere in the panel gives it the keyboard, as a click in a box focuses the box:
       // WebKit leaves the keyboard where it was on plain text. A control keeps its own click,
@@ -1097,6 +1139,9 @@ export function RouterPanel({
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setKeys(false)}
       onKeyDown={(e) => {
         if (!routerOnly && matches(e, 'box-expand')) return (e.preventDefault(), bridge.toggleRouterExpand())
+        // Mod+] and Mod+[ open and close the side panel, as in a mate's box.
+        if (state && !sideOpen && matches(e, 'box-side-next')) return (e.preventDefault(), side.toggle())
+        if (state && sideOpen && matches(e, 'box-side-close')) return (e.preventDefault(), side.hide())
         // ⌥1–3 act on the newest bounce card: open the run, give it away, pause it.
         const pick = bouncing ? keyIndex(e, 'bounce-action') : -1
         if (bouncing && pick >= 0) {
@@ -1116,6 +1161,7 @@ export function RouterPanel({
         }
       }}
     >
+      <div className={`box-row${side.frame.dragging ? ' splitting' : ''}`} ref={side.frame.row}>
       <div className="router-main">
       <header
         className="router-head"
@@ -1194,10 +1240,10 @@ export function RouterPanel({
                 line={r.line}
                 approvals={state?.approvals ?? []}
                 onOpen={onPeek}
-                reply={<Reply text={r.line.text} fresh={false} refs={captainRefs({ bridge, mates: matesByNumber, artifacts: replyArtifacts, refs: r.line.refs, onOpen: onPeek })} className="router-md" />}
+                reply={<Reply text={r.line.text} fresh={false} refs={captainRefs({ bridge: chat, mates: matesByNumber, artifacts: replyArtifacts, refs: r.line.refs, onOpen: onPeek, onPull })} className="router-md" />}
               />
             ) : (
-              <Words worked={worked.get(r.line.id)} key={r.line.id} line={r.line} bridge={bridge} mates={matesByNumber} who={r.line.mate_id ? byId.get(r.line.mate_id) : undefined} replyArtifacts={replyArtifacts} onOpen={onPeek} />
+              <Words worked={worked.get(r.line.id)} key={r.line.id} line={r.line} bridge={chat} mates={matesByNumber} who={r.line.mate_id ? byId.get(r.line.mate_id) : undefined} replyArtifacts={replyArtifacts} onOpen={onPeek} onPull={onPull} />
             ),
           )}
           {asking.filter((x) => x !== consult).map((x) => (
@@ -1221,7 +1267,7 @@ export function RouterPanel({
       )}
       {error && lines !== null && <p className="router-error">{error}</p>}
       <InlineComposer
-        bridge={bridge}
+        bridge={chat}
         captain={{ workspace, busy, mates: contextMates, history: said, say }}
         focused={keys}
       />
@@ -1230,7 +1276,27 @@ export function RouterPanel({
         <PanelCorner bridge={bridge} mate={null} returnFocus={() => field()?.focus()} crew={{ bounds: crewBounds.view?.bounds ?? null, set: crewBounds.set }} />
       </div>
       </div>
-      {side && state && <RouterSide bridge={bridge} state={state} workspace={workspace} name={name} runs={runs} tab={sideTab} onTab={onSideTab} />}
+      {sideOpen && state && (
+        <CaptainPanel
+          panel={side}
+          bridge={bridge}
+          state={state}
+          workspace={workspace}
+          name={name}
+          runs={runs}
+          mates={crewOf(contextMates, workspace)}
+          artifacts={artifacts}
+          arts={arts}
+          surfaces={surfaces}
+          refs={captainRefs({ bridge: chat, mates: matesByNumber, artifacts: replyArtifacts, onOpen: onPeek, onPull: openPull })}
+          crewOn={project?.crew === true}
+          say={(text) => say(text)}
+          onOpenMate={onPeek}
+          onOpenRef={(r) => openPull(r.repo, r.n)}
+          overflow={commands}
+        />
+      )}
+      </div>
     </section>
   )
 }

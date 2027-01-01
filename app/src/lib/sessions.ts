@@ -29,6 +29,33 @@ export function useSessions(bridge: Shell, mateId: string): SessionView[] {
   return sessions
 }
 
+/** Several mates' sessions in one list, live, newest first: the Captain's journal. */
+export function useMatesSessions(bridge: Shell, mateIds: readonly string[]): SessionView[] {
+  const [sessions, setSessions] = useState<SessionView[]>([])
+  const key = mateIds.join(' ')
+  useEffect(() => {
+    const ids = new Set(key.split(' ').filter(Boolean))
+    setSessions([])
+    let live = true
+    const take = (l: SessionView[], s: SessionView) => (s.mate_id !== null && ids.has(s.mate_id) ? mergeSession(l, s) : l.filter((x) => x.id !== s.id))
+    const off = bridge.onEvent((ev) => {
+      if (ev.type === 'session') setSessions((l) => take(l, ev.session))
+    })
+    for (const id of ids) {
+      bridge
+        .api<SessionView[]>('GET', `/v1/mates/${id}/sessions`)
+        // One the stream already brought is newer than the list's.
+        .then((list) => live && setSessions((l) => list.reduce((acc, s) => (acc.some((x) => x.id === s.id && x.updated_at >= s.updated_at) ? acc : take(acc, s)), l)))
+        .catch(() => {})
+    }
+    return () => {
+      live = false
+      off()
+    }
+  }, [bridge, key])
+  return sessions
+}
+
 /**
  * The list with this session in it, newest first. With `mate`, the list is
  * that mate's: a session the owner gave another mate leaves it, and other

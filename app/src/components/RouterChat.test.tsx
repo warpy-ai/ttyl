@@ -439,25 +439,6 @@ test('the Captain model corner shows the current pick and explains unavailable i
   await done()
 })
 
-test('the header opens a side panel with Details, Artifacts and Crew when the daemon state is passed', async () => {
-  const bridge = { api: () => Promise.resolve({ workspace: 2, messages: [] }), onEvent: () => () => {} } as unknown as Shell
-  const { RouterPanel } = await import('./RouterChat.tsx')
-  const el = document.createElement('div')
-  document.body.appendChild(el)
-  const root = createRoot(el)
-  const state = { mates: [{ id: 'c_a', number: 1, name: 'eng', status: 'running', slot: 1, unread: 0, workspace: 2 }], helpers: [] }
-  const sides: boolean[] = []
-  const render = (side: boolean) => act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, state, side, onSide: (o: boolean) => sides.push(o) } as never)))
-  await render(false)
-  expect(el.querySelector('.router-side')).toBeNull()
-  await act(async () => el.querySelector('.side-btn')!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
-  expect(sides).toEqual([true])
-  await render(true)
-  expect([...el.querySelectorAll('.router-side [role=tab]')].map((b) => b.textContent)).toEqual(['Details', 'Artifacts', 'Crew'])
-  expect(el.querySelector('.router-details')!.textContent).toContain('eng')
-  await act(async () => (root.unmount(), el.remove()))
-})
-
 test('the turn rail maps what the owner said, with the start of each answer (#767)', async () => {
   const { routerTurns, lineId } = await import('./RouterChat.tsx')
   const turns = routerTurns([

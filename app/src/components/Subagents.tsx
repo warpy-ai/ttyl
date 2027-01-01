@@ -320,7 +320,7 @@ export function SubagentPanel({ panel, bridge, mateId, mateName, agents, helpers
     const turn = parseChangesTab(id)
     if (turn) return <ChangesTab key={id} bridge={bridge} mateId={mateId} turn={turn} />
     const pull = parsePullTab(id)
-    if (pull) return <PullTab key={id} bridge={bridge} repo={pull.repo} n={pull.n} mateId={mateId} mateName={mateName} refs={refs} />
+    if (pull) return <PullTab key={id} bridge={bridge} repo={pull.repo} n={pull.n} to={{ name: mateName, send: (text) => bridge.api('POST', '/v1/messages', { targets: { ids: [mateId] }, text, via: 'box' }) }} refs={refs} />
     if (helper) return <HelperBody key={id} bridge={bridge} helper={helper} mateName={mateName} approval={approvals.find((x) => x.mate_id === id)} renderApproval={renderApproval} refs={refs} />
     return a ? <SubagentBody key={id} bridge={bridge} mateId={mateId} mateName={mateName} a={a} refs={refs} /> : null
   }

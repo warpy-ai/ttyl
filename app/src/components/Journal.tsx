@@ -28,19 +28,21 @@ function stateLabel(s: SessionState): string {
   }
 }
 
-/** `projectOf` names a session's project when it isn't the mate's own. */
-export function JournalTab({ sessions, projectOf }: { sessions: SessionView[]; projectOf(s: SessionView): string | null }) {
+/** `projectOf` names a session's project when it isn't the mate's own, and `mateOf` its mate, where the list holds several mates'. */
+export function JournalTab({ sessions, projectOf, mateOf }: { sessions: SessionView[]; projectOf(s: SessionView): string | null; mateOf?(s: SessionView): string | null }) {
   const rows = journalOf(sessions)
   return (
     <div className="journal" role="list" aria-label={t('Journal')}>
       {!rows.length && <div className="empty">{t('Nothing yet. A session gets its line here when it wraps up: on /clear, before sleep, and on archive.')}</div>}
       {rows.map((s) => {
         const project = projectOf(s)
+        const mate = mateOf?.(s)
         return (
           // Plain text: titles come from your messages, outcomes from the mate.
           <div key={s.id} className="journal-row" role="listitem">
             <div className="journal-head">
               <span className="mono dim">{new Date(s.updated_at).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
+              {mate && <span className="journal-mate">{mate}</span>}
               <span className="journal-title">{s.title}</span>
               <span className={`journal-state ${s.state}`}>{stateLabel(s.state)}</span>
             </div>

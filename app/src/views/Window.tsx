@@ -42,7 +42,8 @@ import { ProjectHome } from './ProjectHome.tsx'
 import { Workspaces } from './Workspaces.tsx'
 import { Tile } from '../components/Tile.tsx'
 import { RouterPanel } from '../components/RouterChat.tsx'
-import { SIDE_KEY, readSides, sideOf, withSide, writeSides, type SideState } from '../lib/routerSide.ts'
+import { MAIN_MIN, PANEL_MIN, usePanel } from '../lib/panel.ts'
+import { captainScope } from '../lib/scope.ts'
 import { CrewRail, RAIL_W } from '../components/CrewRail.tsx'
 import { hostTag, offlineLine, useHosts, type Hosts } from '../lib/hosts.ts'
 import { moveLocalRatings } from '../lib/ratings.ts'
@@ -65,7 +66,7 @@ const MARGIN = 8
 const INBOX_W = 260
 /** The router panel's width (brief #644 R1), less on a narrow window. */
 const ROUTER_W = 452
-/** The router's side panel, beside its chat (#767). */
+/** How much wider the router gets with its side panel open (#767). */
 const ROUTER_SIDE_W = 380
 /** The narrowest the Captain's chat column gets when the owner drags it in. */
 export const CAPTAIN_MIN = 300
@@ -83,10 +84,15 @@ export function captainBase(view: { w: number }, x: number, saved: number, gap: 
   return clampWidth(saved || fallback, view.w - x - gap - margin, CAPTAIN_MIN, MIN_W)
 }
 
-/** The router's width: its side panel adds ROUTER_SIDE_W only when the boxes keep MIN_W beside it (#767). */
+/**
+ * The router's width. An open side panel makes it wider, by enough for both to
+ * show, where the boxes keep MIN_W beside it (#767); where they can't, the
+ * panel lies over the chat instead, as in a mate's box.
+ */
 export function routerWidth(view: { w: number }, x: number, base: number, side: boolean, gap: number, margin: number): { w: number; side: boolean; fits: boolean } {
-  const room = view.w - x - base - ROUTER_SIDE_W - gap - margin >= MIN_W
-  return room && side ? { w: base + ROUTER_SIDE_W, side: true, fits: true } : { w: base, side: false, fits: room }
+  const extra = Math.max(ROUTER_SIDE_W, MAIN_MIN + PANEL_MIN - base)
+  const room = view.w - x - base - extra - gap - margin >= MIN_W
+  return room && side ? { w: base + extra, side: true, fits: true } : { w: base, side: false, fits: room }
 }
 
 /**
@@ -189,18 +195,8 @@ export function Window({ shell, sheet }: Props) {
   const routerOn = crewOn && (!s.routerClosed.includes(s.workspace) || routerOnly)
   // Expanded over the boxes (#915); Router only already gives the chat the whole window.
   const routerExpanded = routerOn && !routerOnly && s.routerExpanded.includes(s.workspace)
-  // The router's side panel: kept for the window, widening the router's place.
-  // Per workspace (#767): each keeps its own open state and tab.
-  const [sides, setSides] = useState(() => readSides(localStorage.getItem(SIDE_KEY)))
-  const sideNow = sideOf(sides, s.workspace)
-  const routerSide = sideNow.open
-  const patchSide = (patch: Partial<SideState>) =>
-    setSides((cur) => {
-      const next = withSide(cur, s.workspace, patch)
-      localStorage.setItem(SIDE_KEY, writeSides(next))
-      return next
-    })
-  const toggleRouterSide = (open: boolean) => patchSide({ open })
+  // The router's side panel, each workspace's its own (#767): open, it makes the router's place wider.
+  const routerSide = usePanel(bridge, captainScope(s.workspace))[0].open
   // The Captain's inner edge, dragged over the boxes (0 until the owner does).
   const [captainW, setCaptainW] = useState(() => loadWidth(CAPTAIN_KEY, 0, CAPTAIN_MIN))
   const [splitting, setSplitting] = useState(false)
@@ -609,13 +605,9 @@ export function Window({ shell, sheet }: Props) {
             merges={state.merges.filter((m) => (state.mates.find((x) => x.id === m.mate_id)?.workspace ?? 1) === s.workspace)}
             focus={s.routerFocus}
             state={state}
-            side={routerExpanded ? routerSide : sized.side}
-            sideFits={routerExpanded || sized.fits}
+            project={wsList.get(s.workspace)}
             expanded={routerExpanded}
             fill={routerFill}
-            onSide={toggleRouterSide}
-            sideTab={sideNow.tab}
-            onSideTab={(tab) => patchSide({ tab })}
             onFocused={() => bridge.routerFocused()}
             onKeys={setInRouter}
             onPeek={(id) => void bridge.openBox(id, { focus: true })}

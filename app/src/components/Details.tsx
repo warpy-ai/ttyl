@@ -96,7 +96,7 @@ function PullCard({ r, pr, ci, tone, who, onOpen }: { r: WorkedRef; pr: PullDeta
 
 /** A group of compact rows on the well, as the Quiet frames reuse it in a
  * panel: its name and count, the newest few, then "Show all N". */
-function Group<T>({ name, items, row }: { name: string; items: T[]; row(x: T): ReactNode }) {
+export function Group<T>({ name, items, row }: { name: string; items: T[]; row(x: T): ReactNode }) {
   const [all, setAll] = useState(false)
   if (!items.length) return null
   return (
@@ -131,7 +131,7 @@ function Item({ icon, tone = '', num, title, meta, hint, disabled, onOpen }: { i
 }
 
 /** A pull request: opens its tab, copies its link, and shows CI and reviewers on hover. */
-function PullRow({ bridge, r, onOpen }: { bridge: Bridge; r: WorkedRef; onOpen(r: WorkedRef): void }) {
+export function PullRow({ bridge, r, onOpen }: { bridge: Bridge; r: WorkedRef; onOpen(r: WorkedRef): void }) {
   const pr = usePullBrief(bridge, r)
   const [copied, setCopied] = useState(false)
   useEffect(() => {

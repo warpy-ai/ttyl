@@ -408,10 +408,17 @@ export interface PanelArtifacts {
  * What each artifact tab shows: its version, the draft being written now
  * (#839) and its comments. `mates` are the ones whose drafts it follows; with
  * `follow`, a draft opens its tab on the first words, and when its version is
- * made the tab carries on as that artifact's.
+ * made the tab carries on as that artifact's. Without it, the panel is the
+ * Captain's: every mate's work, opened only by hand.
  */
 export function usePanelArtifacts(bridge: Bridge, mates: readonly string[], artifacts: Map<string, ArtifactView>, store: PanelStore, follow: boolean): PanelArtifacts {
-  const docIds = useMemo(() => [...artifacts.values()].filter((a) => a.kind === 'doc').map((a) => a.id), [artifacts])
+  // A mate's chat counts the comments on all it published. The Captain's doesn't,
+  // and a project can hold hundreds of docs, so there only the ones with a tab are read.
+  const shown = store.get().tabs
+  const docIds = useMemo(
+    () => (follow ? [...artifacts.keys()] : shown.flatMap((id) => parseArtifactTab(id) ?? [])).filter((id) => artifacts.get(id)?.kind === 'doc'),
+    [artifacts, shown, follow],
+  )
   const comments = useArtifactComments(bridge, docIds)
   const [tabs, setTabs] = useState<Record<string, ArtifactTab>>({})
   const [drafts, setDrafts] = useState<Record<string, ArtifactDraft>>({})

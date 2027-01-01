@@ -31,5 +31,6 @@ test('the roster pads with the same gutter, and the wide rail offset has no side
 
 test('wherever the gutter shrinks the rail is hidden', () => {
   expect(css).toMatch(/@container box \(max-width: 480px\) \{ \.router-panel :is\(\.router-lines, \.router-roster, \.inline-composer, \.box-meta\) \{ --router-gutter: 22px; \} \.router-panel \.turn-rail \{ display: none; \} \}/)
-  expect(css).toMatch(/@container box \(max-width: 860px\) \{ \.router-panel\.expanded\.with-side :is\(\.router-lines, \.router-roster, \.inline-composer, \.box-meta\) \{ --router-gutter: 22px; \} \.router-panel\.expanded\.with-side \.turn-rail \{ display: none; \} \}/)
+  // Measured on the chat column, so an open side panel narrows it like a narrow window does.
+  expect(css).toMatch(/\.router-main \{ container: box \/ inline-size;/)
 })
