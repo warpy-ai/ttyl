@@ -105,11 +105,12 @@ export class Tiling {
     return Math.max(1, Math.floor((area.w + this.gap) / (MIN_W + this.gap)))
   }
 
-  /** Gives a new box a place. Does nothing if it already has one. */
-  insert(id: string, area: Rect): void {
+  /** Gives a new box a place, the last one or the `first`. Does nothing if it already has one. */
+  insert(id: string, area: Rect, first = false): void {
     this.limit = this.maxCols(area)
     if (this.contains(id)) return
-    this.order.push(id)
+    if (first) this.order.unshift(id)
+    else this.order.push(id)
     this.reflow()
   }
 

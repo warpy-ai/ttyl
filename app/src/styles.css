@@ -1726,10 +1726,10 @@ input, textarea, [contenteditable] { caret-color: var(--cursor); }
 
 /* A box another is being dragged over: dropping swaps the two. The ring
    outranks the pane's own, focused or seamless. */
-.tile.tile-drop > .box.pane {
+.tile.tile-drop > .box.pane, .tile.tile-drop > .router-panel {
   box-shadow: inset 0 0 0 2px var(--text-dim);
 }
-.tile-drop > .box::after {
+.tile-drop > :is(.box, .router-panel)::after {
   content: 'Drop to swap';
   z-index: 30;
   position: absolute;

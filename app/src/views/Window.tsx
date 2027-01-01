@@ -193,6 +193,9 @@ export function Window({ shell, sheet }: Props) {
   const routerOnly = crewOn && wsList.get(s.workspace)?.chat_with === 'router'
   // Open wherever Crew is on (#868) until the owner closes it here.
   const routerOn = crewOn && (!s.routerClosed.includes(s.workspace) || routerOnly)
+  // Unpinned (#1089), it is a panel among the boxes, under this id; else it has its own column, left of them.
+  const captainId = routerOn && !routerOnly && s.routerUnpinned.includes(s.workspace) ? captainScope(s.workspace) : null
+  const pinned = routerOn && !captainId
   // Expanded over the boxes (#915); Router only already gives the chat the whole window.
   const routerExpanded = routerOn && !routerOnly && s.routerExpanded.includes(s.workspace)
   // The router's side panel, each workspace's its own (#767): open, it makes the router's place wider.
@@ -205,6 +208,9 @@ export function Window({ shell, sheet }: Props) {
   const onlyList = [...wsList.values()].filter((w) => w.crew && w.chat_with === 'router').map((w) => w.n)
   const onlyKey = onlyList.join()
   useEffect(() => bridge.setRouterOnly(onlyList), [bridge, onlyKey])
+  const crewList = [...wsList.values()].filter((w) => w.crew).map((w) => w.n)
+  const crewKey = crewList.join()
+  useEffect(() => bridge.setCrewOn(crewList), [bridge, crewKey])
   // The View menu acts on the current box itself (lib/menuKey.ts): the box the bar addresses, else the focused one.
   const currentBox = useRef<string | null>(null)
   // The Captain's panel has the keyboard (components/RouterChat.tsx).
@@ -334,11 +340,12 @@ export function Window({ shell, sheet }: Props) {
   const routerX = railX + (routerOnly ? RAIL_W + gap : 0)
   // Router only: the chat takes all the room the rail leaves.
   const routerBase = routerOnly ? Math.max(CAPTAIN_MIN, view.w - routerX - margin) : captainBase(view, routerX, captainW, gap, margin)
-  const sized = routerOnly ? { w: routerBase, side: routerSide, fits: true, alone: false } : routerLayout(view, routerX, { base: routerBase, side: routerSide, gap, margin, boxes: s.open.size, away: !!(s.call || s.crew) })
+  const away = !!(s.call || s.crew)
+  const sized = routerOnly || captainId ? { w: routerBase, side: routerSide, fits: true, alone: !!captainId && s.open.size === 0 && !away } : routerLayout(view, routerX, { base: routerBase, side: routerSide, gap, margin, boxes: s.open.size, away })
   // Alone, or expanded over the boxes: the router is the window, its lines a centred column.
   const routerFill = routerExpanded || (routerOn && sized.alone)
   const routerW = sized.w
-  const left = routerOnly ? routerX : routerX + (routerOn ? routerW + gap : 0)
+  const left = routerOnly ? routerX : routerX + (pinned ? routerW + gap : 0)
   const area = boxArea(view, left, panelStyle)
   // Expanded, the router covers the whole box area, the inbox and rail columns included (as an expanded box does).
   const routerFull = boxArea(view, margin, panelStyle)
@@ -348,7 +355,7 @@ export function Window({ shell, sheet }: Props) {
   // mirrored, since the Captain sits to the left of what it pushes.
   // It is hidden wherever the width isn't the owner's to set: Captain only and
   // expanded fill the window, and alone the panel already takes the free room.
-  const splitShown = routerOn && !routerOnly && !routerExpanded && !sized.alone
+  const splitShown = pinned && !routerOnly && !routerExpanded && !sized.alone
   // What the panel's side panel adds past the chat column, so a drag on the
   // tile's outer edge still lands on the chat column's width. In a ref as
   // well: widening the chat can leave the side panel no room, and
@@ -413,20 +420,21 @@ export function Window({ shell, sheet }: Props) {
   }
   const tiling = tilings.get(0) ?? tilings.set(0, new Tiling()).get(0)!
   tiling.gap = gap
-  const here = [...s.open.keys()]
+  const here = [...(captainId ? [captainId] : []), ...s.open.keys()]
+  const sideOpen = (id: string) => (id === captainId ? routerSide : !!s.open.get(id)?.panel)
   for (const id of tiling.ids()) if (!here.includes(id)) tiling.remove(id), widened.delete(id)
-  for (const id of here) tiling.insert(id, area)
+  for (const id of here) tiling.insert(id, area, id === captainId)
   // A reflow that moved boxes between columns reset the widths: widen again.
   if (generation.current !== tiling.generation) generation.current = tiling.generation, widened.clear()
-  for (const id of [...widened]) if (tiling.contains(id) && !s.open.get(id)?.panel) widened.delete(id), tiling.widen(id, area, -PANEL_W)
-  for (const id of here) if (s.open.get(id)?.panel && !widened.has(id)) widened.add(id), tiling.widen(id, area, PANEL_W)
+  for (const id of [...widened]) if (tiling.contains(id) && !sideOpen(id)) widened.delete(id), tiling.widen(id, area, -PANEL_W)
+  for (const id of here) if (sideOpen(id) && !widened.has(id)) widened.add(id), tiling.widen(id, area, PANEL_W)
   const zoomed = here.filter((id) => s.open.get(id)?.expanded).pop()
   const focus = s.focus && here.includes(s.focus) ? s.focus : null
   // The ring goes to the box the input bar addresses (Mod+1–9 or a click),
   // even while the caret stays in the bar; else to the focused box.
   const addressed = target.length === 1 && target[0]!.kind === 'mate' && here.includes(target[0]!.id) ? target[0]!.id : null
   const ringed = s.sheet ? null : (addressed ?? s.focused)
-  currentBox.current = ringed
+  currentBox.current = inRouter && captainId ? captainId : ringed
   // One ring: while the Captain's panel has the keyboard it wears it, not a box.
   const boxRing = inRouter ? null : ringed
   // Each box shows the Mod key that addresses its mate in this project.
@@ -468,6 +476,21 @@ export function Window({ shell, sheet }: Props) {
   }, [tiling, area.w, area.h])
 
   const rects = tiling.rects(area)
+  // Pinned or not, the Captain is drawn by the same element: only its place changes, so a shell or a page in its side panel keeps running.
+  const captainDrag = captainId && active?.kind === 'drag' && active.id === captainId && active.moved ? active : null
+  const captainPlace = (): React.CSSProperties => {
+    if (routerExpanded) return { left: routerFull.x, top: routerFull.y, width: routerFull.w, height: routerFull.h, zIndex: 6 }
+    if (!captainId) return { left: routerX, top: area.y, width: routerW, height: area.h, zIndex: 2 }
+    const r = focus === captainId ? panel : rects.find(([id]) => id === captainId)![1]
+    return {
+      left: captainDrag?.x ?? r.x,
+      top: captainDrag?.y ?? r.y,
+      width: r.w,
+      height: r.h,
+      zIndex: captainDrag || focus === captainId ? 6 : inRouter ? 3 : 2,
+      visibility: away || (focus && focus !== captainId) ? 'hidden' : undefined,
+    }
+  }
   // The project tabs leave 80px of title bar to drag the window by, left of
   // its end buttons. Settings takes 40px on a Mac. Settings with minimize,
   // maximize and close takes 120px elsewhere (both measured).
@@ -593,8 +616,14 @@ export function Window({ shell, sheet }: Props) {
       )}
       {routerOn && (
         <div
-          className={`tile router-tile${routerFill ? ' expanded' : ''}`}
-          style={routerExpanded ? { position: 'absolute', left: routerFull.x, top: routerFull.y, width: routerFull.w, height: routerFull.h, zIndex: 6 } : { position: 'absolute', left: routerX, top: area.y, width: routerW, height: area.h, zIndex: 2 }}
+          className={`tile router-tile${routerFill ? ' expanded' : ''}${captainDrag || (captainId && active?.kind === 'resize') ? ' still' : ''}${captainId && active?.kind === 'drag' && active.target === captainId ? ' tile-drop' : ''}`}
+          style={{ position: 'absolute', ...captainPlace() }}
+          onMouseDownCapture={(e) => {
+            const el = e.target as HTMLElement
+            if (!captainId || routerExpanded || focus || e.button !== 0 || e.detail > 1 || !el.closest('.router-head') || el.closest('button, input')) return
+            const r = rects.find(([id]) => id === captainId)![1]
+            gesture.current = { kind: 'drag', id: captainId, dx: e.clientX - r.x, dy: e.clientY - r.y, x: r.x, y: r.y, moved: false }
+          }}
         >
           <RouterPanel
             key={s.workspace}
@@ -608,6 +637,8 @@ export function Window({ shell, sheet }: Props) {
             project={wsList.get(s.workspace)}
             expanded={routerExpanded}
             fill={routerFill}
+            pinned={!captainId}
+            focusMode={!!captainId && focus === captainId}
             onFocused={() => bridge.routerFocused()}
             onKeys={setInRouter}
             onPeek={(id) => void bridge.openBox(id, { focus: true })}
@@ -644,7 +675,7 @@ export function Window({ shell, sheet }: Props) {
         />
       )}
       {/* The Project home (H0): Mod+P puts it over the boxes; a workspace with none open rests on it. */}
-      {!s.call && (s.crew || (here.length === 0 && !routerOnly && !(routerOn && sized.alone))) && (
+      {!s.call && (s.crew || (here.length === 0 && !routerOnly && !(pinned && sized.alone))) && (
         <ProjectHome
           key={s.workspace}
           bridge={bridge}
@@ -739,7 +770,7 @@ export function Window({ shell, sheet }: Props) {
         </div>
       )}
       <div className="window-bar floating" ref={barRef} style={{ ['--bar-room' as string]: `${Math.max(120, view.h - TITLE_H - BAR_BOTTOM - barH - MARGIN)}px` }}>
-        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && !s.crew && (!routerOnly || id === peek) && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed) && !routerExpanded} ringed={ringed} call={s.call} />
+        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && !s.crew && (!routerOnly || id === peek) && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed) && !routerExpanded} ringed={ringed} call={s.call} captainPinned={crewOn && !routerOnly ? !s.routerUnpinned.includes(s.workspace) : undefined} />
       </div>
       {s.sheet && (
         <div className="window-sheet" style={{ top: TITLE_H }} ref={sheetRef} tabIndex={-1}>

@@ -339,6 +339,14 @@ export interface Bridge extends Shell {
   routerFocused(): void
   /** Mod+0 from the router panel: closes it, and the keyboard goes back to the input bar. */
   hideRouter(): void
+  /**
+   * Pins the Captain of the workspace you are in to its own column on the
+   * left, or unpins it: then it is a panel among the others, that tiles,
+   * moves, resizes and hides as they do (#1089). Either way it shows.
+   */
+  toggleRouterPin(): void
+  /** The workspaces with Crew on, from the workspace list: the ones with a Captain. */
+  setCrewOn(workspaces: number[]): void
   /** The workspaces set to Chat with › Router only with Crew on (R2, #668), from the workspace list. */
   setRouterOnly(workspaces: number[]): void
   /** Router only: back from a peek to the router's chat. */

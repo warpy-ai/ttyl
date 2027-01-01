@@ -11,7 +11,7 @@ import * as stageModule from '../lib/stage.ts'
 // The Captain's side panel in the whole window (#1089): the one a mate's box
 // has, over the project.
 
-describe("the Captain's side panel", () => {
+describe("the Captain's panel", () => {
   let root: Root
   let bridge: Bridge
   let shell: Shell
@@ -127,5 +127,99 @@ describe("the Captain's side panel", () => {
     await settle(100)
     expect(posts.map(([path]) => path)).toContain('/v1/workspaces/1/router/chat')
     expect(posts.map(([path]) => path)).not.toContain('/v1/messages')
+  })
+
+  // ---- pinned to its column, or a panel among the others ----------------------
+
+  const tile = () => document.querySelector<HTMLElement>('.router-tile')!
+  const px = (el: HTMLElement) => ({ x: parseFloat(el.style.left), w: parseFloat(el.style.width) })
+  const boxes = () => [...document.querySelectorAll<HTMLElement>('.tile')].filter((el) => el.querySelector(':scope > .box.pane'))
+  const pin = (label: string) => click(captain().querySelector(`.router-pin[aria-label="${label}"]`)!)
+  const pinned = () => !stage.get().routerUnpinned.includes(1)
+  /** Two mates' boxes beside the Captain, which is unpinned. */
+  const among = async () => {
+    await act(async () => {
+      for (const id of stage.get().open.keys()) await bridge.hideBox(id)
+      for (const m of mates()) await bridge.openBox(m, { focus: false })
+      if (pinned()) bridge.toggleRouterPin()
+      bridge.showRouter()
+    })
+    await settle(200)
+    await act(async () => field().focus())
+  }
+  const mates = () => ['c_demo1', 'c_demo2']
+
+  test('it starts pinned; unpinned it tiles with the boxes, leftmost, and keeps its side panel running', async () => {
+    await act(async () => void mates().map((m) => bridge.openBox(m, { focus: false })))
+    await settle(200)
+    expect(pinned()).toBe(true)
+    expect(document.querySelector('.router-split')).not.toBeNull()
+    await click(captain().querySelector('.side-btn')!)
+    await plus('Details')
+    const before = captain()
+    await pin('Unpin the Captain')
+    expect(before.isConnected).toBe(true)
+    expect(tabs()).toEqual(['Details *'])
+    expect(document.querySelector('.router-split')).toBeNull()
+    expect(Math.min(...boxes().map((b) => px(b).x))).toBeGreaterThanOrEqual(px(tile()).x)
+    expect(JSON.parse(localStorage.getItem('ttyl.window.stage')!).routerUnpinned).toEqual([1])
+    await pin('Pin the Captain')
+    expect(before.isConnected).toBe(true)
+    expect(pinned()).toBe(true)
+    expect(document.querySelector('.router-split')).not.toBeNull()
+  })
+
+  test('unpinned, a drag by its header swaps it with the box it is dropped on', async () => {
+    await among()
+    const other = boxes().find((b) => px(b).x > px(tile()).x)!
+    const [from, to] = [px(tile()).x, px(other).x]
+    const mouse = (type: string, x: number, at: EventTarget) => act(async () => void at.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: 60, detail: 1 })))
+    await mouse('mousedown', from + 20, captain().querySelector('.router-head')!)
+    await mouse('mousemove', to + 40, window)
+    expect(other.className).toContain('tile-drop')
+    await mouse('mouseup', to + 40, window)
+    await settle()
+    expect([px(tile()).x, px(other).x]).toEqual([to, from])
+  })
+
+  test('unpinned, a box’s keys hide it, focus it and walk to it; Mod+0 brings it back', async () => {
+    await among()
+    await press('Mod+W', field())
+    expect(captain()).toBeNull()
+    expect(stage.get().open.size).toBe(2)
+    await press('Mod+0')
+    expect(captain()).not.toBeNull()
+    await act(async () => field().focus())
+    await press('Mod+Shift+F', field())
+    expect(stage.get().focus).toBe(captainScope(1))
+    expect(boxes()).toHaveLength(0)
+    await press('Mod+Shift+F', field())
+    expect(boxes()).toHaveLength(2)
+    await press('Mod+`', field())
+    expect(stage.get().focused).toBe('c_demo1')
+    await press('Alt+Mod+M')
+    expect([!!captain(), boxes().length]).toEqual([false, 0])
+    await press('Alt+Mod+M')
+    expect([!!captain(), boxes().length]).toEqual([true, 2])
+  })
+
+  test('Mod+W in its side panel closes the tab, not the Captain', async () => {
+    await among()
+    await click(captain().querySelector('.side-btn')!)
+    await plus('Details')
+    await plus('Crew')
+    await press('Mod+W', captain().querySelector('.sub-tab.on')!)
+    expect(tabs()).toEqual(['Details *'])
+    expect(captain()).not.toBeNull()
+  })
+
+  test('the View menu’s Hide acts on it while it has the keyboard', async () => {
+    const { runMenuKey } = await import('../lib/menuKey.ts')
+    await among()
+    await act(async () => void runMenuKey('CmdOrCtrl+W'))
+    await settle()
+    expect(captain()).toBeNull()
+    expect(stage.get().open.size).toBe(2)
+    await press('Mod+0')
   })
 })

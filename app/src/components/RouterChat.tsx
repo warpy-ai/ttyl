@@ -10,6 +10,7 @@ import { AiStatus } from './rare/ai-status.tsx'
 // - answers that say whose they are ("Per review").
 // Mod+0 opens it and puts the caret in its field; again closes it.
 
+import { Pin, PinOff } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { ENDED, askPath, authored, codingTurnPath, consultCancelPath, fanoutPath, giveTo, holdPath, reassignPath, refArtifacts, routerRows, routerHistory, runTagOf, sentArtifacts, turnConsult, useRouterChat, watching, withMerges, type BounceStage, type RouterChatAttachment, type RouterChatLine } from '../lib/routerChat.ts'
@@ -858,6 +859,8 @@ export function RouterPanel({
   project,
   expanded = false,
   fill = expanded,
+  pinned = true,
+  focusMode = false,
   onKeys,
   onChatWith,
 }: {
@@ -883,6 +886,10 @@ export function RouterPanel({
   expanded?: boolean
   /** The panel has the whole window (expanded, or no boxes open): its lines sit in a centred column. */
   fill?: boolean
+  /** In its own column, left of the boxes; else a panel among them, that hides and focuses with their keys (#1089). */
+  pinned?: boolean
+  /** Focus mode has it alone, in the middle. */
+  focusMode?: boolean
   /** Whether the panel has the keyboard, so the window rings it and not a box. */
   onKeys?(keys: boolean): void
   /** Switches Chat with the other way for this workspace, as Mod+Shift+0 does (R6). */
@@ -1066,6 +1073,12 @@ export function RouterPanel({
       </svg>
     </button>
   )
+  const pinLabel = pinned ? t('Unpin the Captain') : t('Pin the Captain')
+  const pinBtn = !routerOnly && (
+    <button className="icon-btn router-pin" aria-label={pinLabel} title={pinLabel} onClick={() => bridge.toggleRouterPin()}>
+      {pinned ? <PinOff size={14} strokeWidth={1.8} aria-hidden /> : <Pin size={14} strokeWidth={1.8} aria-hidden />}
+    </button>
+  )
   // The header's "…" and the side panel's hold the same commands.
   const commands = (close: () => void) => (
     <>
@@ -1077,6 +1090,16 @@ export function RouterPanel({
       {!routerOnly && (
         <button role="menuitem" onClick={() => (close(), bridge.toggleRouterExpand())}>
           {expandLabel} <kbd className="key">{keyLabel('Mod+Shift+E')}</kbd>
+        </button>
+      )}
+      {!routerOnly && !pinned && (
+        <button role="menuitem" onClick={() => (close(), void bridge.toggleFocus(captainScope(workspace)))}>
+          {focusMode ? t('Leave focus mode') : t('Focus')} <kbd className="key">{keyLabel('Mod+Shift+F')}</kbd>
+        </button>
+      )}
+      {!routerOnly && (
+        <button role="menuitem" onClick={() => (close(), bridge.toggleRouterPin())}>
+          {pinLabel}
         </button>
       )}
       {!routerOnly && (
@@ -1115,7 +1138,7 @@ export function RouterPanel({
   return (
     <section
       ref={panel}
-      className={`router-panel${keys ? ' focused' : ''}${routerOnly ? ' only' : ''}${fill ? ' expanded' : ''}${state ? side.hostClass : ''}`}
+      className={`router-panel${keys ? ' focused' : ''}${routerOnly ? ' only' : ''}${fill || !pinned ? ' expanded' : ''}${state ? side.hostClass : ''}`}
       style={{ '--panel-w': `${side.frame.width}px` } as CSSProperties}
       aria-label={t('Captain')}
       // A click anywhere in the panel gives it the keyboard, as a click in a box focuses the box:
@@ -1139,6 +1162,9 @@ export function RouterPanel({
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setKeys(false)}
       onKeyDown={(e) => {
         if (!routerOnly && matches(e, 'box-expand')) return (e.preventDefault(), bridge.toggleRouterExpand())
+        // Among the boxes, it goes by a box's keys.
+        if (!pinned && (matches(e, 'box-hide') || matches(e, 'box-minimize'))) return (e.preventDefault(), bridge.hideRouter())
+        if (!pinned && matches(e, 'box-focus')) return (e.preventDefault(), void bridge.toggleFocus(captainScope(workspace)))
         // Mod+] and Mod+[ open and close the side panel, as in a mate's box.
         if (state && !sideOpen && matches(e, 'box-side-next')) return (e.preventDefault(), side.toggle())
         if (state && sideOpen && matches(e, 'box-side-close')) return (e.preventDefault(), side.hide())
@@ -1184,6 +1210,7 @@ export function RouterPanel({
         {/* R1 and R2 draw a bare header: its buttons show on hover, on focus, or while a menu is open. */}
         <span className="router-tools">
           {sideBtn}
+          {pinBtn}
           {expandBtn}
           {moreMenu}
         </span>

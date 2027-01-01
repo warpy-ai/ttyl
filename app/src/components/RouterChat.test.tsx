@@ -840,7 +840,7 @@ test("the header's More menu switches Chat with, in both modes, as Mod+Shift+0 d
     const first = items()[0]!
     expect(first.startsWith(routerOnly ? 'Mates and Captain' : 'Captain only')).toBe(true)
     // Captain only has no boxes to expand over or hide behind: the switch is its only item.
-    expect(items().length).toBe(routerOnly ? 1 : 3)
+    expect(items().length).toBe(routerOnly ? 1 : 4)
     await act(async () => (el.querySelector('[role="menuitem"]') as HTMLElement).click())
     expect(items()).toEqual([])
   }

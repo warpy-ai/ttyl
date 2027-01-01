@@ -5,6 +5,7 @@
 // the shell into the Bridge everything inside the window uses, and runs
 // what the shell asks to show (lib/bridge.ts, `Show`).
 
+import { captainOf, captainScope } from './scope.ts'
 import type { HomeTab } from './home.ts'
 import type { CallMode } from './call.ts'
 import type { Bridge, ManageTab, NumberKey, PaneView, RouteMove, Shell, Show, WorkspaceSection } from './bridge.ts'
@@ -91,6 +92,14 @@ export interface StageState {
    * session; an expanded box, hiding the router or Router only ends it.
    */
   routerExpanded: number[]
+  /**
+   * The workspaces whose Captain the owner unpinned (#1089): there it is a
+   * panel among the others, under the id `captainScope(n)`, instead of a
+   * column of its own. Kept across launches.
+   */
+  routerUnpinned: number[]
+  /** The workspaces with Crew on: the ones with a Captain. */
+  crewOn: number[]
   /** Mod+0 asked for the caret in the router panel's field: one shot, cleared once the field has it. */
   routerFocus: boolean
   /** Workspaces set to Chat with › Router only, with Crew on (R2, #668): their boxes stay hidden but for `peek`. */
@@ -162,6 +171,8 @@ interface Saved {
   kept?: [number, [string, boolean][]][]
   /** The workspaces whose router panel the owner closed. */
   routerClosed?: number[]
+  /** The workspaces whose Captain the owner unpinned. */
+  routerUnpinned?: number[]
 }
 
 /** General's "When ttyl opens": the workspaces and boxes you left, or the first workspace with none open. */
@@ -213,6 +224,8 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     inboxColumn: false,
     routerClosed: (saved?.routerClosed ?? []).filter((n) => Number.isInteger(n)),
     routerExpanded: [],
+    routerUnpinned: (saved?.routerUnpinned ?? []).filter((n) => Number.isInteger(n)),
+    crewOn: [],
     routerFocus: false,
     routerOnly: [],
     peek: null,
@@ -238,15 +251,25 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   const viewAsks = new BoxAsk<{ view: PaneView; keep: boolean; term?: string }>()
   const crewAsks = new BoxAsk<CrewView>()
   const routerOnlyHere = () => s.routerOnly.includes(s.workspace)
+  /** The Captain's place among the boxes here, or null: it is pinned, closed, or there is none. */
+  const captainBox = (): string | null =>
+    s.crewOn.includes(s.workspace) && s.routerUnpinned.includes(s.workspace) && !s.routerClosed.includes(s.workspace) && !routerOnlyHere() ? captainScope(s.workspace) : null
+  /** The keyboard is in the Captain's panel. */
+  const inCaptain = () => !!document.activeElement?.closest?.('.router-panel')
+  const closeCaptain = () => {
+    if (!s.routerClosed.includes(s.workspace)) s.routerClosed = [...s.routerClosed, s.workspace].sort((a, b) => a - b)
+    s.routerExpanded = s.routerExpanded.filter((n) => n !== s.workspace)
+    if (s.focus === captainScope(s.workspace)) s.focus = null
+  }
   /**
    * Tells the shell what is on screen (for its notification rules). The sheet and the call cover the boxes;
    * in Router only, only the box you peek into shows.
    */
   const report = () =>
-    outer.windowShows(s.sheet || s.call || s.crew ? [] : routerOnlyHere() ? (s.peek ? [s.peek] : []) : s.focus ? [s.focus] : [...s.open.keys()], s.huddle && !s.sheet)
+    outer.windowShows(s.sheet || s.call || s.crew ? [] : routerOnlyHere() ? (s.peek ? [s.peek] : []) : s.focus ? (captainOf(s.focus) === null ? [s.focus] : []) : [...s.open.keys()], s.huddle && !s.sheet)
   const publish = () => {
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify({ open: [...s.open].map(([id, w]) => [id, w.expanded]), workspace: s.workspace, kept: [...kept], routerClosed: s.routerClosed }))
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ open: [...s.open].map(([id, w]) => [id, w.expanded]), workspace: s.workspace, kept: [...kept], routerClosed: s.routerClosed, routerUnpinned: s.routerUnpinned }))
     } catch {}
     report()
     bus.emit({ ...s, open: new Map(s.open) })
@@ -293,6 +316,8 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   const bridge: Bridge = {
     ...outer,
     openBox: async (raw, opts) => {
+      // Unpinned, the Captain is a box by another name.
+      if (captainOf(raw) !== null) return bridge.showRouter()
       const id = topOf(raw)
       const ws = workspaceOf(id)
       if (ws != null && ws !== s.workspace) (s.workspace = ws), (s.call = null), (s.crew = null), (s.peek = null)
@@ -318,6 +343,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       publish()
     },
     hideBox: async (id) => {
+      if (captainOf(id) !== null) return bridge.hideRouter()
       if (s.focus === id) s.focus = null
       if (s.peek === id) s.peek = null
       s.open.delete(id)
@@ -325,6 +351,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       publish()
     },
     toggleExpand: async (id) => {
+      if (captainOf(id) !== null) return bridge.toggleRouterExpand()
       s.focus = null
       s.call = null
       s.crew = null
@@ -342,11 +369,13 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       publish()
     },
     toggleFocus: async (id) => {
-      if (!s.open.has(id)) return
+      const captain = id === captainBox()
+      if (!s.open.has(id) && !captain) return
       s.focus = s.focus === id ? null : id
       if (s.focus) {
         s.routerExpanded = s.routerExpanded.filter((n) => n !== s.workspace)
-        s.focused = id
+        if (captain) s.routerFocus = true
+        else s.focused = id
         s.call = null
         s.crew = null
         if (routerOnlyHere()) s.peek = id
@@ -390,21 +419,26 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     arrangeBoxes: async () => {
       s.arranged++
       for (const w of s.open.values()) w.expanded = false
+      if (captainBox()) s.routerExpanded = s.routerExpanded.filter((n) => n !== s.workspace)
       s.focus = null
       publish()
     },
     // Alt+Mod+M: put every box away; again, bring them back.
     minimizeAll: async () => {
+      const captain = captainBox()
       const here = [...s.open.keys()]
-      if (here.length) {
-        s.minimized = here
+      if (here.length || captain) {
+        s.minimized = captain ? [captain, ...here] : here
         for (const id of here) s.open.delete(id)
+        if (captain) closeCaptain()
         s.focus = null
         s.focused = null
         s.peek = null
       } else {
-        for (const id of s.minimized) s.open.set(id, { expanded: false })
-        s.focused = s.minimized.at(-1) ?? s.focused
+        const back = s.minimized.filter((id) => captainOf(id) === null)
+        for (const id of back) s.open.set(id, { expanded: false })
+        if (s.minimized.includes(captainScope(s.workspace))) s.routerClosed = s.routerClosed.filter((n) => n !== s.workspace)
+        s.focused = back.at(-1) ?? s.focused
         s.minimized = []
       }
       publish()
@@ -436,13 +470,19 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       publish()
     },
     cycleBoxes: async () => {
-      const ids = [...s.open.keys()]
+      const captain = captainBox()
+      const ids = [...(captain ? [captain] : []), ...s.open.keys()]
       if (!ids.length) return
-      s.focused = ids[(ids.indexOf(s.focused ?? '') + 1) % ids.length]!
+      const from = captain && inCaptain() ? captain : (s.focused ?? '')
+      const to = ids[(ids.indexOf(from) + 1) % ids.length]!
+      if (to === captain) return bridge.showRouter()
+      s.focused = to
       s.call = null
       s.crew = null
       if (routerOnlyHere()) s.peek = s.focused
       publish()
+      // From the Captain the box may be the one focused before: its line takes the keyboard back.
+      if (from === captain) void focusBar()
     },
     palette: (open = false) => (palettes.emit(open), void focusBar()),
     onPalette: (cb) => palettes.on(cb),
@@ -471,6 +511,26 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       s.routerClosed = s.routerClosed.filter((n) => n !== s.workspace)
       s.routerFocus = true
       s.peek = null
+      const captain = captainBox()
+      if (captain) {
+        // Among the boxes, what covers them covers it: a box you ask to see comes out.
+        s.call = null
+        s.crew = null
+        if (s.focus) s.focus = captain
+        for (const w of s.open.values()) w.expanded = false
+      }
+      publish()
+    },
+    toggleRouterPin: () => {
+      const unpinned = s.routerUnpinned.includes(s.workspace)
+      s.routerUnpinned = unpinned ? s.routerUnpinned.filter((n) => n !== s.workspace) : [...s.routerUnpinned, s.workspace].sort((a, b) => a - b)
+      if (s.focus === captainScope(s.workspace)) s.focus = null
+      bridge.showRouter()
+    },
+    setCrewOn: (list) => {
+      const next = [...new Set(list)].sort((a, b) => a - b)
+      if (next.join() === s.crewOn.join()) return
+      s.crewOn = next
       publish()
     },
     setRouterOnly: (list) => {
@@ -509,8 +569,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     },
     hideRouter: () => {
       if (s.routerClosed.includes(s.workspace)) return
-      s.routerClosed = [...s.routerClosed, s.workspace].sort((a, b) => a - b)
-      s.routerExpanded = s.routerExpanded.filter((n) => n !== s.workspace)
+      closeCaptain()
       publish()
       void focusBar()
     },
