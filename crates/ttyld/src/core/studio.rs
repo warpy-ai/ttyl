@@ -132,6 +132,11 @@ impl TreeRoots {
         if Path::new(want).is_absolute() {
             return self.relative(Path::new(want)).filter(|p| self.is_file(p));
         }
+        let want = if cfg!(windows) {
+            want.replace('\\', "/")
+        } else {
+            want.to_owned()
+        };
         let want = want.trim_start_matches("./");
         let bases = view
             .games

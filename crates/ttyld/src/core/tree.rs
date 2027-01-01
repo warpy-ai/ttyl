@@ -139,8 +139,13 @@ impl TreeRoots {
         let path = path.canonicalize().ok()?;
         self.0.iter().find_map(|root| {
             let base = root.path.canonicalize().ok()?;
-            let rest = path.strip_prefix(base).ok()?.to_str()?;
-            Some(format!("{}/{rest}", root.name))
+            // Tree paths use `/` on Windows too.
+            let mut out = root.name.clone();
+            for part in path.strip_prefix(base).ok()?.components() {
+                out.push('/');
+                out.push_str(part.as_os_str().to_str()?);
+            }
+            Some(out)
         })
     }
 

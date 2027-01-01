@@ -113,13 +113,16 @@ async fn a_mate_opens_an_item_in_its_studio_tab() {
     assert!(text.contains("- command Check: cd game"), "{text}");
     assert!(text.contains("can't be read"), "{text}");
 
-    // By id, name, a path in the game, a path in the folder no file lists, and one on disk.
-    let abs = root.join("plain/new.png");
+    // By id, name, a path in the game, a path in the folder no file lists (and
+    // with the platform's own separator), and one on disk.
+    let abs = root.join("plain").join("new.png");
+    let native = Path::new("plain").join("new.png");
     for want in [
         "volt",
         "VOLT",
         "game/volt.png",
         "plain/new.png",
+        native.to_str().unwrap(),
         abs.to_str().unwrap(),
     ] {
         let out = ask(Some(want));
@@ -156,8 +159,8 @@ async fn a_mate_opens_an_item_in_its_studio_tab() {
     }
     let volt = "games/arrow/game/volt.png";
     let new = "games/plain/new.png";
-    assert_eq!(opened, [volt, volt, volt, new, new]);
-    assert_eq!(boxes, 5);
+    assert_eq!(opened, [volt, volt, volt, new, new, new]);
+    assert_eq!(boxes, 6);
 }
 
 #[tokio::test]
