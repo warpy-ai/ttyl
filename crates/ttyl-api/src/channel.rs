@@ -101,6 +101,17 @@ pub enum ChannelFrame {
         title: Option<String>,
         body: String,
     },
+    /// The games in the mate's folders and what is in them, or one of those
+    /// things opened in the mate's Studio tab (site/src/docs/content/studio.md). `ttyld`
+    /// answers with a [`DaemonFrame::Answer`].
+    Studio {
+        req: u64,
+        /// An item's id or name, or a file's path. Absent, the list.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        open: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
     /// Opens a mate's box beside the others without taking the keyboard
     /// (docs/BEHAVIOR.md, "Mates driving the app"). `mate` is a name or
     /// number; absent, the mate's own box.

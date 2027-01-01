@@ -59,7 +59,7 @@ describe('the Files surface', () => {
     await mount('c_demo1')
     expect(rootLabels()).toEqual(['web', 'api'])
     expect(rows().filter((r) => r!.startsWith('.'))).toEqual([])
-    expect(rows().slice(0, 6)).toEqual(['assets', 'src', 'data.csv', 'package.json', 'README.md', 'assets'])
+    expect(rows().slice(0, 7)).toEqual(['assets', 'src', 'data.csv', 'package.json', 'README.md', 'studio.json', 'assets'])
   })
 
   test('the panel’s hidden-files setting shows dotfiles without .git', async () => {
@@ -146,7 +146,7 @@ describe('the Files surface', () => {
     await mount('c_demo2')
     await click(row('data.csv'))
     expect(viewer()).toBe('info')
-    expect(host.querySelector('.fsurf-cut')!.textContent).toContain('2 MB')
+    expect(host.querySelector('.fsurf-cut')!.textContent).toContain('too big')
     expect(host.querySelector('.fsurf-lines')).toBeNull()
   })
 

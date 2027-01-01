@@ -1,7 +1,7 @@
 // The tabs every side panel can hold, a mate's or the Captain's: their names
 // and marks (components/SidePanelShell.tsx draws them).
 
-import { BookText, FileDiff, FolderOpen, Globe, Info, Link2, Shapes, Smartphone, SquareTerminal, Users } from 'lucide-react'
+import { BookText, FileDiff, FolderOpen, Gamepad2, Globe, Info, Link2, Shapes, Smartphone, SquareTerminal, Users } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { parseArtifactTab } from '../lib/artifacts.ts'
 import { parseChangesTab } from '../lib/changes.ts'
@@ -44,12 +44,12 @@ function IssueGlyph() {
 
 /** A surface's name in the "+" menu and on its tab. */
 export function surfaceName(k: SurfaceKind): string {
-  return { browser: t('Browser'), terminal: t('Terminal'), files: t('Files'), diff: t('Diff'), pr: t('Issue or pull request'), linked: t('Linked items') }[k]
+  return { browser: t('Browser'), terminal: t('Terminal'), files: t('Files'), studio: t('Studio'), diff: t('Diff'), pr: t('Issue or pull request'), linked: t('Linked items') }[k]
 }
 
 export function surfaceGlyph(k: SurfaceKind, size = 12): ReactNode {
   if (k === 'pr') return <PrGlyph size={size} />
-  const Mark = { browser: Globe, terminal: SquareTerminal, files: FolderOpen, diff: FileDiff, linked: Link2 }[k]
+  const Mark = { browser: Globe, terminal: SquareTerminal, files: FolderOpen, studio: Gamepad2, diff: FileDiff, linked: Link2 }[k]
   return <Mark size={size} aria-hidden />
 }
 

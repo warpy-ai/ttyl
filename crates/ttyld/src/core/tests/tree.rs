@@ -1,5 +1,5 @@
 use super::*;
-use crate::core::tree::{MAX_ENTRIES, MAX_FILE_BYTES};
+use crate::core::tree::{MAX_ENTRIES, MAX_FILE_BYTES, MAX_IMAGE_BYTES};
 use axum::http::StatusCode;
 use std::fs;
 use ttyl_api::api::{FileRead, TreeView};
@@ -259,7 +259,8 @@ async fn tree_caps_directories_and_text_and_marks_binary() {
     fs::write(project.join("large.txt"), &large).unwrap();
     fs::write(project.join("binary.dat"), [0xff, 0x80]).unwrap();
     fs::write(project.join("logo.png"), [0x89, b'P', b'N', b'G']).unwrap();
-    fs::write(project.join("large.png"), vec![0x89; MAX_FILE_BYTES + 1]).unwrap();
+    fs::write(project.join("sheet.png"), vec![0x89; MAX_FILE_BYTES + 1]).unwrap();
+    fs::write(project.join("large.png"), vec![0x89; MAX_IMAGE_BYTES + 1]).unwrap();
     fs::write(project.join("logo.svg"), "<svg/>").unwrap();
     tree_workspace(&f, 1, &project, false);
 
@@ -294,6 +295,10 @@ async fn tree_caps_directories_and_text_and_marks_binary() {
     assert_eq!(image.data.as_deref(), Some("iVBORw=="));
     assert!(image.binary);
     assert!(!image.cut);
+    // A sprite sheet is past what text is cut at, and still whole.
+    let sheet: FileRead = api_json(&f.core, &format!("{tree}/read?path=project/sheet.png")).await;
+    assert!(!sheet.cut);
+    assert!(sheet.data.is_some());
     let large: FileRead = api_json(&f.core, &format!("{tree}/read?path=project/large.png")).await;
     assert!(large.cut);
     assert!(large.data.is_none());

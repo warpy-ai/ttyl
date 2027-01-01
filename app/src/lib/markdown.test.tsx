@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { closeDangling, fenceInfo, guessLanguage, numericColumns, parseHtml, prismLanguage, takeAlert, streamBlocks, toHtml } from './markdown.ts'
+import { closeDangling, fenceInfo, fileHtml, guessLanguage, numericColumns, parseHtml, prismLanguage, takeAlert, streamBlocks, toHtml } from './markdown.ts'
 import { StreamingResponse } from '../components/rare/streaming-response.tsx'
 import type { Refs } from './refs.ts'
 
@@ -279,4 +279,9 @@ test('a streamed reply renders its pieces as the whole', () => {
   expect(out).toContain('<ul><li>a</li><li>b</li></ul>')
   expect(out).toContain('const a = 1')
   expect(out).toContain('<strong>bold</strong>')
+})
+
+test('a file’s wrapped lines flow together, where a message keeps its breaks', () => {
+  expect(fileHtml('one\ntwo').trim()).toBe('<p>one\ntwo</p>')
+  expect(toHtml('one\ntwo')).toContain('<br')
 })

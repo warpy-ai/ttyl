@@ -3195,7 +3195,17 @@ const ptBR: Record<string, string> = {
   '{n} more not listed': 'mais {n} não listados',
   'Empty': 'Vazia',
   'ttyld refused this path: it is outside the folders shown here.': 'O ttyld recusou este caminho: ele está fora das pastas mostradas aqui.',
-  'This file is over the 2 MB the panel reads, so it isn’t shown.': 'Este arquivo passa dos 2 MB que o painel lê, então não é mostrado.',
+  'This file is too big for the panel, so it isn’t shown.': 'Este arquivo é grande demais para o painel, então não é mostrado.',
+  Studio: 'Studio',
+  Art: 'Arte',
+  Screens: 'Telas',
+  Docs: 'Documentos',
+  'Read the game’s files again': 'Ler os arquivos do jogo de novo',
+  'No game here yet. A game shows up once its folder has a studio.json that lists its art, docs and commands.':
+    'Nenhum jogo aqui ainda. Um jogo aparece quando a pasta dele tem um studio.json que lista a arte, os documentos e os comandos.',
+  'Ask {name} to set it up': 'Pedir a {name} para configurar',
+  'Asked {name}': 'Pedido enviado a {name}',
+  'Pick something to see it here.': 'Escolha algo para ver aqui.',
   'Not a text file.': 'Não é um arquivo de texto.',
   'Show all {n} lines': 'Mostrar todas as {n} linhas',
 

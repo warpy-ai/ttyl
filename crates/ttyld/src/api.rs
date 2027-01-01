@@ -75,6 +75,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/mates/{id}/memory", get(mate_memory))
         .route("/v1/mates/{id}/tree", get(tree::mate_tree))
         .route("/v1/mates/{id}/tree/read", get(tree::mate_read))
+        .route("/v1/mates/{id}/studio", get(tree::mate_studio))
         .route("/v1/mates/{id}/clear", post(clear_mate))
         .route("/v1/mates/{id}/sessions/{sid}/resume", post(resume_session))
         .route("/v1/archived", get(archived))
@@ -89,6 +90,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/workspaces/{n}/memory", get(project_memory))
         .route("/v1/workspaces/{n}/tree", get(tree::workspace_tree))
         .route("/v1/workspaces/{n}/tree/read", get(tree::workspace_read))
+        .route("/v1/workspaces/{n}/studio", get(tree::workspace_studio))
         .route("/v1/workspaces/{n}/crew/lanes", get(crew_lanes))
         .route(
             "/v1/workspaces/{n}/crew/map",

@@ -280,6 +280,15 @@ enum Cmd {
     /// Inside a mate: open a mate's box on the person's screen (your own
     /// when no mate is given).
     ShowBox { mate: Option<String> },
+    /// Inside a mate: list the games in your folders, or open one thing in
+    /// your Studio tab on the person's screen.
+    Studio {
+        /// An item's id or name, or a file's path. Leave out to list.
+        open: Option<String>,
+        /// One line on what changed or what to check.
+        #[arg(long)]
+        note: Option<String>,
+    },
     /// Owner only: a mate's Crew Feed (#667) — what crew events are worth
     /// to it, with scores, why, and what was held back and why (`filtered`,
     /// `low`, `folded`, `slots`).
@@ -1434,7 +1443,11 @@ fn parse_mentions(text: &str) -> (Vec<String>, String) {
 fn is_mate_shell_cmd(cmd: &Cmd) -> bool {
     matches!(
         cmd,
-        Cmd::Handoff { .. } | Cmd::ReadBox { .. } | Cmd::ShowBox { .. } | Cmd::Crew { cmd: None }
+        Cmd::Handoff { .. }
+            | Cmd::ReadBox { .. }
+            | Cmd::ShowBox { .. }
+            | Cmd::Studio { .. }
+            | Cmd::Crew { cmd: None }
     )
 }
 
@@ -1500,6 +1513,16 @@ async fn main() -> anyhow::Result<()> {
                 None => serde_json::json!({}),
             };
             shell_tool("show_box", args).await
+        }
+        Cmd::Studio { open, note } => {
+            let mut args = serde_json::json!({});
+            if let Some(o) = open {
+                args["open"] = o.into();
+            }
+            if let Some(n) = note {
+                args["note"] = n.into();
+            }
+            shell_tool("studio", args).await
         }
         Cmd::Feed {
             mate,
@@ -2312,6 +2335,9 @@ async fn main() -> anyhow::Result<()> {
                     StreamEvent::RoutineDeleted { id } => println!("routine {id} deleted"),
                     StreamEvent::Notify { mate_id, body, .. } => {
                         println!("[{mate_id}] notify: {body}")
+                    }
+                    StreamEvent::StudioOpen { mate_id, path, .. } => {
+                        println!("[{mate_id}] opens {path} in Studio")
                     }
                     StreamEvent::ShowBox { mate_id, by } => {
                         println!("[{by}] shows {mate_id}'s box")

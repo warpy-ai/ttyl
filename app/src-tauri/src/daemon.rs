@@ -851,6 +851,8 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         | StreamEvent::Passed { .. } => {}
         StreamEvent::Term { .. } | StreamEvent::TermClosed { .. } => {}
         StreamEvent::AppAction { action } => crate::hotkeys::dispatch(app, *action),
+        // The window's (lib/studio.ts); ttyld sends `show_box` with it.
+        StreamEvent::StudioOpen { .. } => {}
         StreamEvent::ShowBox { mate_id, .. } => {
             // A mate's `show_box`: beside the others, keyboard stays put.
             windows::tell(

@@ -320,6 +320,18 @@ export const TOOLS = [
     },
   },
   {
+    name: 'studio',
+    description:
+      "The Studio tab shows the person a game's characters, art, screens and design docs, next to your conversation. Call it with no arguments to list what each game here has, from the studio.json in its folder. Pass open to put one thing on their screen, without taking their keyboard: do it whenever you made or changed something they should look at, with a note on what to look for. When you add a character, screen or doc, add it to studio.json too.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        open: { type: 'string', description: "An item's id or name, or the path of any file in your folders. Leave out to list." },
+        note: { type: 'string', description: 'With open: one line on what changed or what to check, shown above it.' },
+      },
+    },
+  },
+  {
     name: 'read_box',
     description:
       "Read the latest messages in another mate's box: what the person asked it and what it answered. Use it to check on work without interrupting that mate. Read only; to give it work, use handoff.",
@@ -736,6 +748,7 @@ export const ArgsSchemas = {
   preview: z.object({ path: z.string(), theme: z.enum(['light', 'dark']).optional() }),
   notify: z.object({ title: z.string().optional(), body: z.string().min(1) }),
   show_box: z.object({ mate: z.string().optional() }),
+  studio: z.object({ open: z.string().optional(), note: z.string().max(300).optional() }),
   read_box: z.object({ mate: z.string().min(1), limit: z.number().int().min(1).max(50).optional(), session: z.string().min(1).optional() }),
   crew: z.object({}),
   recall: z.object({ query: z.string().min(1), scope: z.enum(['mine', 'project', 'team']).optional() }),
@@ -971,6 +984,13 @@ args: unknown,
       const mate = a.mate?.trim()
       await hub.request({ type: 'show_box', ...(mate ? { mate } : {}) })
       return mate ? `${mate}'s box is on screen` : 'your box is on screen'
+    }
+    case 'studio': {
+      const a = ArgsSchemas.studio.parse(args)
+      const open = a.open?.trim()
+      const note = a.note?.trim()
+      const text = await hub.request({ type: 'studio', ...(open ? { open } : {}), ...(open && note ? { note } : {}) })
+      return text || 'done'
     }
     case 'read_box': {
       const a = ArgsSchemas.read_box.parse(args)

@@ -1051,6 +1051,12 @@ export function RouterPanel({
     mates: state?.mates ?? [],
     repo: project?.github?.[0] ?? contextMates.flatMap((m) => m.prs ?? []).at(-1)?.repo ?? null,
     files: hiddenFiles,
+    to: {
+      name: t('Captain'),
+      send: async (text) => {
+        if (!(await say(text))) throw new Error(t("Can't reach ttyld."))
+      },
+    },
     onLinked: () => side.show(DETAILS_TAB),
   })
   usePanelKeys(side, keys && !!state, {

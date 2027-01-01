@@ -4,7 +4,7 @@
 import type { RouterChatLine } from './routerChat.ts'
 import { createDemoTerms } from './demo-terms.ts'
 import { captainScope } from './scope.ts'
-import { demoRead, demoTree } from './demo-files.ts'
+import { demoRead, demoStudio, demoTree } from './demo-files.ts'
 import { createDemoBrowser } from './demo-browser.ts'
 import { createDemoImport } from './demo-import.ts'
 import { createDemoCrewMap } from './demo-crewmap.ts'
@@ -2684,6 +2684,7 @@ export function createDemoBridge(): Shell {
       const at = new URLSearchParams(path.split('?')[1] ?? '').get('path') ?? ''
       return (parts[4] === 'read' ? demoRead(rid!, at) : demoTree(rid!, at)) as T
     }
+    if (sub === 'studio' && (res === 'mates' || res === 'workspaces')) return demoStudio(res === 'mates' ? rid! : captainScope(Number(rid))) as T
     if (res === 'mates' && sub === 'terms') {
       return (method === 'POST' ? demoTerms.open(rid!, body as { kind?: string; command?: string; title?: string }) : demoTerms.list(rid!)) as T
     }

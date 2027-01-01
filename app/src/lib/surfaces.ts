@@ -18,19 +18,22 @@
 import type { ReactNode } from 'react'
 import { parsePullTab } from './pulls.ts'
 
-export type SurfaceKind = 'browser' | 'terminal' | 'files' | 'diff' | 'pr' | 'linked'
+export type SurfaceKind = 'browser' | 'terminal' | 'files' | 'studio' | 'diff' | 'pr' | 'linked'
 
 /** The menu's order and each surface's key (the letter shown beside it). */
 export const SURFACES: readonly { kind: SurfaceKind; key: string }[] = [
   { kind: 'browser', key: 'B' },
   { kind: 'terminal', key: 'T' },
   { kind: 'files', key: 'F' },
+  { kind: 'studio', key: 'S' },
   { kind: 'diff', key: 'D' },
   { kind: 'pr', key: 'P' },
   { kind: 'linked', key: 'L' },
 ]
 
 export interface SurfaceBackend {
+  /** What a tab of it is called, when that isn't the surface's own name: the command a terminal runs. */
+  name?(tabId: string): string | undefined
   /**
    * Draws the body of the tab `tabId` (`surface:<kind>[:n]`): a tab opens
    * for it. Every open surface tab is drawn and kept mounted; `visible`

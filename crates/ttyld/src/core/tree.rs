@@ -15,6 +15,8 @@ use super::{set, turn_changes::root_name, workspaces, Core, CoreError, Result};
 
 pub(super) const MAX_ENTRIES: usize = 2_000;
 pub(super) const MAX_FILE_BYTES: usize = 2_000_000;
+/// A game's sprite sheets run to several megabytes.
+pub(super) const MAX_IMAGE_BYTES: usize = 16_000_000;
 
 struct Root {
     name: String,
@@ -23,6 +25,11 @@ struct Root {
 }
 
 pub(crate) struct TreeRoots(Vec<Root>);
+
+/// Whether `read` sends this file's own bytes: a raster image.
+fn raster(mime: Option<&str>) -> bool {
+    mime.is_some_and(|kind| kind.starts_with("image/") && kind != "image/svg+xml")
+}
 
 impl TreeRoots {
     fn add_shared(&mut self, dirs: Vec<PathBuf>) {
@@ -114,6 +121,34 @@ impl TreeRoots {
         })
     }
 
+    /// The roots' names.
+    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().map(|root| root.name.as_str())
+    }
+
+    /// Whether `path` (`<root>/<rest>`) is a file `read` would open.
+    pub(super) fn is_file(&self, path: &str) -> bool {
+        self.select(path)
+            .and_then(|(root, rest)| root.metadata(&root.resolve(rest)?))
+            .is_ok_and(|m| m.is_file())
+    }
+
+    /// `<root>/<rest>` for an absolute path inside a root, either one
+    /// spelled through a link.
+    pub(super) fn relative(&self, path: &Path) -> Option<String> {
+        let path = path.canonicalize().ok()?;
+        self.0.iter().find_map(|root| {
+            let base = root.path.canonicalize().ok()?;
+            // Tree paths use `/` on Windows too.
+            let mut out = root.name.clone();
+            for part in path.strip_prefix(base).ok()?.components() {
+                out.push('/');
+                out.push_str(part.as_os_str().to_str()?);
+            }
+            Some(out)
+        })
+    }
+
     pub(crate) fn read(&self, path: String) -> Result<FileRead> {
         if path.is_empty() {
             return Err(CoreError::BadRequest("a file path is required".into()));
@@ -143,29 +178,31 @@ impl TreeRoots {
         }
 
         let size = metadata.len();
-        let mut bytes = Vec::new();
-        file.take(MAX_FILE_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(fs_error)?;
-        let cut = size > MAX_FILE_BYTES as u64 || bytes.len() > MAX_FILE_BYTES;
-        bytes.truncate(MAX_FILE_BYTES);
         let mime = rest
             .file_name()
             .and_then(|name| name.to_str())
             .and_then(super::known_content_type)
             .map(str::to_owned);
+        let cap = if raster(mime.as_deref()) && size <= MAX_IMAGE_BYTES as u64 {
+            MAX_IMAGE_BYTES
+        } else {
+            MAX_FILE_BYTES
+        };
+        let mut bytes = Vec::new();
+        file.take(cap as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(fs_error)?;
+        let cut = size > cap as u64 || bytes.len() > cap;
+        bytes.truncate(cap);
         // SVG is previewed as UTF-8 in an image element. Only send raw bytes
         // for known raster formats, using the same confined, capped read.
-        let data = (!cut
-            && mime
-                .as_deref()
-                .is_some_and(|kind| kind.starts_with("image/") && kind != "image/svg+xml"))
-        .then(|| base64::engine::general_purpose::STANDARD.encode(&bytes));
+        let data = (!cut && raster(mime.as_deref()))
+            .then(|| base64::engine::general_purpose::STANDARD.encode(&bytes));
         let abs = root.canonical.join(&relative).to_str().map(str::to_owned);
         let text = match std::str::from_utf8(&bytes) {
             Ok(text) => Some(text.to_owned()),
             // Only a partial character at the preview boundary is allowed.
-            Err(error) if cut && bytes.len() == MAX_FILE_BYTES && error.error_len().is_none() => {
+            Err(error) if cut && bytes.len() == cap && error.error_len().is_none() => {
                 bytes.truncate(error.valid_up_to());
                 String::from_utf8(bytes).ok()
             }

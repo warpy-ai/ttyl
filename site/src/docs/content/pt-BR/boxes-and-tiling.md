@@ -44,6 +44,7 @@ Sem nenhuma aba aberta, o painel lista o que ele pode mostrar. Aperte a letra da
 | [[B]] | Uma aba de navegador |
 | [[T]] | Um terminal onde o parça trabalha: a pasta dele, ou a worktree |
 | [[F]] | Os arquivos do projeto |
+| [[S]] | O [Studio](/docs/studio/): os personagens, a arte, os documentos e os comandos de um jogo |
 | [[D]] | As mudanças do parça |
 | [[P]] | Uma issue ou um pull request |
 | [[L]] | O que a conversa linka |

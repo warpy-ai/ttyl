@@ -18,7 +18,7 @@ class FakeHub implements Hub {
   async request(req: Request) {
     this.requests.push(req)
     if (this.failWith) throw new Error(this.failWith)
-    return req.type === 'read_box' || req.type === 'crew' || req.type === 'recall' || req.type === 'consult' ? this.answer : undefined
+    return req.type === 'read_box' || req.type === 'studio' || req.type === 'crew' || req.type === 'recall' || req.type === 'consult' ? this.answer : undefined
   }
   /** What ttyld acks an artifact with. */
   published: ArtifactAck = { id: 'a_1', version: 1, title: 'Untitled' }
@@ -103,7 +103,7 @@ describe('capabilities', () => {
   test('lists the tools', async () => {
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['artifact', 'browser_act', 'browser_close', 'browser_comment', 'browser_comments', 'browser_console', 'browser_draw', 'browser_evaluate', 'browser_navigate', 'browser_open', 'browser_reply', 'browser_screenshot', 'browser_snapshot', 'browser_tabs', 'browser_wait_for', 'call_draw', 'call_look', 'call_point', 'close_helper', 'complete', 'consult', 'crew', 'delegate', 'feed', 'handoff', 'message_helper', 'next', 'notify', 'pass', 'preview', 'read_box', 'recall', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'start_branch', 'start_helper', 'suggest_name', 'wait'].sort(),
+      ['artifact', 'browser_act', 'browser_close', 'browser_comment', 'browser_comments', 'browser_console', 'browser_draw', 'browser_evaluate', 'browser_navigate', 'browser_open', 'browser_reply', 'browser_screenshot', 'browser_snapshot', 'browser_tabs', 'browser_wait_for', 'call_draw', 'call_look', 'call_point', 'close_helper', 'complete', 'consult', 'crew', 'delegate', 'feed', 'handoff', 'message_helper', 'next', 'notify', 'pass', 'preview', 'read_box', 'recall', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'start_branch', 'start_helper', 'studio', 'suggest_name', 'wait'].sort(),
     )
   })
 })
@@ -183,6 +183,16 @@ describe('tools', () => {
       { type: 'handoff', to: 'eng', task: 'LIN-42: CSV export', context: 'the spec' },
       { type: 'handoff', to: 'review', task: 'Review o/r#7' },
     ])
+  })
+
+  test('studio lists the games, or opens one thing with a note', async () => {
+    hub.answer = 'ArrowHero (games/arrow/studio.json)'
+    const list = await client.callTool({ name: 'studio', arguments: {} })
+    expect((list.content as { text: string }[])[0]!.text).toContain('ArrowHero')
+    await client.callTool({ name: 'studio', arguments: { open: ' volt ', note: 'The hit lands later' } })
+    // A note with nothing to open says nothing.
+    await client.callTool({ name: 'studio', arguments: { note: 'x' } })
+    expect(hub.requests).toEqual([{ type: 'studio' }, { type: 'studio', open: 'volt', note: 'The hit lands later' }, { type: 'studio' }])
   })
 
   test("show_box and read_box reach another mate's box", async () => {

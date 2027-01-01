@@ -2785,6 +2785,16 @@ pub enum StreamEvent {
         id: String,
         mate_id: String,
     },
+    /// A mate opened something in its Studio tab (`studio`): the app shows it
+    /// in that mate's side panel without taking the keyboard.
+    StudioOpen {
+        mate_id: String,
+        /// The file, as `<root>/<rest>` in that mate's folders.
+        path: String,
+        /// What the mate says about it, one line.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
     /// A mate asked to show a box (`show_box`): the app opens it without
     /// taking the keyboard.
     ShowBox {
@@ -3927,12 +3937,58 @@ pub struct FileRead {
     pub cut: bool,
     /// Media type inferred from the file extension, when known.
     pub mime: Option<String>,
-    /// Base64 image bytes, when a raster image fits within the preview cap.
+    /// Base64 image bytes, for a raster image up to 16 MB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<String>,
     /// Canonical path on this daemon's host, for revealing the file locally.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub abs: Option<String>,
+}
+
+/// The games in a mate's or a workspace's folders, each from the
+/// `studio.json` at its root. `GET /v1/mates/{id}/studio` and
+/// `GET /v1/workspaces/{n}/studio`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StudioView {
+    pub games: Vec<StudioGame>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StudioGame {
+    /// The game's folder, as `<root>` or `<root>/<folder>`.
+    pub path: String,
+    /// The same folder on this daemon's host: its commands run there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub abs: Option<String>,
+    pub name: String,
+    pub items: Vec<StudioItem>,
+    pub commands: Vec<StudioCommand>,
+    /// Why its `studio.json` can't be read; the lists are empty then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+}
+
+/// Something to look at: a character's sheet, a screen, a design doc.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StudioItem {
+    pub id: String,
+    pub name: String,
+    /// The heading it is listed under: `art`, `screen`, `doc`, or the game's own word.
+    pub kind: String,
+    /// The file, as `<root>/<rest>`: `tree/read` takes it as it is.
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// A command the game is checked or played with. Only the owner runs it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StudioCommand {
+    pub name: String,
+    /// The command line, run in the game's folder.
+    pub run: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// What a turn changed in the mate's worktrees: a git snapshot at its start

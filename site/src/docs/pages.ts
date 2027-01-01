@@ -18,7 +18,7 @@ export const GROUPS: { label: string; slugs: string[] }[] = [
   { label: t('Get started'), slugs: ['introduction', 'installation', 'quick-start'] },
   {
     label: t('Using ttyl'),
-    slugs: ['desktop', 'talking-to-mates', 'input-bar', 'inbox', 'answering-asks', 'boxes-and-tiling', 'focus-mode', 'helpers', 'voice'],
+    slugs: ['desktop', 'talking-to-mates', 'input-bar', 'inbox', 'answering-asks', 'boxes-and-tiling', 'studio', 'focus-mode', 'helpers', 'voice'],
   },
   { label: t('Workspaces'), slugs: ['workspaces', 'github'] },
   {

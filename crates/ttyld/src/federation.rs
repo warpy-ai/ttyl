@@ -1864,6 +1864,7 @@ fn forwarded(ev: &StreamEvent) -> bool {
         | Notify { .. }
         | Term { .. }
         | TermClosed { .. }
+        | StudioOpen { .. }
         | ShowBox { .. }
         | Handoff { .. }
         | Merge { .. }
@@ -1940,6 +1941,7 @@ pub fn event_host(ev: &StreamEvent) -> Option<String> {
         | Passed { mate_id, .. }
         | Notify { mate_id, .. }
         | TermClosed { mate_id, .. }
+        | StudioOpen { mate_id, .. }
         | ShowBox { mate_id, .. }
         | Subagent { mate_id, .. }
         | Turn { mate_id, .. } => mate_id,

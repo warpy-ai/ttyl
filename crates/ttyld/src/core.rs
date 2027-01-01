@@ -3398,6 +3398,29 @@ impl Core {
                 },
             });
         }
+        // Reads the mate's folders, so not under the lock.
+        if let ChannelFrame::Studio { req, open, note } = frame {
+            let current = self
+                .lock()
+                .live
+                .get(mate_id)
+                .and_then(|l| l.channel.as_ref())
+                .map(|c| c.0);
+            if current != Some(conn) {
+                return None;
+            }
+            return Some(
+                match self.on_studio(mate_id, open.as_deref(), note.as_deref()) {
+                    Ok(text) => DaemonFrame::Answer { req, text },
+                    Err(e) => DaemonFrame::Ack {
+                        req,
+                        ok: false,
+                        error: Some(e),
+                        artifact: None,
+                    },
+                },
+            );
+        }
         if let ChannelFrame::ReadBox {
             req,
             mate,
@@ -3510,6 +3533,7 @@ impl Core {
                 | ChannelFrame::Call { .. }
                 | ChannelFrame::Handoff { .. }
                 | ChannelFrame::ReadBox { .. }
+                | ChannelFrame::Studio { .. }
                 | ChannelFrame::Recall { .. }
                 | ChannelFrame::Crew { .. }
                 | ChannelFrame::Next { .. }
@@ -6074,6 +6098,7 @@ mod sources;
 mod stats;
 mod steer;
 mod steer_rules;
+mod studio;
 mod subagents;
 mod switch;
 mod talks;
