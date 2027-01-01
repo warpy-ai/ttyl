@@ -44,6 +44,7 @@ With no tab open, the panel lists what it can show. Press a row's letter, or mov
 | [[B]] | A browser tab |
 | [[T]] | A terminal where the mate works: its directory, or its worktree |
 | [[F]] | The project's files |
+| [[S]] | [Studio](/docs/studio/): a game's characters, art, docs and commands |
 | [[D]] | The mate's changes |
 | [[P]] | An issue or a pull request |
 | [[L]] | What the conversation links to |

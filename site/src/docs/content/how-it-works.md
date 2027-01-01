@@ -54,6 +54,7 @@ Beside Claude Code's own tools, each mate gets ttyl's:
 | `handoff`, `request_merge` | The [coding team](/docs/coding-team/). |
 | `start_branch` | One branch across every repository the mate has a worktree of. |
 | `show_box`, `read_box` | Open a mate's session in the window; read another mate's conversation. |
+| `studio` | List what a game has, or open one thing in the mate's [Studio](/docs/studio/) tab. |
 
 ## Engines
 

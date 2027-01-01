@@ -54,6 +54,7 @@ Além das ferramentas do próprio Claude Code, cada parça ganha as do ttyl:
 | `handoff`, `request_merge` | O [time de código](/docs/coding-team/). |
 | `start_branch` | Uma branch em todos os repositórios em que o parça tem worktree. |
 | `show_box`, `read_box` | Abre a sessão de um parça na janela; lê a conversa de outro parça. |
+| `studio` | Lista o que um jogo tem, ou abre uma coisa na aba [Studio](/docs/studio/) do parça. |
 
 ## Motores {#engines}
 
