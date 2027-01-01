@@ -65,7 +65,7 @@ That corner is getting busier, and that is a good sign. Companions are learning 
 
 ## What ttyl is not {#what-ttyl-is-not}
 
-- **Not an IDE.** A session has terminals and Neovim in tabs because sometimes you want to look, but ttyl is not trying to replace your editor.
+- **Not an IDE.** A session has terminals and files in a side panel because sometimes you want to look, but ttyl is not trying to replace your editor.
 - **Not a model or a cloud.** No tokens go through us. Your agents talk to their own providers, the same way they do in your terminal.
 - **Not a chat-app bot.** Your mates live on your Mac, not in a Telegram or Slack channel. Phone access goes over your own Tailscale, to your own Mac.
 - **Not a fleet manager.** ttyl is built for a crew you can know by name, not for a hundred headless agents.

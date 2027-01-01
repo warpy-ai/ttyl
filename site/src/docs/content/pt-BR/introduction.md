@@ -49,7 +49,7 @@ Os parças Claude rodam pelo Claude Agent SDK oficial, usando o binário `claude
 ## As peças {#the-pieces}
 
 - **[Barra de entrada](/docs/input-bar/)**: um campo só pra todos os parças. `@nome`, `⌘1`–`⌘9`, `@all` ou um `nome,` no começo decidem quem escuta.
-- **[Sessões](/docs/boxes-and-tiling/)**: uma por parça aberto, com a conversa, os terminais e o Neovim em abas. Elas se organizam sozinhas lado a lado e nunca se sobrepõem.
+- **[Sessões](/docs/boxes-and-tiling/)**: uma por parça aberto, com a conversa e um painel lateral pra terminais, arquivos e pull requests. Elas se organizam sozinhas lado a lado e nunca se sobrepõem.
 - **[Workspaces](/docs/workspaces/)**: grupos numerados de parças na barra de título, cada um com a própria pasta, worktrees do git, ambiente e uma nota de contexto.
 - **[Caixa de entrada](/docs/inbox/)**: [[⌘B]] ou [[⌘0]] separa cada parça em *Precisa de você*, *Trabalhando*, *Depois* e *Resolvidos*.
 - **[Ajudantes](/docs/helpers/)**: parças que outros parças iniciam pra uma parte do trabalho, mostrados num painel lateral.

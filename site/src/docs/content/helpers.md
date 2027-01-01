@@ -27,7 +27,7 @@ Click a chip and a panel grows out of the box's right edge. It's part of the sam
 | --- | --- |
 | [[⌘]]] | Open the panel, or move to the next tab. |
 | [[⌘[]] | Close it. The room goes back to the other boxes. |
-| Drag the hairline | Resize box and panel against each other (panel from 260 pt, conversation never under 320 pt). Double-click resets to 360 pt. The width is remembered. |
+| Drag the hairline | Resize box and panel against each other (neither goes under 360 pt). Double-click resets it. The width is remembered. |
 | [[←]] [[→]] on the hairline | Nudge it; with [[⇧]] for bigger steps. |
 | `■` | Stop that subagent. |
 

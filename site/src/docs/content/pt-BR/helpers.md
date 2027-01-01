@@ -27,7 +27,7 @@ Clique numa ficha e um painel cresce da borda direita da janela. Ele faz parte d
 | --- | --- |
 | [[⌘]]] | Abre o painel, ou vai pra próxima aba. |
 | [[⌘[]] | Fecha ele. O espaço volta pras outras janelas. |
-| Arrastar a linha fina | Redimensiona janela e painel um contra o outro (painel a partir de 260 pt, conversa nunca abaixo de 320 pt). Clique duplo volta pra 360 pt. A largura fica lembrada. |
+| Arrastar a linha fina | Redimensiona janela e painel um contra o outro (nenhum dos dois fica abaixo de 360 pt). Clique duplo volta ao padrão. A largura fica lembrada. |
 | [[←]] [[→]] na linha fina | Ajusta aos pouquinhos; com [[⇧]], em passos maiores. |
 | `■` | Para aquele subagente. |
 

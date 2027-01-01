@@ -123,11 +123,6 @@ export const ICONS = {
       <path d="M3.5 2.5v7l6-3.5z" />
     </svg>
   ),
-  nvim: (
-    <svg className="ico" viewBox="0 0 12 12" aria-hidden>
-      <path d="M3 9.5v-7l6 7v-7" />
-    </svg>
-  ),
   doc: (
     <svg className="ico" viewBox="0 0 14 14" strokeWidth="1.4" aria-hidden>
       <path d="M3.5 1.5h4.5l3 3v8h-7.5z" />

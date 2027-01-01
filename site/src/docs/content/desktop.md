@@ -27,7 +27,7 @@ Hover a mate's icon for `#3 research · running · 2 min` and its current note.
 
 ## Sessions
 
-Each open mate is a session, tiled side by side with the others: a header with its glyph, number, name and status, then a tab strip. **Stream** (the conversation) is always first; the mate's terminals, a running command and Neovim sit beside it. See [Sessions and tiling](/docs/boxes-and-tiling/).
+Each open mate is a session, tiled side by side with the others: a header with its glyph, number, name and status, then the conversation. Its [side panel](/docs/boxes-and-tiling/#the-side-panel) opens terminals, files, changes, pull requests and a browser beside it. See [Sessions and tiling](/docs/boxes-and-tiling/).
 
 ## The input bar
 

@@ -11,7 +11,7 @@ import { tintVar } from '@/lib/glyphs.tsx'
 import { Ai, ICONS, Outline, STATUS, Tile, tint, worst, type Status, type TileMate } from './kit.tsx'
 import { Reply } from './reply.tsx'
 
-type Term = [icon: 'shell' | 'nvim' | 'run', title: string, dot?: boolean]
+type Term = [icon: 'shell' | 'run', title: string, dot?: boolean]
 
 export type Mate = {
   n: number
@@ -38,7 +38,7 @@ export const PROJECTS: Project[] = [
     name: 'ttyl',
     mates: [
       { n: 1, id: 'eng', s: 0, st: 'running', note: t('writing a reply'), sess: t('Push the receipts branch'), agent: 'claude', model: 'Opus · high', lead: true,
-        terms: [['shell', 'zsh'], ['nvim', 'nvim refs.ts']], queue: t('Also bump the version in Cargo.toml') },
+        terms: [['shell', 'zsh'], ['run', 'bun test --watch']], queue: t('Also bump the version in Cargo.toml') },
       { n: 2, id: 'code', s: 1, st: 'ask', note: t('wants to run a command'), sess: t('Fix the flaky refs test'), agent: 'codex', terms: [['shell', 'zsh'], ['run', 'bun run dev', true]] },
       { n: 3, id: 'web', s: 2, st: 'stalled', note: t('quiet for 12 min'), sess: t('Landing page hero'), agent: 'cursor' },
       { n: 4, id: 'docs', s: 3, st: 'waiting', later: '18:00', sess: t('Token refresh plan'), agent: 'gemini' },
