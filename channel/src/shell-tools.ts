@@ -1,6 +1,6 @@
 // The ttyl tools a mate's agent reaches from its shell (docs/MATE-CLI.md).
 // The worker listens on a Unix socket next to the mate's env file; `ttyl
-// handoff`, `ttyl read-box`, `ttyl show-box` and `ttyl crew` send one JSON line and read
+// handoff`, `ttyl read-box`, `ttyl show-box`, `ttyl studio` and `ttyl crew` send one JSON line and read
 // one back. Each request goes through callTool on the worker's own hub
 // connection, so ttyld sees it exactly like a Claude mate's tool call.
 
@@ -10,7 +10,7 @@ import { createServer, type Server } from 'node:net'
 import { z } from 'zod'
 import { answerText, callTool, type Hub } from './tools.ts'
 
-export const SHELL_TOOLS = ['handoff', 'read_box', 'show_box', 'crew'] as const
+export const SHELL_TOOLS = ['handoff', 'read_box', 'show_box', 'studio', 'crew'] as const
 
 const RequestSchema = z.object({ tool: z.enum(SHELL_TOOLS), args: z.unknown() })
 

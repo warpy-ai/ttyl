@@ -18,6 +18,7 @@ export type ChannelFrame =
   | { type: 'preview'; req: number; name: string; data_b64: string; theme?: Theme }
   | { type: 'notify'; req: number; title?: string; body: string }
   | { type: 'show_box'; req: number; mate?: string }
+  | { type: 'studio'; req: number; open?: string; note?: string }
   | { type: 'read_box'; req: number; mate: string; limit?: number; session?: string }
   | { type: 'crew'; req: number }
   | { type: 'recall'; req: number; query: string; scope?: RecallScope }
@@ -238,6 +239,8 @@ export type Request =
   | { type: 'preview'; name: string; data_b64: string; theme?: Theme }
   | { type: 'notify'; title?: string; body: string }
   | { type: 'show_box'; mate?: string }
+  /** The games in the mate's folders, or one thing in them opened in its Studio tab (site/src/docs/content/studio.md). */
+  | { type: 'studio'; open?: string; note?: string }
   | { type: 'read_box'; mate: string; limit?: number; session?: string }
   /** Reads the crew map and who works each stage now (docs/crew.md). */
   | { type: 'crew' }
