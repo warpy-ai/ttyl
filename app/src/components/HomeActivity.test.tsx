@@ -102,8 +102,8 @@ test('the ⌄ counts every handoff and merge instead', async () => {
 
 test('this week ranks the mates by runs shipped in their role’s words, the Captain too, and skips ids no mate holds', async () => {
   const { el, done } = await mount(busy)
-  expect(texts(el, '.home-activity-name')).toEqual(['eng', 'review', 'Captain', ...(pmThisWeek ? ['pm'] : [])])
-  expect(texts(el, '.home-activity-did')).toEqual(['runs shipped', 'reviews passed', 'run started', ...(pmThisWeek ? ['spec handed off'] : [])])
+  expect(texts(el, '.home-activity-name')).toEqual(['eng', 'review', ...(pmThisWeek ? ['pm'] : []), 'Captain'])
+  expect(texts(el, '.home-activity-did')).toEqual(['runs shipped', 'reviews passed', ...(pmThisWeek ? ['spec handed off'] : []), 'run started'])
   expect(texts(el, '.home-activity-count')).toEqual(['4', '2', '1', ...(pmThisWeek ? ['1'] : [])])
   expect(texts(el, '.home-activity-n').slice(0, 3)).toEqual(['1', '2', '3'])
   expect([...el.querySelectorAll<HTMLElement>('.home-activity-bar')].map((b) => b.style.getPropertyValue('--share')).slice(0, 3)).toEqual(['1', '0.5', '0.25'])
@@ -125,7 +125,7 @@ test('a mate’s row opens its box; the Captain’s opens the Captain', async ()
   await click(rows[0])
   expect(calls).toEqual(['hide', 'target eng', 'open eng'])
   calls.length = 0
-  await click(rows[2])
+  await click(rows.find((r) => r.textContent!.includes('Captain'))!)
   expect(calls).toEqual(['router'])
   await done()
 })
