@@ -9568,6 +9568,7 @@ mod second;
 mod sign_in;
 mod steer;
 mod steer_rules;
+mod studio;
 mod team;
 mod tree;
 mod turn_changes;
